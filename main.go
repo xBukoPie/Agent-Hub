@@ -11,6 +11,8 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/credentialservice"
 	"github.com/xBukoPie/Agent-Hub/internal/logging"
+	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
+	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 )
 
 // Build the frontend first with: npm --prefix frontend run build.
@@ -33,12 +35,20 @@ func main() {
 
 	applicationService := appservice.New(config.NewStore(settingsPath), logger)
 
+	providerConfigPath, err := providerconfig.DefaultPath()
+	if err != nil {
+		logger.Error("could not resolve provider configuration path", "error", err)
+		os.Exit(1)
+	}
+	providerService := providerservice.New(providerconfig.NewStore(providerConfigPath), credentials.NewSystemStore(), logger)
+
 	app := application.New(application.Options{
 		Name:        "Agent Hub",
 		Description: "A unified workspace for models, agents, and tools.",
 		Services: []application.Service{
 			application.NewService(applicationService),
 			application.NewService(credentialservice.New(credentials.NewSystemStore(), logger)),
+			application.NewService(providerService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
