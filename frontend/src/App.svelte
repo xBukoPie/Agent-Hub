@@ -1,0 +1,463 @@
+<script lang="ts">
+  import {
+    Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Bot, Check, ChevronDown,
+    ChevronRight, CircleHelp, Cloud, Command, Cpu, Database, FileText, FolderKanban,
+    GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
+    Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings,
+    ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Users, Workflow, X, Zap
+  } from '@lucide/svelte';
+
+  type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
+  type NavItem = { id: PageId; label: string; icon: any };
+
+  const navGroups: { label: string; items: NavItem[] }[] = [
+    { label: 'Workspace', items: [
+      { id: 'chat', label: 'Chat', icon: MessageSquare },
+      { id: 'projects', label: 'Projects', icon: FolderKanban },
+      { id: 'knowledge', label: 'Knowledge', icon: BookOpen }
+    ]},
+    { label: 'Execution', items: [
+      { id: 'agents', label: 'Agents', icon: Bot },
+      { id: 'swarms', label: 'Swarm workspace', icon: Workflow }
+    ]},
+    { label: 'Ecosystem', items: [
+      { id: 'integrations', label: 'Integrations', icon: Plug },
+      { id: 'models', label: 'Models', icon: Cpu }
+    ]},
+    { label: 'System', items: [
+      { id: 'activity', label: 'Activity', icon: Activity },
+      { id: 'settings', label: 'Settings', icon: Settings }
+    ]}
+  ];
+
+  const pageMeta: Record<PageId, { title: string; description: string }> = {
+    chat: { title: 'Chat', description: 'A shared workspace for conversations and tasks.' },
+    projects: { title: 'Projects', description: 'Keep conversations, files, and context organized around the work.' },
+    knowledge: { title: 'Knowledge', description: 'Local-first notes and sources for relevant project context.' },
+    agents: { title: 'Agents', description: 'Manage reusable agent profiles, responsibilities, and permissions.' },
+    swarms: { title: 'Swarm workspace', description: 'Coordinate independent agents through one visible task space.' },
+    integrations: { title: 'Integrations', description: 'Connect the tools and environments that extend agent execution.' },
+    models: { title: 'Models', description: 'Explore providers, model capabilities, and routing preferences.' },
+    activity: { title: 'Activity', description: 'Review the events and decisions across the workspace.' },
+    settings: { title: 'Settings', description: 'Configure the application experience and workspace defaults.' }
+  };
+
+  const projects = [
+    { name: 'Agent Hub', detail: 'Desktop workspace · Application development', updated: 'Edited just now', initials: 'AH', tone: 'mint', items: '12 items' },
+    { name: 'AgentAPI', detail: 'Model gateway · Reference project', updated: 'Edited yesterday', initials: 'AP', tone: 'blue', items: '8 items' },
+    { name: 'Game experiments', detail: 'Prototypes · Personal workspace', updated: 'Edited 4 days ago', initials: 'GX', tone: 'amber', items: '5 items' }
+  ];
+
+  const agents = [
+    { name: 'Research Analyst', role: 'Research and synthesis', detail: 'Collects evidence, compares sources, and produces structured findings.', icon: BookOpen, tags: ['Research', 'Citations'], tone: 'mint' },
+    { name: 'Code Architect', role: 'Software design', detail: 'Reviews architecture, identifies boundaries, and plans implementation work.', icon: GitBranch, tags: ['Engineering', 'Review'], tone: 'blue' },
+    { name: 'Interface Designer', role: 'UI and UX', detail: 'Shapes information architecture, interaction patterns, and visual systems.', icon: Layers3, tags: ['Design', 'Accessibility'], tone: 'amber' }
+  ];
+
+  const integrations = [
+    { name: 'MCP servers', detail: 'Expose external tools and resources through Model Context Protocol.', icon: Network, status: 'Not configured', tone: 'mint' },
+    { name: 'CLI agents', detail: 'Discover and work with installed command-line agent runtimes.', icon: Terminal, status: 'Not configured', tone: 'blue' },
+    { name: 'External applications', detail: 'Connect supported desktop tools and specialized workflows.', icon: Globe, status: 'Not configured', tone: 'amber' }
+  ];
+
+  const activityItems = [
+    { title: 'Workspace opened', detail: 'Local interface preview initialized', time: 'Just now', icon: Activity },
+    { title: 'Project structure reviewed', detail: 'Agent Hub · Project workspace', time: 'Earlier', icon: FolderKanban },
+    { title: 'UI milestone defined', detail: 'Presentation layer separated from backend services', time: 'Earlier', icon: Layers3 }
+  ];
+
+  let activePage: PageId = 'chat';
+  let sidebarCollapsed = false;
+  let searchOpen = false;
+  let searchTerm = '';
+  let showModelMenu = false;
+  let selectedModel = 'Auto-select model';
+  let selectedMode = 'Balanced';
+  let composer = '';
+  let drafts: string[] = [];
+  let notice = '';
+  let noticeTimer: ReturnType<typeof setTimeout>;
+  let fileInput: HTMLInputElement;
+  let compactMode = false;
+  let showHints = true;
+  let reduceMotion = false;
+
+  $: activeTitle = pageMeta[activePage].title;
+  $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
+    item.label.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  function showNotice(message: string) {
+    notice = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => notice = '', 3600);
+  }
+
+  function navigate(id: PageId) {
+    activePage = id;
+    searchOpen = false;
+    searchTerm = '';
+    showModelMenu = false;
+  }
+
+  function startNewChat() {
+    drafts = [];
+    composer = '';
+    navigate('chat');
+    showNotice('New local preview conversation.');
+  }
+
+  function addPrompt(value: string) {
+    composer = value;
+    activePage = 'chat';
+  }
+
+  function submitDraft() {
+    const value = composer.trim();
+    if (!value) return;
+    drafts = [...drafts, value];
+    composer = '';
+    showNotice('Added to the local preview. No model request was sent.');
+  }
+
+  function attachFile(event: Event) {
+    const target = event.currentTarget as HTMLInputElement;
+    const file = target.files?.[0];
+    if (file) showNotice('Selected ' + file.name + ' for this interface preview.');
+    target.value = '';
+  }
+
+  function handleGlobalKeydown(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      searchOpen = true;
+    }
+    if (event.key === 'Escape') {
+      searchOpen = false;
+      showModelMenu = false;
+    }
+  }
+</script>
+
+<svelte:window onkeydown={handleGlobalKeydown} />
+
+<div class:collapsed={sidebarCollapsed} class="app-shell">
+  <aside class="sidebar" aria-label="Primary navigation">
+    <div class="brand-row">
+      <div class="brand-mark"><span>A</span><i></i></div>
+      {#if !sidebarCollapsed}
+        <div class="brand-copy">
+          <strong>agent<span>hub</span></strong>
+          <small>ONE WORKSPACE</small>
+        </div>
+      {/if}
+      <button class="icon-button sidebar-toggle" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} onclick={() => sidebarCollapsed = !sidebarCollapsed}>
+        {#if sidebarCollapsed}<PanelLeftOpen size={17} />{:else}<PanelLeftClose size={17} />{/if}
+      </button>
+    </div>
+
+    <button class="workspace-switch" onclick={() => showNotice('Workspace switching will be connected in a later milestone.')}>
+      <span class="workspace-avatar">A</span>
+      {#if !sidebarCollapsed}
+        <span class="workspace-copy"><strong>Personal workspace</strong><small>Local preview</small></span>
+        <ChevronDown size={15} />
+      {/if}
+    </button>
+
+    <button class="new-chat-button" onclick={startNewChat} aria-label="Start a new chat">
+      <Plus size={17} />
+      {#if !sidebarCollapsed}<span>New chat</span><kbd>⌘ N</kbd>{/if}
+    </button>
+
+    <nav class="navigation">
+      {#each navGroups as group}
+        <div class="nav-group">
+          {#if !sidebarCollapsed}<div class="nav-group-label">{group.label}</div>{/if}
+          {#each group.items as item}
+            {@const Icon = item.icon}
+            <button class:active={activePage === item.id} class="nav-item" aria-current={activePage === item.id ? 'page' : undefined} onclick={() => navigate(item.id)} title={sidebarCollapsed ? item.label : undefined}>
+              <Icon size={18} strokeWidth={1.8} />
+              {#if !sidebarCollapsed}
+                <span>{item.label}</span>
+                {#if item.id === 'swarms'}<span class="nav-preview">NEW</span>{/if}
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/each}
+    </nav>
+
+    <div class="sidebar-bottom">
+      {#if !sidebarCollapsed}
+        <div class="local-status">
+          <span class="status-dot"></span>
+          <span><strong>Local workspace</strong><small>Backend not connected</small></span>
+        </div>
+      {/if}
+      <div class="profile-row">
+        <div class="profile-avatar">XB</div>
+        {#if !sidebarCollapsed}
+          <div class="profile-copy"><strong>Workspace owner</strong><small>Personal space</small></div>
+          <button class="icon-button profile-more" aria-label="More profile options" onclick={() => showNotice('Profile options are not connected yet.')}><MoreHorizontal size={18} /></button>
+        {/if}
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="breadcrumb">
+        <span>Workspace</span><ChevronRight size={14} /><strong>{activeTitle}</strong>
+      </div>
+      <div class="topbar-actions">
+        <button class="search-trigger" onclick={() => searchOpen = true}>
+          <Search size={15} /><span>Search anything</span><kbd>Ctrl K</kbd>
+        </button>
+        <button class="icon-button topbar-icon" aria-label="Notifications" onclick={() => showNotice('You are all caught up in this preview.')}><Bell size={17} /></button>
+        <button class="icon-button topbar-icon" aria-label="Help" onclick={() => showNotice('Help and documentation will be added later.')}><CircleHelp size={17} /></button>
+      </div>
+    </header>
+
+    <div class="page-scroll">
+      {#if activePage === 'chat'}
+        <section class="chat-page">
+          <div class="welcome-block">
+            <div class="eyebrow"><span></span> THE WORKSPACE FOR AI</div>
+            <h1>Make room for <em>better work.</em></h1>
+            <p>Move between models, agents, and tools without splitting your workflow.</p>
+          </div>
+
+          <div class="chat-panel">
+            <div class="chat-panel-header">
+              <div class="conversation-label">
+                <span class="panel-kicker">NEW CONVERSATION</span>
+                <strong>General workspace</strong>
+              </div>
+              <div class="chat-controls">
+                <div class="model-control-wrap">
+                  <button class="control-chip" onclick={() => showModelMenu = !showModelMenu} aria-expanded={showModelMenu}>
+                    <Sparkles size={15} />{selectedModel}<ChevronDown size={14} />
+                  </button>
+                  {#if showModelMenu}
+                    <div class="menu-popover">
+                      <span class="menu-heading">MODEL SELECTION</span>
+                      {#each ['Auto-select model', 'Choose a model later'] as model}
+                        <button class="menu-option" onclick={() => { selectedModel = model; showModelMenu = false; }}>
+                          <span>{model}</span>{#if selectedModel === model}<Check size={15} />{/if}
+                        </button>
+                      {/each}
+                      <p>Provider connections are not available in this preview.</p>
+                    </div>
+                  {/if}
+                </div>
+                <button class="control-chip" onclick={() => showNotice('Routing modes will be configurable in the Model Gateway milestone.')}><SlidersHorizontal size={15} />{selectedMode}<ChevronDown size={14} /></button>
+              </div>
+            </div>
+
+            <div class="prompt-area">
+              <div class="prompt-orbit"><div><Sparkles size={23} /></div><i></i><b></b></div>
+              <h2>What are we working on?</h2>
+              <p>Start with a question, describe a task, or bring in a project.</p>
+              <div class="suggestion-grid">
+                <button class="suggestion-card" onclick={() => addPrompt('Help me plan the architecture for a new application.')}>
+                  <span class="suggestion-icon mint"><Layers3 size={17} /></span>
+                  <span><strong>Plan an application</strong><small>Shape an idea into a clear build plan</small></span>
+                  <ArrowUpRight size={15} />
+                </button>
+                <button class="suggestion-card" onclick={() => addPrompt('Review this project and identify its important components.')}>
+                  <span class="suggestion-icon blue"><GitBranch size={17} /></span>
+                  <span><strong>Understand a project</strong><small>Explore structure, files, and decisions</small></span>
+                  <ArrowUpRight size={15} />
+                </button>
+                <button class="suggestion-card" onclick={() => addPrompt('Help me design a multi-agent workflow for this task.')}>
+                  <span class="suggestion-icon amber"><Network size={17} /></span>
+                  <span><strong>Design a swarm</strong><small>Break work into coordinated roles</small></span>
+                  <ArrowUpRight size={15} />
+                </button>
+                <button class="suggestion-card" onclick={() => addPrompt('Help me compare the capabilities of these models and tools.')}>
+                  <span class="suggestion-icon violet"><Cpu size={17} /></span>
+                  <span><strong>Compare capabilities</strong><small>Match the right model to the task</small></span>
+                  <ArrowUpRight size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div class="composer-wrap">
+              <textarea bind:value={composer} rows="2" placeholder="Message Agent Hub..." aria-label="Message Agent Hub" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitDraft(); } }}></textarea>
+              <div class="composer-footer">
+                <div class="composer-tools">
+                  <input bind:this={fileInput} class="visually-hidden" type="file" onchange={attachFile} />
+                  <button class="composer-tool" aria-label="Attach a file" onclick={() => fileInput?.click()}><Paperclip size={16} /></button>
+                  <button class="composer-tool-label" onclick={() => showNotice('Tool selection is a visual preview only.')}><Plug size={15} /> Add tools</button>
+                  <button class="composer-tool-label" onclick={() => showNotice('Agent selection will be available in the Agent Runtime milestone.')}><Bot size={15} /> Agent <ChevronDown size={13} /></button>
+                </div>
+                <button class="send-button" disabled={!composer.trim()} onclick={submitDraft}><Send size={15} /><span>Send</span></button>
+              </div>
+            </div>
+            <div class="composer-caption"><ShieldCheck size={13} /> Preview mode · No model request or external action will be performed.</div>
+          </div>
+
+          {#if drafts.length > 0}
+            <div class="draft-preview">
+              <div class="draft-preview-heading"><span>LOCAL PREVIEW</span><button onclick={() => drafts = []}>Clear</button></div>
+              {#each drafts as draft, index}
+                <div class="draft-row"><span>{String(index + 1).padStart(2, '0')}</span><p>{draft}</p><Check size={15} /></div>
+              {/each}
+            </div>
+          {/if}
+
+          <div class="chat-footer-line"><span>BUILT FOR FLEXIBLE EXECUTION</span><span>Independent agents <i></i> Collaborative swarms <i></i> Local-first knowledge</span></div>
+        </section>
+
+      {:else if activePage === 'projects'}
+        <section class="content-page">
+          <div class="page-heading-row">
+            <div><div class="eyebrow"><span></span> WORKSPACE</div><h1>Projects</h1><p>{pageMeta.projects.description}</p></div>
+            <button class="primary-action" onclick={() => showNotice('Project creation will be connected to local storage later.')}><Plus size={16} /> New project</button>
+          </div>
+          <div class="section-toolbar"><span>YOUR PROJECTS <b>03</b></span><button class="subtle-button" onclick={() => showNotice('Project sorting is a preview control.')}><SlidersHorizontal size={15} /> Sort: Recently updated</button></div>
+          <div class="project-grid">
+            {#each projects as project}
+              <button class="project-card" onclick={() => showNotice(project.name + ' is sample content for the UI preview.')}>
+                <div class="project-card-top"><span class="project-mark {project.tone}">{project.initials}</span><MoreHorizontal size={18} /></div>
+                <strong>{project.name}</strong><p>{project.detail}</p>
+                <div class="project-card-footer"><span>{project.items}</span><span>{project.updated}</span></div>
+              </button>
+            {/each}
+            <button class="project-add-card" onclick={() => showNotice('Project creation is not connected yet.')}><span><Plus size={19} /></span><strong>Create a project</strong><small>Start with a focused workspace</small></button>
+          </div>
+          <div class="info-strip"><FolderKanban size={18} /><div><strong>Projects keep context together</strong><p>Conversations, files, agent runs, and knowledge can share a project boundary without mixing unrelated work.</p></div></div>
+        </section>
+
+      {:else if activePage === 'knowledge'}
+        <section class="content-page">
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL-FIRST CONTEXT</div><h1>Knowledge</h1><p>{pageMeta.knowledge.description}</p></div><button class="primary-action" onclick={() => showNotice('Vault creation will be added with the Knowledge System.')}><Plus size={16} /> New vault</button></div>
+          <div class="knowledge-overview">
+            <div class="knowledge-main-card"><div class="card-icon mint"><BookOpen size={20} /></div><span class="panel-kicker">DEFAULT KNOWLEDGE SPACE</span><h2>Personal vault</h2><p>A local Markdown-based knowledge space. Existing vaults will be supported without forcing migration.</p><div class="vault-meta"><span><FileText size={14} /> 0 indexed notes</span><span><Database size={14} /> Local storage</span></div><button class="text-action" onclick={() => showNotice('The local vault is a visual placeholder in this milestone.')}>Open vault <ArrowRight size={15} /></button></div>
+            <div class="knowledge-side-card"><span class="panel-kicker">RETRIEVAL STATUS</span><div class="retrieval-state"><span class="status-dot muted"></span><strong>Not initialized</strong></div><p>Indexing and retrieval will be configured when the knowledge engine is implemented.</p><div class="mini-divider"></div><div class="side-stat"><span>Sync provider</span><strong>Not connected</strong></div><div class="side-stat"><span>Last indexed</span><strong>—</strong></div></div>
+          </div>
+          <div class="section-toolbar"><span>KNOWLEDGE SOURCES</span><button class="subtle-button" onclick={() => showNotice('Source filters are a preview control.')}><SlidersHorizontal size={15} /> Filters</button></div>
+          <div class="source-grid">
+            <div class="source-card"><span class="source-icon"><FileText size={18} /></span><strong>Markdown notes</strong><p>Notes and linked documents inside a vault.</p><small>LOCAL SOURCE</small></div>
+            <div class="source-card"><span class="source-icon"><FolderKanban size={18} /></span><strong>Project files</strong><p>Files explicitly included in a project context.</p><small>PROJECT SOURCE</small></div>
+            <div class="source-card"><span class="source-icon"><Cloud size={18} /></span><strong>Cloud locations</strong><p>Optional synchronized sources with visible permissions.</p><small>OPTIONAL SOURCE</small></div>
+          </div>
+        </section>
+
+      {:else if activePage === 'agents'}
+        <section class="content-page">
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> AGENT MANAGEMENT</div><h1>Agents</h1><p>{pageMeta.agents.description}</p></div><button class="primary-action" onclick={() => showNotice('Agent profile creation will be implemented in the Agent Runtime milestone.')}><Plus size={16} /> Create agent</button></div>
+          <div class="agent-banner"><div class="agent-banner-icon"><Bot size={22} /></div><div><strong>Profiles are reusable. Runs are temporary.</strong><p>Agent definitions hold roles and permissions. Each execution creates a separate task-scoped instance.</p></div><span class="preview-tag">INTERFACE PREVIEW</span></div>
+          <div class="section-toolbar"><span>EXAMPLE AGENT PROFILES <b>03</b></span><button class="subtle-button" onclick={() => showNotice('Agent filtering is a preview control.')}><SlidersHorizontal size={15} /> Filter profiles</button></div>
+          <div class="agent-grid">
+            {#each agents as agent}
+              {@const Icon = agent.icon}
+              <article class="agent-card">
+                <div class="agent-card-top"><span class="agent-icon {agent.tone}"><Icon size={20} /></span><button class="icon-button" aria-label="Agent options" onclick={() => showNotice('Agent profile options are not connected yet.')}><MoreHorizontal size={18} /></button></div>
+                <span class="agent-role">{agent.role}</span><h3>{agent.name}</h3><p>{agent.detail}</p>
+                <div class="tag-row">{#each agent.tags as tag}<span>{tag}</span>{/each}</div>
+                <div class="agent-card-footer"><span><span class="status-dot muted"></span> Draft profile</span><button onclick={() => showNotice(agent.name + ' is illustrative sample content.')}>View profile <ArrowRight size={14} /></button></div>
+              </article>
+            {/each}
+          </div>
+        </section>
+
+      {:else if activePage === 'swarms'}
+        <section class="content-page">
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> COLLABORATIVE EXECUTION</div><h1>Swarm workspace</h1><p>{pageMeta.swarms.description}</p></div><button class="primary-action" onclick={() => showNotice('Swarm creation is a visual preview only.')}><Plus size={16} /> New swarm</button></div>
+          <div class="swarm-intro"><div><span class="panel-kicker">TASK COORDINATION</span><h2>One objective. Specialized agents.</h2><p>Inspect delegation, dependencies, approvals, and results from one execution view.</p></div><span class="preview-tag">NOT RUNNING</span></div>
+          <div class="swarm-board">
+            <div class="swarm-board-header"><div><span class="status-dot muted"></span><strong>Example workflow</strong><small>Illustrative structure · No agents are executing</small></div><button class="subtle-button" onclick={() => showNotice('Execution controls will be added with the Swarm Engine.')}><MoreHorizontal size={17} /> Options</button></div>
+            <div class="swarm-flow">
+              <div class="swarm-node coordinator"><span class="node-icon"><Network size={19} /></span><div><small>COORDINATOR</small><strong>Task planner</strong><span>Break down the objective</span></div><span class="node-state">PLANNED</span></div>
+              <div class="flow-connector"><span></span><i></i><span></span></div>
+              <div class="swarm-lanes">
+                <div class="swarm-node"><span class="node-icon mint"><BookOpen size={18} /></span><div><small>SUBAGENT 01</small><strong>Research</strong><span>Gather relevant context</span></div><span class="node-state">QUEUED</span></div>
+                <div class="swarm-node"><span class="node-icon blue"><GitBranch size={18} /></span><div><small>SUBAGENT 02</small><strong>Architecture</strong><span>Map system boundaries</span></div><span class="node-state">QUEUED</span></div>
+                <div class="swarm-node"><span class="node-icon amber"><Layers3 size={18} /></span><div><small>SUBAGENT 03</small><strong>Design review</strong><span>Check user experience</span></div><span class="node-state">QUEUED</span></div>
+              </div>
+              <div class="flow-merge"><span></span><i></i><span></span></div>
+              <div class="swarm-result"><Check size={17} /><div><strong>Result consolidation</strong><small>Coordinator verifies and combines the outputs</small></div><span>WAITING</span></div>
+            </div>
+          </div>
+          <div class="swarm-notes"><div><ShieldCheck size={17} /><span><strong>Human control</strong><small>Pause, approve, redirect, or cancel execution.</small></span></div><div><LockKeyhole size={17} /><span><strong>Scoped permissions</strong><small>Each subagent receives only the access it needs.</small></span></div><div><Activity size={17} /><span><strong>Visible lifecycle</strong><small>Handoffs, retries, and failures remain inspectable.</small></span></div></div>
+        </section>
+
+      {:else if activePage === 'integrations'}
+        <section class="content-page">
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> TOOL ECOSYSTEM</div><h1>Integrations</h1><p>{pageMeta.integrations.description}</p></div><button class="primary-action" onclick={() => showNotice('Integration setup will be added in the Integration Manager milestone.')}><Plus size={16} /> Add integration</button></div>
+          <div class="integration-grid">
+            {#each integrations as integration}
+              {@const Icon = integration.icon}
+              <article class="integration-card">
+                <div class="integration-card-top"><span class="integration-icon {integration.tone}"><Icon size={21} /></span><span class="status-label"><i></i>{integration.status}</span></div>
+                <h3>{integration.name}</h3><p>{integration.detail}</p>
+                <button class="integration-action" onclick={() => showNotice(integration.name + ' setup is not implemented yet.')}>Configure <ArrowRight size={14} /></button>
+              </article>
+            {/each}
+          </div>
+          <div class="info-strip"><ShieldCheck size={18} /><div><strong>Permissions stay explicit</strong><p>Connections will show what they can access, which agents can use them, and when approval is required.</p></div></div>
+        </section>
+
+      {:else if activePage === 'models'}
+        <section class="content-page">
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> MODEL GATEWAY</div><h1>Models</h1><p>{pageMeta.models.description}</p></div><button class="primary-action" onclick={() => showNotice('Provider setup will be implemented in the Model Gateway milestone.')}><Plus size={16} /> Add provider</button></div>
+          <div class="model-overview">
+            <div class="model-overview-main"><span class="panel-kicker">MODEL CATALOG</span><h2>One catalog, clear capability signals.</h2><p>Provider connectivity, model availability, pricing, quota, and capability support will be represented separately.</p><div class="model-stat-row"><div><strong>—</strong><small>Providers ready</small></div><div><strong>—</strong><small>Models available</small></div><div><strong>—</strong><small>Routing checks</small></div></div></div>
+            <div class="model-overview-side"><span class="status-dot muted"></span><strong>No providers connected</strong><p>Connect a provider to populate the catalog. This preview does not make provider requests.</p><button class="text-action" onclick={() => showNotice('Provider connections are not available in this milestone.')}>Provider setup <ArrowRight size={15} /></button></div>
+          </div>
+          <div class="section-toolbar"><span>CAPABILITY DIMENSIONS</span></div>
+          <div class="capability-grid">
+            <div><span class="capability-icon mint"><MessageSquare size={17} /></span><strong>Model capability</strong><p>What the model itself supports: text, images, files, or tool calling.</p></div>
+            <div><span class="capability-icon blue"><Bot size={17} /></span><strong>Agent capability</strong><p>What the agent is configured and permitted to do.</p></div>
+            <div><span class="capability-icon amber"><Cpu size={17} /></span><strong>Execution capability</strong><p>What the runtime and connected environment make possible.</p></div>
+          </div>
+        </section>
+
+      {:else if activePage === 'activity'}
+        <section class="content-page">
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> WORKSPACE HISTORY</div><h1>Activity</h1><p>{pageMeta.activity.description}</p></div><button class="subtle-button" onclick={() => showNotice('Activity filters are a preview control.')}><SlidersHorizontal size={15} /> Filter activity</button></div>
+          <div class="activity-summary"><div><span>RECENT EVENTS</span><strong>03</strong></div><div><span>ACTIVE EXECUTIONS</span><strong>—</strong></div><div><span>NEEDS APPROVAL</span><strong>—</strong></div></div>
+          <div class="timeline-card"><div class="section-toolbar"><span>RECENT HISTORY</span><span class="sample-label">ILLUSTRATIVE EVENTS</span></div><div class="timeline-list">{#each activityItems as item}<div class="timeline-item"><span class="timeline-icon"><svelte:component this={item.icon} size={17} /></span><div><strong>{item.title}</strong><p>{item.detail}</p></div><time>{item.time}</time></div>{/each}</div></div>
+        </section>
+
+      {:else if activePage === 'settings'}
+        <section class="content-page settings-page">
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> PREFERENCES</div><h1>Settings</h1><p>{pageMeta.settings.description}</p></div></div>
+          <div class="settings-layout">
+            <div class="settings-nav"><button class="selected"><SlidersHorizontal size={16} /> Appearance</button><button onclick={() => showNotice('General settings will be added later.')}><Settings size={16} /> General</button><button onclick={() => showNotice('Privacy settings will be added later.')}><LockKeyhole size={16} /> Privacy</button><button onclick={() => showNotice('Storage settings will be added with local persistence.')}><Database size={16} /> Storage</button></div>
+            <div class="settings-content">
+              <div class="settings-section"><span class="panel-kicker">APPEARANCE</span><h2>Interface preferences</h2><p>Local preview controls. These settings are not saved between sessions.</p>
+                <label class="setting-row"><span><strong>Compact layout</strong><small>Reduce spacing across cards and navigation.</small></span><input type="checkbox" bind:checked={compactMode} /></label>
+                <label class="setting-row"><span><strong>Show interface hints</strong><small>Display helper text and explanatory labels.</small></span><input type="checkbox" bind:checked={showHints} /></label>
+                <label class="setting-row"><span><strong>Reduce motion</strong><small>Use simpler transitions throughout the interface.</small></span><input type="checkbox" bind:checked={reduceMotion} /></label>
+              </div>
+              <div class="settings-section"><span class="panel-kicker">APPLICATION</span><div class="settings-meta"><span>Desktop framework</span><strong>Wails 3 · Planned host</strong></div><div class="settings-meta"><span>Frontend</span><strong>Svelte + TypeScript</strong></div><div class="settings-meta"><span>Current milestone</span><strong>UI foundation</strong></div></div>
+            </div>
+          </div>
+        </section>
+      {/if}
+    </div>
+  </main>
+</div>
+
+{#if searchOpen}
+  <div class="overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) searchOpen = false; }}>
+    <div class="command-palette" role="dialog" aria-modal="true" aria-label="Search workspace">
+      <div class="command-input"><Search size={18} /><input bind:value={searchTerm} placeholder="Search pages and workspaces..." aria-label="Search pages" autofocus /><kbd>ESC</kbd><button class="icon-button" aria-label="Close search" onclick={() => searchOpen = false}><X size={17} /></button></div>
+      <div class="command-results">
+        <span class="menu-heading">{searchTerm ? 'SEARCH RESULTS' : 'NAVIGATION'}</span>
+        {#each searchResults as item}
+          {@const Icon = item.icon}
+          <button class="command-result" onclick={() => navigate(item.id)}><Icon size={17} /><span>{item.label}</span><ArrowUpRight size={14} /></button>
+        {/each}
+        {#if searchResults.length === 0}<p class="no-results">No matching pages.</p>{/if}
+      </div>
+      <div class="command-footer"><span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open page</span><span><kbd>ESC</kbd> Close</span></div>
+    </div>
+  </div>
+{/if}
+
+{#if notice}
+  <div class="toast" role="status"><span class="toast-mark"><Check size={14} /></span><span>{notice}</span><button aria-label="Dismiss notification" onclick={() => notice = ''}><X size={14} /></button></div>
+{/if}
