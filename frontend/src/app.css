@@ -840,3 +840,58 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   .provider-model-facts { width:100%; }
   .provider-dialog { padding:17px; }
 }
+
+/* Keep navigation and workspace content inside independent viewport-sized scroll regions. */
+html, body, #app {
+  height: 100%;
+}
+
+.app-shell {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  align-items: stretch;
+}
+
+.sidebar {
+  flex: 0 0 254px;
+  height: 100%;
+  min-height: 0;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell.collapsed .sidebar {
+  flex-basis: 76px;
+}
+
+.sidebar > .brand-row,
+.sidebar > .workspace-switch,
+.sidebar > .new-chat-button,
+.sidebar > .sidebar-bottom {
+  flex-shrink: 0;
+}
+
+.sidebar .navigation {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.main-area {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.page-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
