@@ -64,8 +64,14 @@ export type ProviderModel = {
     toolCalling: boolean;
     structuredOutput: boolean;
   };
+  capabilitiesKnown: boolean;
   availability: 'unknown' | 'available' | 'unavailable';
-  pricing: { status: 'unknown' | 'free' | 'paid'; currency?: string };
+  pricing: {
+    status: 'unknown' | 'free' | 'paid';
+    currency?: string;
+    inputPerMillion?: number;
+    outputPerMillion?: number;
+  };
   contextWindow?: number;
   maxOutputTokens?: number;
 };
