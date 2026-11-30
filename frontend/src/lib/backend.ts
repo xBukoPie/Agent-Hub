@@ -49,6 +49,7 @@ export type ProviderInfo = {
   enabled: boolean;
   hasCredential: boolean;
   kind: string;
+  cloudflareWorkersAI?: { accountId: string };
 };
 
 export type ProviderModel = {
@@ -103,7 +104,9 @@ export async function listProviders(): Promise<ProviderInfo[]> {
 export async function saveProvider(provider: {
   id: string;
   name: string;
-  baseUrl: string;
+  kind: 'openai-compatible' | 'cloudflare-workers-ai';
+  baseUrl?: string;
+  cloudflareWorkersAI?: { accountId: string };
   enabled: boolean;
 }): Promise<ProviderInfo> {
   return await Call.ByName(`${providerService}.SaveProvider`, provider) as ProviderInfo;
