@@ -103,3 +103,11 @@ The frontend must be built before the first desktop launch because Wails embeds 
 Windows builds use Windows Credential Manager for provider API keys through `internal/credentials`. A dedicated Wails service supports saving, checking, and deleting credentials without returning stored secret values to the frontend. Unsupported platforms explicitly report secure storage as unavailable rather than falling back to plaintext files.
 
 See [Model Gateway Foundation](docs/model-gateway.md) for credential storage boundaries and adapter behavior.
+
+### Provider management
+
+The Models workspace now has a first functional provider manager backed by `internal/providerservice` and `internal/providerconfig`. It supports OpenAI-compatible provider definitions, credential-presence checks, enable/disable, removal, connection checks through `GET /models`, and explicit model discovery.
+
+Provider metadata is stored in `providers.json`; API keys remain in Windows Credential Manager. Connection results are session-local. Chat model selection, streaming, tool calls, multimodal requests, and non-OpenAI-compatible adapters are not connected yet.
+
+See [Model Gateway Foundation](docs/model-gateway.md) for current provider-management behavior and limitations.
