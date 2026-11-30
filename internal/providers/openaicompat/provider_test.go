@@ -2,6 +2,7 @@ package openaicompat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -99,7 +100,7 @@ func TestGenerateSendsOptionalParameters(t *testing.T) {
 			Temperature *float64 `json:"temperature"`
 			MaxTokens *int `json:"max_tokens"`
 		}
-		if err := jsonNewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode request: %v", err)
 		}
 		if body.Temperature == nil || *body.Temperature != temperature || body.MaxTokens == nil || *body.MaxTokens != maxTokens {
