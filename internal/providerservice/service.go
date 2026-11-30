@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-	"net/http"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -237,8 +237,7 @@ func classifyModelTestError(err error) (string, string) {
 			return "authentication_required", message
 		case httpErr.StatusCode == http.StatusTooManyRequests:
 			return "rate_limited", message
-		case httpErr.StatusCode == http.StatusNotFound ||
-			strings.EqualFold(httpErr.Code, "model_not_found") ||
+		case strings.EqualFold(httpErr.Code, "model_not_found") ||
 			strings.Contains(strings.ToLower(httpErr.Message), "model not found") ||
 			strings.Contains(strings.ToLower(httpErr.Message), "model does not exist"):
 			return "unavailable", message
