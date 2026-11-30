@@ -244,6 +244,20 @@
     return 'Unknown';
   }
 
+  function modelCapabilitiesLabel(model: ProviderModel): string {
+    if (!model.capabilitiesKnown) return 'Unknown';
+    const supported = [
+      ['Text input', model.capabilities.textInput],
+      ['Text output', model.capabilities.textOutput],
+      ['Image input', model.capabilities.imageInput],
+      ['Audio input', model.capabilities.audioInput],
+      ['Audio output', model.capabilities.audioOutput],
+      ['Tool calling', model.capabilities.toolCalling],
+      ['Structured output', model.capabilities.structuredOutput]
+    ].filter(([, enabled]) => enabled).map(([label]) => label);
+    return supported.length ? supported.join(', ') : 'None reported as supported';
+  }
+
   async function toggleProvider(provider: ProviderInfo) {
     try { await setProviderEnabled(provider.id, !provider.enabled); await loadProviders(); showNotice(provider.enabled ? 'Provider disabled.' : 'Provider enabled.'); }
     catch (error) { showNotice(error instanceof Error ? error.message : 'Could not update provider.'); }
@@ -691,7 +705,8 @@
                     <div class="provider-model-facts">
                       <span><small>Availability</small><strong>{modelAvailabilityLabel(model)}</strong></span>
                       <span><small>Pricing</small><strong>{modelPricingLabel(model)}</strong></span>
-                      <span><small>Capabilities</small><strong>{model.capabilitiesKnown ? 'Reported by provider' : 'Unknown'}</strong></span>
+                      <span><small>Capabilities</small><strong>{modelCapabilitiesLabel(model)}</strong></span>
+                      <span><small>Quota</small><strong>Not exposed</strong></span>
                       <span><small>Context window</small><strong>{model.contextWindow ? model.contextWindow.toLocaleString() + ' tokens' : 'Unknown'}</strong></span>
                     </div>
                     <div class="provider-model-actions">
