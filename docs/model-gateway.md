@@ -44,6 +44,46 @@ The gateway is an independent domain package. It is not registered directly as a
 - Provider errors are wrapped while preserving their original cause for `errors.Is` / `errors.As`.
 - A response with no model reference is normalized to the requested model. A response naming a different model is rejected.
 
+## OpenAI-compatible HTTP adapter
+
+The first concrete adapter is implemented in `internal/providers/openaicompat`. It implements the gateway's `Provider` interface and uses only the Go standard library.
+
+### Configuration
+
+The adapter accepts:
+- A provider ID and display name.
+- An absolute HTTP or HTTPS base URL. A common base URL includes the API prefix, for example `https://api.example.com/v1`.
+- An optional `APIKeySource`, which retrieves a credential at request time.
+- An optional custom `http.Client` for tests or application-controlled transport settings.
+
+The base URL cannot contain embedded credentials, query parameters, or a fragment. If an API key source returns an empty key, the request is sent without an Authorization header; this supports local endpoints that do not require authentication.
+
+The adapter does not persist credentials. The application must provide an implementation backed by an approved credential store or environment-based development configuration. Never place keys in the ordinary settings JSON or log them.
+
+### Supported endpoints and payloads
+
+- `GET {baseURL}/models`: maps the returned `data[].id` values to provider-scoped models.
+- `POST {baseURL}/chat/completions`: maps text messages, optional temperature, and optional max output tokens to a chat completion request.
+
+Model capability, availability, and pricing fields remain unknown unless a separate trusted source supplies them. The model list endpoint alone is not treated as proof that a model is currently usable, free, or supports a particular modality.
+
+The adapter maps the first returned choice's text content and prompt/completion token counts. Streaming, tool calls, multimodal message content, and provider-specific request extensions are not supported in this increment.
+
+### Errors and cancellation
+
+Non-2xx responses return a typed `*HTTPError` containing the status code, provider message, error type/code, and Retry-After header when supplied. Callers can inspect it with `errors.As`. Request contexts are passed to the HTTP client, so cancellation and deadlines propagate to in-flight requests.
+
+Response bodies are size-limited. Credentials are sent only in the Authorization header and are not included in adapter-generated error messages.
+
+### Verification
+
+```powershell
+go test ./internal/modelgateway ./internal/providers/openaicompat
+go test ./...
+```
+
+The adapter tests use `httptest`; they do not contact external services or require paid API credentials.
+
 ## Deliberate non-goals
 
 This increment does not implement:
