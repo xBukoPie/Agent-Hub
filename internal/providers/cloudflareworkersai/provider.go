@@ -3,6 +3,7 @@ package cloudflareworkersai
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,7 +60,7 @@ func New(config Config) (*Provider, error) {
 	if len(accountID) != 32 {
 		return nil, errors.New("Cloudflare Account ID must contain 32 hexadecimal characters")
 	}
-	if _, err := strconv.ParseUint(accountID, 16, 128); err != nil {
+	if _, err := hex.DecodeString(accountID); err != nil {
 		return nil, errors.New("Cloudflare Account ID must contain 32 hexadecimal characters")
 	}
 	client := config.HTTPClient
