@@ -8,6 +8,8 @@ import (
 
 	"github.com/xBukoPie/Agent-Hub/internal/appservice"
 	"github.com/xBukoPie/Agent-Hub/internal/config"
+	"github.com/xBukoPie/Agent-Hub/internal/credentials"
+	"github.com/xBukoPie/Agent-Hub/internal/credentialservice"
 	"github.com/xBukoPie/Agent-Hub/internal/logging"
 )
 
@@ -36,6 +38,7 @@ func main() {
 		Description: "A unified workspace for models, agents, and tools.",
 		Services: []application.Service{
 			application.NewService(applicationService),
+			application.NewService(credentialservice.New(credentials.NewSystemStore(), logger)),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
