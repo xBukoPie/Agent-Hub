@@ -56,7 +56,7 @@ The adapter accepts:
 - An optional `APIKeySource`, which retrieves a credential at request time.
 - An optional custom `http.Client` for tests or application-controlled transport settings.
 
-The base URL cannot contain embedded credentials, query parameters, or a fragment. If an API key source returns an empty key, the request is sent without an Authorization header; this supports local endpoints that do not require authentication.
+The base URL cannot contain embedded credentials, query parameters, or a fragment. Plain HTTP is restricted to localhost and loopback IP addresses so provider API keys are not sent to remote endpoints without TLS. If an API key source returns an empty key, the request is sent without an Authorization header; this supports local endpoints that do not require authentication.
 
 The adapter does not persist credentials. The application provides an implementation backed by Windows Credential Manager. Never place keys in the ordinary settings JSON or log them.
 
