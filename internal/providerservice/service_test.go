@@ -135,3 +135,31 @@ func TestSaveProviderRejectsUnsafeBaseURL(t *testing.T){
 		if _,err:=service.SaveProvider(SaveProviderInput{ID:"bad",Name:"Bad",BaseURL:baseURL,Enabled:true});err==nil{t.Errorf("SaveProvider(%q) expected error",baseURL)}
 	}
 }
+
+func TestCloudflareProviderConfigurationLifecycle(t *testing.T) {
+	service := New(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := service.SaveProvider(SaveProviderInput{
+		ID: "cloudflare", Name: "Cloudflare Workers AI", Kind: providerconfig.KindCloudflareWorkersAI,
+		CloudflareWorkersAI: &providerconfig.CloudflareWorkersAIConfig{AccountID: "0123456789abcdef0123456789abcdef"},
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Kind != providerconfig.KindCloudflareWorkersAI || saved.CloudflareWorkersAI == nil {
+		t.Fatalf("saved provider = %#v", saved)
+	}
+	providers, err := service.ListProviders()
+	if err != nil || len(providers) != 1 {
+		t.Fatalf("providers = %#v, %v", providers, err)
+	}
+	if providers[0].CloudflareWorkersAI == nil || providers[0].CloudflareWorkersAI.AccountID != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("Cloudflare configuration not returned: %#v", providers[0])
+	}
+	if providers[0].HasCredential {
+		t.Fatal("provider should not report a credential before one is stored")
+	}
+}
