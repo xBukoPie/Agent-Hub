@@ -8,3 +8,4 @@ bin/
 .env.*
 !.env.example
 .DS_Store
+!frontend/dist/.gitkeep
