@@ -6,6 +6,8 @@
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings,
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
+  import { onMount } from 'svelte';
+  import { getAppearance, getHealth, updateAppearance, type Appearance } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -83,11 +85,53 @@
   let reduceMotion = false;
   let isPageLoading = false;
   let loadingTimer: ReturnType<typeof setTimeout> | undefined;
+  let backendAvailable = false;
+  let backendStatus = 'Checking backend';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
     item.label.toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  async function loadBackendState() {
+    try {
+      const [health, appearance] = await Promise.all([getHealth(), getAppearance()]);
+      if (health.status !== 'ok') throw new Error('Backend health check failed');
+
+      backendAvailable = true;
+      backendStatus = 'Backend ready';
+      compactMode = appearance.compactMode;
+      showHints = appearance.showHints;
+      reduceMotion = appearance.reduceMotion;
+    } catch {
+      backendAvailable = false;
+      backendStatus = 'Preview mode';
+    }
+  }
+
+  function updatePreference(key: keyof Appearance, value: boolean) {
+    const next: Appearance = {
+      compactMode: key === 'compactMode' ? value : compactMode,
+      showHints: key === 'showHints' ? value : showHints,
+      reduceMotion: key === 'reduceMotion' ? value : reduceMotion
+    };
+
+    compactMode = next.compactMode;
+    showHints = next.showHints;
+    reduceMotion = next.reduceMotion;
+
+    if (backendAvailable) {
+      void updateAppearance(next).catch(() => {
+        backendAvailable = false;
+        backendStatus = 'Preview mode';
+        showNotice('The preference changed for this session but could not be saved.');
+      });
+    }
+  }
+
+  onMount(() => {
+    void loadBackendState();
+  });
 
   function showNotice(message: string) {
     notice = message;
@@ -201,8 +245,8 @@
     <div class="sidebar-bottom">
       {#if !sidebarCollapsed}
         <div class="local-status">
-          <span class="status-dot"></span>
-          <span><strong>Local workspace</strong><small>Backend not connected</small></span>
+          <span class:muted={!backendAvailable} class="status-dot"></span>
+          <span><strong>Local workspace</strong><small>{backendStatus}</small></span>
         </div>
       {/if}
       <div class="profile-row">
@@ -478,9 +522,9 @@
             <div class="settings-nav"><button class="selected"><SlidersHorizontal size={16} /> Appearance</button><button onclick={() => showNotice('General settings will be added later.')}><Settings size={16} /> General</button><button onclick={() => showNotice('Privacy settings will be added later.')}><LockKeyhole size={16} /> Privacy</button><button onclick={() => showNotice('Storage settings will be added with local persistence.')}><Database size={16} /> Storage</button></div>
             <div class="settings-content">
               <div class="settings-section"><span class="panel-kicker">APPEARANCE</span><h2>Interface preferences</h2><p>Local preview controls. These settings are not saved between sessions.</p>
-                <label class="setting-row"><span><strong>Compact layout</strong><small>Reduce spacing across cards and navigation.</small></span><input type="checkbox" bind:checked={compactMode} /></label>
-                <label class="setting-row"><span><strong>Show interface hints</strong><small>Display helper text and explanatory labels.</small></span><input type="checkbox" bind:checked={showHints} /></label>
-                <label class="setting-row"><span><strong>Reduce motion</strong><small>Use simpler transitions throughout the interface.</small></span><input type="checkbox" bind:checked={reduceMotion} /></label>
+                <label class="setting-row"><span><strong>Compact layout</strong><small>Reduce spacing across cards and navigation.</small></span><input type="checkbox" checked={compactMode} onchange={(event) => updatePreference('compactMode', event.currentTarget.checked)} /></label>
+                <label class="setting-row"><span><strong>Show interface hints</strong><small>Display helper text and explanatory labels.</small></span><input type="checkbox" checked={showHints} onchange={(event) => updatePreference('showHints', event.currentTarget.checked)} /></label>
+                <label class="setting-row"><span><strong>Reduce motion</strong><small>Use simpler transitions throughout the interface.</small></span><input type="checkbox" checked={reduceMotion} onchange={(event) => updatePreference('reduceMotion', event.currentTarget.checked)} /></label>
               </div>
               <div class="settings-section"><span class="panel-kicker">APPLICATION</span><div class="settings-meta"><span>Desktop framework</span><strong>Wails 3 · Planned host</strong></div><div class="settings-meta"><span>Frontend</span><strong>Svelte + TypeScript</strong></div><div class="settings-meta"><span>Current milestone</span><strong>UI foundation</strong></div></div>
             </div>
