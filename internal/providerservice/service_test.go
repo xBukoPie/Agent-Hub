@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 )
@@ -26,7 +28,7 @@ func TestProviderLifecycleAndConnection(t *testing.T){
 	store:=providerconfig.NewStore(filepath.Join(t.TempDir(),"providers.json"))
 	creds:=memoryCredentials{}
 	service:=New(store,creds,nil)
-	if err:=service.ServiceStartup(context.Background(),nil);err!=nil{t.Fatal(err)}
+	if err:=service.ServiceStartup(context.Background(),application.ServiceOptions{});err!=nil{t.Fatal(err)}
 	_,err:=service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true})
 	if err!=nil{t.Fatal(err)}
 	if got:=service.TestProviderConnection("test");got.Status!="connected"||got.ModelCount!=2{t.Fatalf("connection = %#v",got)}
