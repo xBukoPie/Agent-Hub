@@ -88,6 +88,15 @@ kbd { font-family: var(--mono); }
 .search-trigger kbd { padding: 2px 5px; border: 1px solid #303a35; border-radius: 4px; color: #738078; font-size: 9px; }
 .topbar-icon { width: 33px; height: 33px; border-color: var(--line-soft); background: #111718; }
 .page-scroll { flex: 1; overflow: auto; min-height: 0; }
+
+/* Smooth scrolling for document and workspace scroll containers. */
+html {
+  scroll-behavior: smooth;
+}
+.page-scroll {
+  scroll-behavior: smooth;
+  scroll-padding-block: 20px;
+}
 .chat-page { width: min(100%, 1080px); margin: 0 auto; padding: clamp(48px, 7vh, 78px) 48px 30px; }
 .welcome-block { margin: 0 auto 30px; max-width: 700px; text-align: center; }
 .eyebrow { display: flex; align-items: center; gap: 8px; color: #8b9b8e; font: 9px var(--mono); letter-spacing: 1.7px; }
