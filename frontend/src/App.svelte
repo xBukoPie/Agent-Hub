@@ -778,7 +778,7 @@
           <div class="page-heading-row"><div><div class="eyebrow"><span></span> MODEL GATEWAY</div><h1>Models</h1><p>{pageMeta.models.description}</p></div><button class="primary-action" onclick={() => openProviderForm()}><Plus size={16} /> Add provider</button></div>
           <div class="model-overview">
             <div class="model-overview-main"><span class="panel-kicker">MODEL CATALOG</span><h2>One catalog, clear capability signals.</h2><p>Provider connectivity, model availability, pricing, quota, and capability support are represented separately.</p><div class="model-stat-row"><div><strong>{providers.filter((provider) => provider.enabled && providerConnection[provider.id]?.status === 'connected').length}</strong><small>Providers connected</small></div><div><strong>{providers.length}</strong><small>Configured providers</small></div><div><strong>{totalDiscoveredModels}</strong><small>Total models discovered</small></div></div></div>
-            <div class="model-overview-side"><span class="status-dot"></span><strong>{providers.length ? 'Provider configuration' : 'No providers configured'}</strong><p>{providers.length ? 'Test connections to verify credentials and discover models.' : 'Add an OpenAI-compatible provider to populate the model catalog.'}</p><button class="text-action" onclick={() => openProviderForm()}>{providers.length ? 'Add another provider' : 'Configure a provider'} <ArrowRight size={15} /></button></div>
+            <div class="model-overview-side"><span class="status-dot"></span><strong>{providers.length ? 'Provider configuration' : 'No providers configured'}</strong><p>{providers.length ? 'Test connections to verify credentials and discover models.' : 'Add a provider to populate the model catalog.'}</p><button class="text-action" onclick={() => openProviderForm()}>{providers.length ? 'Add another provider' : 'Configure a provider'} <ArrowRight size={15} /></button></div>
           </div>
           <div class="section-toolbar">
             <span>CONFIGURED PROVIDERS <b>{String(providers.length).padStart(2, '0')}</b></span>
@@ -921,7 +921,7 @@
       </label>
       {#if providerDraft.kind === 'cloudflare-workers-ai'}
         <label>Cloudflare Account ID<input bind:value={providerDraft.accountId} placeholder="32-character hexadecimal Account ID" required minlength="32" maxlength="32" pattern="[a-fA-F0-9]{32}" /></label>
-        <label>Cloudflare API token <span class="field-hint">Use an API token with Workers AI read and inference permissions. Leave blank to keep the existing token.</span><input bind:value={providerApiKey} type="password" autocomplete="new-password" placeholder="Enter Cloudflare API token" /></label>
+        <label>Cloudflare API token <span class="field-hint">Use a Cloudflare API token with Workers AI Read or Workers AI Write permission. Leave blank to keep the existing token.</span><input bind:value={providerApiKey} type="password" autocomplete="new-password" placeholder="Enter Cloudflare API token" /></label>
       {:else}
         <label>API base URL<input bind:value={providerDraft.baseUrl} placeholder="https://api.example.com/v1" required type="url" /></label>
         <label>API key <span class="field-hint">Optional for local or unauthenticated endpoints. Leave blank to keep the existing credential.</span><input bind:value={providerApiKey} type="password" autocomplete="new-password" placeholder="Enter API key" /></label>
