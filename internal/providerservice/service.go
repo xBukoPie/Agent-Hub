@@ -111,10 +111,12 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 		provider.OpenAICompatible = &providerconfig.OpenAICompatibleConfig{BaseURL:input.BaseURL}
 	}
 	if err:=providerconfig.Validate(provider); err!=nil { return ProviderInfo{},err }
-	config, _ := provider.EffectiveOpenAICompatible()
-	parsed,err:=url.Parse(config.BaseURL)
-	if err!=nil || (parsed.Scheme!="http" && parsed.Scheme!="https") || parsed.Host=="" || parsed.User!=nil || parsed.RawQuery!="" || parsed.Fragment!="" || strings.Contains(parsed.Path,"..") {
-		return ProviderInfo{},errors.New("base URL must be an absolute HTTP or HTTPS URL without embedded credentials, query parameters, fragments, or parent path segments")
+	if kind == providerconfig.KindOpenAICompatible {
+		config, _ := provider.EffectiveOpenAICompatible()
+		parsed,err:=url.Parse(config.BaseURL)
+		if err!=nil || (parsed.Scheme!="http" && parsed.Scheme!="https") || parsed.Host=="" || parsed.User!=nil || parsed.RawQuery!="" || parsed.Fragment!="" || strings.Contains(parsed.Path,"..") {
+			return ProviderInfo{},errors.New("base URL must be an absolute HTTP or HTTPS URL without embedded credentials, query parameters, fragments, or parent path segments")
+		}
 	}
 	if _,err:=s.adapters.New(provider, s.credentialResolver()); err!=nil { return ProviderInfo{},err }
 
