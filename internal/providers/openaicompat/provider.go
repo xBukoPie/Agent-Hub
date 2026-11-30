@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net"
 	"net/url"
 	"strings"
 	"time"
@@ -60,6 +61,15 @@ func New(config Config) (*Provider, error) {
 	}
 	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return nil, errors.New("provider base URL must be an absolute HTTP or HTTPS URL")
+	}
+	if parsed.Scheme == "http" {
+		hostname := strings.ToLower(parsed.Hostname())
+		if hostname != "localhost" && net.ParseIP(hostname) == nil {
+			return nil, errors.New("unencrypted HTTP is only allowed for localhost or loopback provider endpoints")
+		}
+		if ip := net.ParseIP(hostname); ip != nil && !ip.IsLoopback() {
+			return nil, errors.New("unencrypted HTTP is only allowed for localhost or loopback provider endpoints")
+		}
 	}
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, errors.New("provider base URL must not contain credentials, query parameters, or a fragment")
