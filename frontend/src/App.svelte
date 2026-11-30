@@ -137,8 +137,20 @@
     providerFormBusy = true;
     providerError = '';
     try {
+      if (!editingProviderId && providers.some((provider) => provider.id === providerDraft.id.trim())) {
+        providerError = 'A provider with this ID already exists. Edit the existing provider instead.';
+        return;
+      }
       const saved = await saveProvider(providerDraft);
-      if (providerApiKey.trim()) await saveProviderCredential(saved.id, providerApiKey);
+      if (providerApiKey.trim()) {
+        try {
+          await saveProviderCredential(saved.id, providerApiKey);
+        } catch (error) {
+          await loadProviders();
+          providerError = 'Provider details were saved, but the API key could not be stored: ' + (error instanceof Error ? error.message : 'credential storage failed');
+          return;
+        }
+      }
       await loadProviders();
       providerFormOpen = false;
       showNotice(providerApiKey.trim() ? 'Provider configuration and credential saved.' : 'Provider configuration saved.');
