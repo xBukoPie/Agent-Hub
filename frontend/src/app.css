@@ -818,6 +818,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 .provider-dialog-heading p { margin:0; color:#a9a398; font-size:12px; }
 .provider-dialog > label:not(.provider-enabled-field) { display:flex; flex-direction:column; gap:7px; color:#d0cbc1; font-size:12px; font-weight:600; }
 .provider-dialog input:not([type="checkbox"]) { width:100%; min-height:40px; padding:9px 11px; border:1px solid #45413a; border-radius:7px; outline:none; color:#ded9cf; background:#181818; font:inherit; font-weight:400; }
+.provider-dialog select { width:100%; min-height:40px; padding:9px 11px; border:1px solid #45413a; border-radius:7px; outline:none; color:#ded9cf; background:#181818; font:inherit; font-weight:400; }
+.provider-dialog select:focus { border-color:#aaa398; box-shadow:0 0 0 2px rgba(210,205,195,.12); }
+.provider-dialog select:disabled { opacity:.55; cursor:not-allowed; }
 .provider-dialog input:focus { border-color:#aaa398; box-shadow:0 0 0 2px rgba(210,205,195,.12); }
 .provider-dialog input:disabled { opacity:.55; cursor:not-allowed; }
 .provider-dialog .field-hint { color:#8e897f; font-size:10px; font-weight:400; line-height:1.4; }
