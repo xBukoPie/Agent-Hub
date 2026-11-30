@@ -2,6 +2,7 @@ package providerservice
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -41,6 +42,81 @@ func TestProviderLifecycleAndConnection(t *testing.T){
 	if err:=service.DeleteProvider("test");err!=nil{t.Fatal(err)}
 	providers,err=service.ListProviders()
 	if err!=nil||len(providers)!=0{t.Fatalf("providers after delete = %#v, %v",providers,err)}
+}
+
+func TestTestProviderModelReportsAvailableAndUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" || r.Method != http.MethodPost {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		var request struct {
+			Model string `json:"model"`
+			MaxTokens int `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatal(err)
+		}
+		if request.Model != "model-a" || request.MaxTokens != 8 {
+			t.Fatalf("probe request = %#v", request)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"content":"OK"}}],"usage":{"prompt_tokens":8,"completion_tokens":1}}`))
+	}))
+	defer server.Close()
+
+	service := New(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL + "/v1", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	result := service.TestProviderModel("test", "model-a")
+	if result.Status != "available" || result.Availability != "available" || result.InputTokens != 8 || result.OutputTokens != 1 || result.TestedAt == "" {
+		t.Fatalf("model test = %#v", result)
+	}
+}
+
+func TestTestProviderModelDoesNotTreatRateLimitAsUnavailable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"rate limit reached","type":"rate_limit_error","code":"rate_limit"}}`))
+	}))
+	defer server.Close()
+
+	service := New(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	result := service.TestProviderModel("test", "model-a")
+	if result.Status != "rate_limited" || result.Availability != "unknown" {
+		t.Fatalf("model test = %#v; rate limiting must not mark a model unavailable", result)
+	}
+}
+
+func TestTestProviderModelReportsModelNotFound(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"message":"model not found","code":"model_not_found"}}`))
+	}))
+	defer server.Close()
+
+	service := New(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	result := service.TestProviderModel("test", "missing-model")
+	if result.Status != "unavailable" || result.Availability != "unavailable" {
+		t.Fatalf("model test = %#v", result)
+	}
 }
 
 func TestConnectionReportsAuthenticationFailure(t *testing.T){
