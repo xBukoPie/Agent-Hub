@@ -1,8 +1,11 @@
 package appservice
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/config"
 )
@@ -25,9 +28,22 @@ func TestAppearancePersistsBetweenServiceInstances(t *testing.T) {
 	}
 
 	second := New(store, nil)
-	if err := second.ServiceStartup(nil, struct{}{}); err == nil {
-		// This branch is intentionally unreachable: ServiceStartup requires
-		// application.ServiceOptions. The actual startup check is below.
-		t.Fatal("unexpectedly accepted an invalid service options value")
+	if err := second.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatalf("ServiceStartup() error = %v", err)
+	}
+	if got := second.GetAppearance(); got != want {
+		t.Fatalf("GetAppearance() after startup = %#v, want %#v", got, want)
+	}
+}
+
+func TestAppInfoAndHealth(t *testing.T) {
+	service := New(config.NewStore(filepath.Join(t.TempDir(), "settings.json")), nil)
+
+	info := service.GetAppInfo()
+	if info.Name != ApplicationName || info.Version == "" || info.Platform == "" || info.Architecture == "" {
+		t.Fatalf("GetAppInfo() returned incomplete metadata: %#v", info)
+	}
+	if health := service.GetHealth(); health.Status != "ok" || health.Timestamp.IsZero() {
+		t.Fatalf("GetHealth() returned invalid health: %#v", health)
 	}
 }
