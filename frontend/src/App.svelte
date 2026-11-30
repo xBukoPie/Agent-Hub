@@ -216,8 +216,8 @@
     finally { providerFormBusy = false; }
   }
 
-  async function checkProvider(providerId: string) {
-    if (testingAllProviders) return;
+  async function checkProvider(providerId: string, fromBatch = false) {
+    if (testingAllProviders && !fromBatch) return;
     providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'checking', message: 'Testing provider connection…', modelCount: 0 } };
     try { providerConnection = { ...providerConnection, [providerId]: await testProviderConnection(providerId) }; }
     catch (error) { providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'error', message: error instanceof Error ? error.message : 'Connection test failed.', modelCount: 0 } }; }
@@ -234,7 +234,7 @@
       for (const provider of targets) {
         if (cancelProviderBatchTesting) break;
         providerBatchProgress = { ...providerBatchProgress, current: provider.name };
-        await checkProvider(provider.id);
+        await checkProvider(provider.id, true);
         providerBatchProgress = { ...providerBatchProgress, completed: providerBatchProgress.completed + 1 };
       }
     } finally {
