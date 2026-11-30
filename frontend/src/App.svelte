@@ -89,8 +89,12 @@
   let backendAvailable = false;
   let backendStatus = 'Checking backend';
   let providers: ProviderInfo[] = [];
-  let providerModels: ProviderModel[] = [];
-  let selectedProviderId = '';
+  let providerModelsById: Record<string, ProviderModel[]> = {};
+  let discoveringProviders: Record<string, boolean> = {};
+  let providerDiscoveryErrors: Record<string, string> = {};
+  let testingAllModels = false;
+  let cancelBatchTesting = false;
+  let batchTestProgress = { completed: 0, total: 0, current: '' };
   let providerFormOpen = false;
   let providerFormBusy = false;
   let editingProviderId = '';
@@ -108,14 +112,22 @@
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
     item.label.toLowerCase().includes(searchTerm.toLowerCase())
   );
-  $: filteredProviderModels = providerModels.filter((model) => {
+  $: totalDiscoveredModels = Object.values(providerModelsById).reduce((total, models) => total + models.length, 0);
+  $: allEnabledModels = providers.filter((provider) => provider.enabled).flatMap((provider) => providerModelsById[provider.id] ?? []);
+  $: filteredEnabledModelCount = allEnabledModels.filter((model) => modelMatchesFilters(model)).length;
+
+  function modelMatchesFilters(model: ProviderModel): boolean {
     const query = modelSearchTerm.trim().toLowerCase();
     const key = modelKey(model);
     const availability = modelTests[key]?.availability ?? model.availability;
     return (!query || model.name.toLowerCase().includes(query) || model.ref.id.toLowerCase().includes(query))
       && (modelAvailabilityFilter === 'all' || availability === modelAvailabilityFilter)
       && (modelPricingFilter === 'all' || model.pricing.status === modelPricingFilter);
-  });
+  }
+
+  function filteredModelsForProvider(providerId: string): ProviderModel[] {
+    return (providerModelsById[providerId] ?? []).filter(modelMatchesFilters);
+  }
 
   async function loadBackendState() {
     try {
@@ -135,7 +147,40 @@
   }
 
   async function loadProviders() {
-    try { providers = await listProviders(); } catch { providers = []; }
+    try {
+      providers = await listProviders();
+      const validIds = new Set(providers.map((provider) => provider.id));
+      providerModelsById = Object.fromEntries(Object.entries(providerModelsById).filter(([id]) => validIds.has(id)));
+      modelTests = Object.fromEntries(Object.entries(modelTests).filter(([key]) => validIds.has(key.split('/')[0])));
+      providerDiscoveryErrors = {};
+      // Discover sequentially to avoid sending a burst of requests to providers.
+      for (const provider of providers) {
+        if (!provider.enabled) {
+          providerModelsById = { ...providerModelsById, [provider.id]: [] };
+          continue;
+        }
+        await discoverProviderModels(provider.id);
+      }
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not load provider configuration.');
+    }
+  }
+
+  async function discoverProviderModels(providerId: string) {
+    discoveringProviders = { ...discoveringProviders, [providerId]: true };
+    providerDiscoveryErrors = { ...providerDiscoveryErrors, [providerId]: '' };
+    try {
+      const models = await listProviderModels(providerId);
+      providerModelsById = { ...providerModelsById, [providerId]: models };
+    } catch (error) {
+      providerDiscoveryErrors = {
+        ...providerDiscoveryErrors,
+        [providerId]: error instanceof Error ? error.message : 'Model discovery failed.'
+      };
+      providerModelsById = { ...providerModelsById, [providerId]: [] };
+    } finally {
+      discoveringProviders = { ...discoveringProviders, [providerId]: false };
+    }
   }
 
   function openProviderForm(provider?: ProviderInfo) {
@@ -179,22 +224,12 @@
     catch (error) { providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'error', message: error instanceof Error ? error.message : 'Connection test failed.', modelCount: 0 } }; }
   }
 
-  async function showProviderModels(providerId: string) {
-    selectedProviderId = providerId;
-    providerModels = [];
-    try { providerModels = await listProviderModels(providerId); }
-    catch (error) { showNotice(error instanceof Error ? error.message : 'Could not retrieve provider models.'); }
-  }
-
   function modelKey(model: ProviderModel): string {
     return model.ref.providerId + '/' + model.ref.id;
   }
 
-  async function checkModel(model: ProviderModel) {
+  async function runModelTest(model: ProviderModel) {
     const key = modelKey(model);
-    if (testingModels[key]) return;
-    const confirmed = window.confirm('This sends one short generation request to the provider. It may consume quota or incur charges. Continue?');
-    if (!confirmed) return;
     testingModels = { ...testingModels, [key]: true };
     try {
       const result = await testProviderModel(model.ref.providerId, model.ref.id);
@@ -216,6 +251,37 @@
     } finally {
       testingModels = { ...testingModels, [key]: false };
     }
+  }
+
+  async function testAllModels() {
+    const models = allEnabledModels;
+    if (!models.length || testingAllModels) return;
+    const confirmed = window.confirm(
+      'Test all ' + models.length + ' discovered models across enabled providers? Each test sends a generation request and may consume quota or incur charges. Tests run sequentially.'
+    );
+    if (!confirmed) return;
+    testingAllModels = true;
+    cancelBatchTesting = false;
+    batchTestProgress = { completed: 0, total: models.length, current: '' };
+    try {
+      for (const model of models) {
+        if (cancelBatchTesting) break;
+        batchTestProgress = { ...batchTestProgress, current: model.ref.providerId + ' / ' + model.ref.id };
+        await runModelTest(model);
+        batchTestProgress = { ...batchTestProgress, completed: batchTestProgress.completed + 1 };
+      }
+    } finally {
+      testingAllModels = false;
+      batchTestProgress = { ...batchTestProgress, current: cancelBatchTesting ? 'Stopped by user' : 'Completed' };
+    }
+  }
+
+  async function checkModel(model: ProviderModel) {
+    const key = modelKey(model);
+    if (testingModels[key] || testingAllModels) return;
+    const confirmed = window.confirm('This sends one short generation request to the provider. It may consume quota or incur charges. Continue?');
+    if (!confirmed) return;
+    await runModelTest(model);
   }
 
   function modelAvailabilityLabel(model: ProviderModel): string {
@@ -268,8 +334,10 @@
     if (!window.confirm('Remove ' + provider.name + ' and its saved API key?')) return;
     try {
       await deleteProvider(provider.id); await loadProviders();
-      if (selectedProviderId === provider.id) { selectedProviderId = ''; providerModels = []; }
       delete providerConnection[provider.id];
+      const nextCatalogs = { ...providerModelsById };
+      delete nextCatalogs[provider.id];
+      providerModelsById = nextCatalogs;
       modelTests = Object.fromEntries(Object.entries(modelTests).filter(([key]) => !key.startsWith(provider.id + '/')));
       showNotice('Provider and saved credential removed.');
     } catch (error) { showNotice(error instanceof Error ? error.message : 'Could not remove provider.'); }
@@ -668,7 +736,7 @@
         <section class="content-page">
           <div class="page-heading-row"><div><div class="eyebrow"><span></span> MODEL GATEWAY</div><h1>Models</h1><p>{pageMeta.models.description}</p></div><button class="primary-action" onclick={() => openProviderForm()}><Plus size={16} /> Add provider</button></div>
           <div class="model-overview">
-            <div class="model-overview-main"><span class="panel-kicker">MODEL CATALOG</span><h2>One catalog, clear capability signals.</h2><p>Provider connectivity, model availability, pricing, quota, and capability support are represented separately.</p><div class="model-stat-row"><div><strong>{providers.filter((provider) => provider.enabled && providerConnection[provider.id]?.status === 'connected').length}</strong><small>Providers connected</small></div><div><strong>{providers.length}</strong><small>Configured providers</small></div><div><strong>{providerModels.length}</strong><small>Models displayed</small></div></div></div>
+            <div class="model-overview-main"><span class="panel-kicker">MODEL CATALOG</span><h2>One catalog, clear capability signals.</h2><p>Provider connectivity, model availability, pricing, quota, and capability support are represented separately.</p><div class="model-stat-row"><div><strong>{providers.filter((provider) => provider.enabled && providerConnection[provider.id]?.status === 'connected').length}</strong><small>Providers connected</small></div><div><strong>{providers.length}</strong><small>Configured providers</small></div><div><strong>{totalDiscoveredModels}</strong><small>Total models discovered</small></div></div></div>
             <div class="model-overview-side"><span class="status-dot"></span><strong>{providers.length ? 'Provider configuration' : 'No providers configured'}</strong><p>{providers.length ? 'Test connections to verify credentials and discover models.' : 'Add an OpenAI-compatible provider to populate the model catalog.'}</p><button class="text-action" onclick={() => openProviderForm()}>{providers.length ? 'Add another provider' : 'Configure a provider'} <ArrowRight size={15} /></button></div>
           </div>
           <div class="section-toolbar"><span>CONFIGURED PROVIDERS <b>{String(providers.length).padStart(2, '0')}</b></span><button class="subtle-button" onclick={() => void loadProviders()}>Refresh list</button></div>
@@ -680,48 +748,60 @@
                 <article class="provider-card">
                   <div class="provider-card-main"><span class="provider-mark"><Globe size={19} /></span><div class="provider-card-copy"><strong>{provider.name}</strong><small>{provider.id} · {provider.kind}</small><span>{provider.baseUrl}</span></div><span class:provider-disabled={!provider.enabled} class="provider-state">{provider.enabled ? 'Enabled' : 'Disabled'}</span></div>
                   <div class="provider-card-meta"><span>{provider.hasCredential ? 'Credential saved' : 'No API key saved'}</span><span>{providerConnection[provider.id]?.message ?? 'Not tested this session'}</span></div>
-                  <div class="provider-card-actions"><button class="subtle-button" onclick={() => void checkProvider(provider.id)}>Test connection</button><button class="subtle-button" disabled={!provider.enabled} onclick={() => void showProviderModels(provider.id)}>Discover models</button><button class="subtle-button" onclick={() => openProviderForm(provider)}>Edit</button><button class="subtle-button" onclick={() => void toggleProvider(provider)}>{provider.enabled ? 'Disable' : 'Enable'}</button><button class="subtle-button danger-action" onclick={() => void removeProvider(provider)}>Remove</button></div>
+                  <div class="provider-card-actions"><button class="subtle-button" onclick={() => void checkProvider(provider.id)}>Test connection</button><button class="subtle-button" disabled={!provider.enabled || discoveringProviders[provider.id]} onclick={() => void discoverProviderModels(provider.id)}>{discoveringProviders[provider.id] ? 'Discovering…' : 'Refresh models'}</button><button class="subtle-button" onclick={() => openProviderForm(provider)}>Edit</button><button class="subtle-button" onclick={() => void toggleProvider(provider)}>{provider.enabled ? 'Disable' : 'Enable'}</button><button class="subtle-button danger-action" onclick={() => void removeProvider(provider)}>Remove</button></div>
+                  <details class="provider-catalog">
+                    <summary><span>Discovered models</span><b>{(providerModelsById[provider.id] ?? []).length}</b><small>{discoveringProviders[provider.id] ? 'Discovering…' : providerDiscoveryErrors[provider.id] || (provider.enabled ? 'Automatically refreshed' : 'Provider disabled')}</small></summary>
+                    {#if discoveringProviders[provider.id]}
+                      <div class="provider-empty compact-empty"><p>Retrieving this provider’s model catalog…</p></div>
+                    {:else if providerDiscoveryErrors[provider.id]}
+                      <div class="provider-empty compact-empty"><p>{providerDiscoveryErrors[provider.id]}</p><button class="subtle-button" onclick={() => void discoverProviderModels(provider.id)}>Retry discovery</button></div>
+                    {:else if (providerModelsById[provider.id] ?? []).length}
+                      <div class="provider-model-list">
+                        {#each filteredModelsForProvider(provider.id) as model}
+                          {@const key = modelKey(model)}
+                          {@const testResult = modelTests[key]}
+                          <div class="provider-model-row">
+                            <div class="provider-model-identity"><strong>{model.name}</strong><small>{model.ref.id}</small></div>
+                            <div class="provider-model-facts">
+                              <span><small>Availability</small><strong>{modelAvailabilityLabel(model)}</strong></span>
+                              <span><small>Pricing</small><strong>{modelPricingLabel(model)}</strong></span>
+                              <span><small>Capabilities</small><strong>{modelCapabilitiesLabel(model)}</strong></span>
+                              <span><small>Quota</small><strong>Not exposed</strong></span>
+                              <span><small>Context window</small><strong>{model.contextWindow ? model.contextWindow.toLocaleString() + ' tokens' : 'Unknown'}</strong></span>
+                            </div>
+                            <div class="provider-model-actions"><button class="subtle-button" disabled={testingModels[key] || testingAllModels || !provider.enabled} onclick={() => void checkModel(model)}>{testingModels[key] ? 'Testing…' : testResult ? 'Retest model' : 'Test model'}</button></div>
+                            {#if testResult}<p class="model-test-detail">{testResult.message}{#if testResult.testedAt} · {new Date(testResult.testedAt).toLocaleString()}{/if}{#if testResult.status === 'available' && (testResult.inputTokens || testResult.outputTokens)} · {testResult.inputTokens} in / {testResult.outputTokens} out tokens{/if}</p>{/if}
+                          </div>
+                        {/each}
+                      </div>
+                      {#if filteredModelsForProvider(provider.id).length === 0}<div class="provider-empty compact-empty"><p>No models match the current catalog filters.</p></div>{/if}
+                    {:else}
+                      <div class="provider-empty compact-empty"><p>No models discovered for this provider yet.</p></div>
+                    {/if}
+                  </details>
                 </article>
               {/each}
             </div>
           {/if}
-          {#if selectedProviderId}
-            <div class="section-toolbar"><span>DISCOVERED MODELS · {selectedProviderId}</span><button class="subtle-button" onclick={() => { selectedProviderId = ''; providerModels = []; modelSearchTerm = ''; modelAvailabilityFilter = 'all'; modelPricingFilter = 'all'; }}>Clear</button></div>
-            <div class="model-catalog-tools">
-              <input bind:value={modelSearchTerm} aria-label="Search discovered models" placeholder="Search model name or ID..." />
-              <select bind:value={modelAvailabilityFilter} aria-label="Filter by availability">
-                <option value="all">All availability</option><option value="available">Available</option><option value="unavailable">Unavailable</option><option value="unknown">Unknown availability</option>
-              </select>
-              <select bind:value={modelPricingFilter} aria-label="Filter by pricing">
-                <option value="all">All pricing</option><option value="free">Free</option><option value="paid">Paid</option><option value="unknown">Unknown pricing</option>
-              </select>
-            </div>
-            {#if filteredProviderModels.length}
-              <div class="provider-model-list">
-                {#each filteredProviderModels as model}
-                  {@const key = modelKey(model)}
-                  {@const testResult = modelTests[key]}
-                  <div class="provider-model-row">
-                    <div class="provider-model-identity"><strong>{model.name}</strong><small>{model.ref.id}</small></div>
-                    <div class="provider-model-facts">
-                      <span><small>Availability</small><strong>{modelAvailabilityLabel(model)}</strong></span>
-                      <span><small>Pricing</small><strong>{modelPricingLabel(model)}</strong></span>
-                      <span><small>Capabilities</small><strong>{modelCapabilitiesLabel(model)}</strong></span>
-                      <span><small>Quota</small><strong>Not exposed</strong></span>
-                      <span><small>Context window</small><strong>{model.contextWindow ? model.contextWindow.toLocaleString() + ' tokens' : 'Unknown'}</strong></span>
-                    </div>
-                    <div class="provider-model-actions">
-                      <button class="subtle-button" disabled={testingModels[key] || !providers.find((provider) => provider.id === model.ref.providerId)?.enabled} onclick={() => void checkModel(model)}>{testingModels[key] ? 'Testing…' : testResult ? 'Retest model' : 'Test model'}</button>
-                    </div>
-                    {#if testResult}<p class="model-test-detail">{testResult.message}{#if testResult.testedAt} · {new Date(testResult.testedAt).toLocaleString()}{/if}{#if testResult.status === 'available' && (testResult.inputTokens || testResult.outputTokens)} · {testResult.inputTokens} in / {testResult.outputTokens} out tokens{/if}</p>{/if}
-                  </div>
-                {/each}
-              </div>
-            {:else}
-              <div class="provider-empty compact-empty"><p>{providerModels.length ? 'No models match these search and filter settings.' : 'No models returned for this provider.'}</p></div>
-            {/if}
-            <p class="model-catalog-note">Model tests send a small generation request and may consume provider quota or incur charges. Pricing, quota, and capabilities remain unknown unless the provider or a trusted metadata source reports them.</p>
+          <div class="section-toolbar">
+            <span>MODEL CATALOG · {totalDiscoveredModels} DISCOVERED</span>
+            <button class="subtle-button" disabled={!allEnabledModels.length || testingAllModels} onclick={() => void testAllModels()}>{testingAllModels ? 'Testing models…' : 'Test all discovered models'}</button>
+          </div>
+          <div class="model-catalog-tools">
+            <input bind:value={modelSearchTerm} aria-label="Search discovered models" placeholder="Search model name or ID..." />
+            <select bind:value={modelAvailabilityFilter} aria-label="Filter by availability">
+              <option value="all">All availability</option><option value="available">Available</option><option value="unavailable">Unavailable</option><option value="unknown">Unknown availability</option>
+            </select>
+            <select bind:value={modelPricingFilter} aria-label="Filter by pricing">
+              <option value="all">All pricing</option><option value="free">Free</option><option value="paid">Paid</option><option value="unknown">Unknown pricing</option>
+            </select>
+          </div>
+          {#if testingAllModels}
+            <div class="batch-test-status"><div><strong>Testing models sequentially</strong><span>{batchTestProgress.completed} of {batchTestProgress.total} · {batchTestProgress.current}</span></div><button class="subtle-button" onclick={() => { cancelBatchTesting = true; }}>Stop after current test</button></div>
+          {:else if batchTestProgress.total}
+            <p class="model-catalog-note">Batch test {batchTestProgress.current.toLowerCase()}. {batchTestProgress.completed} of {batchTestProgress.total} models processed.</p>
           {/if}
+          <p class="model-catalog-note">Model tests send generation requests and may consume provider quota or incur charges. Batch testing runs sequentially. Pricing, quota, and capabilities remain unknown unless the provider or a trusted metadata source reports them.</p>
           <div class="section-toolbar"><span>CAPABILITY DIMENSIONS</span></div>
           <div class="capability-grid">
             <div><span class="capability-icon mint"><MessageSquare size={17} /></span><strong>Model capability</strong><p>What the model itself supports: text, images, files, or tool calling.</p></div>
