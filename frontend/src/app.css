@@ -433,3 +433,210 @@ kbd { font-family: var(--mono); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Agent Hub monochrome theme and motion layer */
+:root {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #080808;
+  --surface-raised: #0d0d0d;
+  --surface-hover: #151515;
+  --line: #292929;
+  --line-soft: #1c1c1c;
+  --text: #f2f2f2;
+  --muted: #a0a0a0;
+  --subtle: #707070;
+  --accent: #f5f5f5;
+  --accent-ink: #050505;
+  --mint: #dedede;
+  --blue: #c8c8c8;
+  --amber: #bdbdbd;
+  --violet: #aaaaaa;
+  --motion-fast: 160ms;
+  --motion-base: 240ms;
+  --motion-slow: 360ms;
+}
+
+html, body, #app, body, .app-shell {
+  background: #000 !important;
+  color: var(--text);
+}
+
+.app-shell {
+  background-image: none !important;
+  filter: grayscale(1);
+}
+
+.sidebar {
+  background: #050505 !important;
+  border-color: #202020 !important;
+  transition: width var(--motion-base) cubic-bezier(.2,.75,.25,1),
+    min-width var(--motion-base) cubic-bezier(.2,.75,.25,1),
+    padding var(--motion-base) ease,
+    transform var(--motion-base) ease;
+}
+
+.topbar {
+  background: #000 !important;
+  border-color: #202020 !important;
+}
+
+.chat-panel, .project-card, .knowledge-main-card, .knowledge-side-card,
+.agent-card, .integration-card, .timeline-card, .settings-content,
+.model-overview-main, .model-overview-side, .swarm-board,
+.draft-preview, .source-card, .capability-grid > div {
+  background: #080808 !important;
+  border-color: #292929 !important;
+}
+
+.workspace-switch, .search-trigger, .topbar-icon, .subtle-button,
+.control-chip, .composer-wrap, .suggestion-card, .project-add-card,
+.menu-popover, .command-palette, .settings-nav button {
+  background: #050505 !important;
+  border-color: #292929 !important;
+}
+
+.brand-mark, .workspace-avatar, .profile-avatar, .suggestion-icon,
+.project-mark, .card-icon, .agent-icon, .integration-icon,
+.capability-icon, .node-icon, .timeline-icon, .prompt-orbit,
+.prompt-orbit > div, .toast-mark {
+  background: #171717 !important;
+  color: #f0f0f0 !important;
+  border-color: #383838 !important;
+}
+
+.new-chat-button, .nav-item.active, .nav-preview, .info-strip,
+.primary-action, .send-button, .project-add-card:hover,
+.status-dot, .eyebrow > span, .chat-footer-line i {
+  background-color: #e8e8e8 !important;
+  color: #050505 !important;
+  border-color: #e8e8e8 !important;
+  box-shadow: none !important;
+}
+
+.new-chat-button:hover, .primary-action:hover, .send-button:hover:not(:disabled) {
+  background: #fff !important;
+  color: #000 !important;
+}
+
+.nav-item.active::before { background: #fff !important; }
+.nav-item.active svg, .control-chip svg:first-child,
+.project-add-card > span, .draft-preview-heading button,
+.text-action, .integration-action, .agent-card-footer button,
+.menu-option svg, .composer-caption svg {
+  color: #fff !important;
+}
+
+.info-strip {
+  background: #090909 !important;
+  color: #eee !important;
+  border-color: #303030 !important;
+}
+.info-strip strong, .info-strip p { color: #d0d0d0 !important; }
+
+.send-button:disabled {
+  color: #777 !important;
+  border-color: #333 !important;
+  background: #181818 !important;
+}
+
+.overlay { filter: grayscale(1); }
+.toast { filter: grayscale(1); }
+
+button, a, input, textarea, .nav-item, .icon-button,
+.suggestion-card, .project-card, .control-chip, .subtle-button {
+  transition:
+    color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    transform var(--motion-fast) cubic-bezier(.2,.75,.25,1);
+}
+
+button:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline-color: #fff !important;
+}
+
+.page-scroll > section {
+  animation: page-enter var(--motion-slow) cubic-bezier(.2,.75,.25,1) both;
+}
+
+.nav-group { animation: fade-rise 420ms ease both; }
+.nav-group:nth-child(2) { animation-delay: 35ms; }
+.nav-group:nth-child(3) { animation-delay: 70ms; }
+
+.nav-item:hover, .icon-button:hover, .suggestion-card:hover,
+.project-card:hover, .integration-card:hover, .agent-card:hover {
+  transform: translateY(-2px);
+}
+
+.nav-item:active, button:active:not(:disabled) {
+  transform: scale(.985);
+}
+
+.menu-popover, .command-palette {
+  transform-origin: top center;
+  animation: pop-in 190ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+.overlay {
+  animation: fade-in 160ms ease both;
+}
+
+.toast {
+  animation: toast-in 240ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+.prompt-orbit {
+  animation: orbit-breathe 4.5s ease-in-out infinite;
+}
+
+.status-dot:not(.muted) {
+  animation: status-pulse 2.8s ease-in-out infinite;
+}
+
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(-6px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes orbit-breathe {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+@keyframes status-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(255,255,255,.08); }
+  50% { box-shadow: 0 0 0 5px rgba(255,255,255,.015); }
+}
+
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: .01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}
+
