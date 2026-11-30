@@ -104,4 +104,17 @@ Do not make a single generic URL + API key form the permanent provider configura
 
 ## Current implementation status
 
-This document describes the target design, not completed functionality. The current provider service still creates the OpenAI-compatible adapter directly, and the provider configuration currently stores a base URL without an adapter-specific configuration schema. Cloudflare Workers AI and other native provider adapters are not implemented yet.
+The first registry/configuration foundation is now implemented:
+
+- `internal/provideradapter` contains a kind-to-factory registry.
+- The existing OpenAI-compatible adapter is constructed through `OpenAICompatibleFactory`; the provider service no longer constructs it directly for discovery or generation.
+- Provider configuration schema version 2 stores an adapter kind and typed `OpenAICompatibleConfig`.
+- Existing schema-version-1 records are migrated in memory to the OpenAI-compatible kind and typed configuration. They are written in schema version 2 on the next successful provider save.
+- Unknown adapter kinds are retained when loading configuration, so an unavailable adapter does not prevent the application from starting. Attempts to use an unregistered kind return an explicit unsupported-adapter error.
+
+Remaining work:
+
+- The current provider editor still exposes the OpenAI-compatible fields only. It does not yet let users select or configure different adapter kinds.
+- Provider service input currently defaults to OpenAI-compatible when no kind is supplied.
+- The common model error classification still recognizes the existing OpenAI-compatible adapter's HTTP error type; a provider-neutral error contract is a follow-up before native adapters are added.
+- Cloudflare Workers AI and other native provider adapters are not implemented. Their current official API requirements must be verified before implementation.
