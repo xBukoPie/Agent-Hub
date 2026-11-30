@@ -178,3 +178,15 @@ go test ./...
 ```
 
 The package tests cover provider registration, duplicate rejection, deterministic listing, provider-scoped model discovery, request validation, and selected-provider routing.
+
+
+## Provider and model availability intelligence
+
+Provider connection checks and model generation tests are separate signals:
+
+- A provider connection check calls its model-list endpoint. It confirms that the configured endpoint can currently return a catalog; it does not prove that a listed model can generate.
+- A model availability test is an explicit, user-triggered, small generation request. It can consume provider quota or incur charges. The UI asks for confirmation before sending it.
+- A successful generation marks that model available at the time of the test. An explicit model-not-found response marks it unavailable. Authentication failures, rate limits, timeouts, and other errors do not incorrectly mark the model unavailable.
+- Model test results are session-local and are not a guarantee of future availability.
+
+The catalog supports model-name/ID search and availability/pricing filters. Capability metadata is marked known only when a provider or trusted metadata source explicitly supplies it. The generic OpenAI-compatible models endpoint does not reliably provide pricing, capability, context-window, or quota information, so those values remain unknown rather than being inferred. Quota monitoring requires provider-specific APIs and is not implemented by this increment.
