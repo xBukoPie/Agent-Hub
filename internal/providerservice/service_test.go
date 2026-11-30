@@ -47,7 +47,7 @@ func TestConnectionReportsAuthenticationFailure(t *testing.T){
 	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.WriteHeader(http.StatusUnauthorized);_,_=w.Write([]byte(`{"error":{"message":"invalid key"}}`))}))
 	defer server.Close()
 	service:=New(providerconfig.NewStore(filepath.Join(t.TempDir(),"providers.json")),memoryCredentials{},nil)
-	if err:=service.ServiceStartup(context.Background(),nil);err!=nil{t.Fatal(err)}
+	if err:=service.ServiceStartup(context.Background(),application.ServiceOptions{});err!=nil{t.Fatal(err)}
 	_,err:=service.SaveProvider(SaveProviderInput{ID:"auth",Name:"Auth",BaseURL:server.URL,Enabled:true})
 	if err!=nil{t.Fatal(err)}
 	if got:=service.TestProviderConnection("auth");got.Status!="authentication_required"{t.Fatalf("connection = %#v",got)}
