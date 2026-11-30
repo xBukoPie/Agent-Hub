@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
@@ -53,7 +55,7 @@ func New(store *providerconfig.Store, credentialStore CredentialChecker, logger 
 	return &Service{store:store,credentials:credentialStore,logger:logger,providers:map[string]providerconfig.Provider{}}
 }
 
-func (s *Service) ServiceStartup(context.Context, interface{}) error {
+func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
 	doc,err:=s.store.Load()
 	if err!=nil { return err }
 	s.mu.Lock()
@@ -98,8 +100,6 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_,exists:=s.providers[provider.ID]
-	_ = exists
 	next:=make(map[string]providerconfig.Provider,len(s.providers)+1)
 	for id,item:=range s.providers { next[id]=item }
 	next[provider.ID]=provider
