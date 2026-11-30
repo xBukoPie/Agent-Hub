@@ -84,6 +84,41 @@ go test ./...
 
 The adapter tests use `httptest`; they do not contact external services or require paid API credentials.
 
+## Provider credential management
+
+Provider API keys are stored separately from application settings.
+
+### Architecture
+
+- `internal/credentials.Store` defines Set, Get, and Delete operations keyed by provider ID.
+- Windows builds use Windows Credential Manager generic credentials through `github.com/danieljoos/wincred`.
+- Non-Windows development builds expose an explicit unsupported implementation; they do not silently fall back to plaintext files.
+- Credential targets are application-scoped and deterministic: `AgentHub/provider/{providerID}/api-key`.
+- Provider IDs are validated before becoming part of a credential target.
+- The Windows Credential Manager credential blob limit is enforced at 2,560 bytes.
+- `credentials.KeySource` adapts a stored provider key to the adapter's request-time `APIKey(ctx)` interface.
+
+### Wails service boundary
+
+`internal/credentialservice.Service` exposes three frontend operations:
+
+- `SaveProviderCredential(providerID, secret)`
+- `HasProviderCredential(providerID)`
+- `DeleteProviderCredential(providerID)`
+
+The frontend can submit a secret and request its deletion, but there is no method that returns a stored secret to JavaScript. The service logs provider IDs and operation outcomes only; it must never log credential values or authorization headers.
+
+The frontend bridge wrappers are in `frontend/src/lib/backend.ts`. They are infrastructure for the future provider settings UI; no credential-entry UI is enabled in this increment.
+
+### Security boundaries
+
+- The normal `settings.json` remains non-secret.
+- The adapter retrieves credentials through an injected source only when making a request.
+- Credential values necessarily exist briefly in application memory during save and request operations; this design does not claim to eliminate that exposure.
+- Windows Credential Manager protects stored credentials using the current Windows user's credential context. It is not protection against malware or code already running as that user.
+- Credential Manager generic credential blobs are limited in size; this implementation rejects values above 2,560 bytes.
+- No plaintext-file fallback is provided on unsupported platforms.
+
 ## Deliberate non-goals
 
 This increment does not implement:
