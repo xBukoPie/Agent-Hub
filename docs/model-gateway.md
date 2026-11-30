@@ -119,6 +119,43 @@ The frontend bridge wrappers are in `frontend/src/lib/backend.ts`. They are infr
 - Credential Manager generic credential blobs are limited in size; this implementation rejects values above 2,560 bytes.
 - No plaintext-file fallback is provided on unsupported platforms.
 
+## Provider management
+
+The first provider-management service is exposed by `internal/providerservice` and registered with Wails.
+
+### Persisted provider definitions
+
+Provider metadata is stored separately from appearance preferences in:
+
+- Windows: `%AppData%\\AgentHub\\providers.json`
+- Other development platforms: the user configuration directory under `AgentHub/providers.json`
+
+The versioned provider document stores only provider ID, display name, API base URL, and enabled state. API keys are not written to this file. The provider store validates IDs, names, duplicate IDs, and schema versions, and uses a temporary file plus rename for writes.
+
+### Supported management operations
+
+The Wails service currently exposes:
+
+- `ListProviders()`
+- `SaveProvider(input)`
+- `SetProviderEnabled(providerID, enabled)`
+- `DeleteProvider(providerID)`
+- `TestProviderConnection(providerID)`
+- `ListProviderModels(providerID)`
+
+The first adapter kind is `openai-compatible`. A connection test calls the provider's model-list endpoint; it is not a generation test and does not prove that every listed model can generate responses. HTTP 401/403 errors are surfaced as an authentication-required status. Model pricing and capabilities remain unknown unless another trusted source supplies them.
+
+Removing a provider also requests deletion of its associated stored credential. The frontend receives only a boolean credential-presence indicator, never the stored key.
+
+### Current limitations
+
+- Only OpenAI-compatible `/models` and `/chat/completions` endpoints are supported.
+- The Models workspace supports adding, editing, enabling, disabling, removing, testing, and discovering models for configured providers.
+- Model discovery is an explicit user action; the application does not continuously poll providers.
+- Provider connection status is session-local and must be tested again after restarting the application.
+- The provider form can save a credential when adding or editing. Leaving the key field blank preserves an existing key.
+- The adapter remains text-only and non-streaming. Model selection in Chat is not yet connected to this catalog.
+
 ## Deliberate non-goals
 
 This increment does not implement:
