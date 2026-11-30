@@ -62,6 +62,7 @@ The first concrete adapter is implemented under `internal/providers/openaicompat
 This adapter currently supports text-only, non-streaming chat completions. Tool calls, multimodal payloads, streaming, connection status checks, and Models UI integration remain future increments.
 
 See [Model Gateway Foundation](docs/model-gateway.md) for package boundaries, adapter configuration, supported API behavior, and deliberate non-goals.
+
 ## Development requirements
 
 - Go 1.26+
