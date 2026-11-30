@@ -39,3 +39,36 @@ At this stage, interactions are local presentation behavior only. Model requests
 Wails 3 currently requires Go 1.26 or newer and Node.js/npm for frontend development. Windows builds use WebView2.
 
 See the official [Wails documentation](https://wails.io/) for installation and setup.
+
+
+## UI foundation status
+
+The first interface shell is now in frontend/. It contains the nine primary workspaces, a collapsible navigation rail, local command search, a chat composer preview, sample project/agent views, a swarm execution diagram, and settings controls.
+
+All content and interactions in this milestone are illustrative and local to the running interface. No model request, agent execution, provider connection, MCP/CLI action, or persistence operation is performed.
+
+### Run the interface preview
+
+Requirements: Node.js 22.12+ and npm.
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open the local address printed by Vite (the configured default is http://127.0.0.1:9245).
+
+### Run the Wails desktop shell
+
+Requirements: Go 1.26+, Node.js/npm, and WebView2 on Windows.
+
+```powershell
+cd frontend
+npm install
+npm run build
+cd ..
+go run .
+```
+
+The frontend must be built before the first desktop launch because Wails embeds frontend/dist into the executable.
