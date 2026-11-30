@@ -58,7 +58,7 @@ The adapter accepts:
 
 The base URL cannot contain embedded credentials, query parameters, or a fragment. If an API key source returns an empty key, the request is sent without an Authorization header; this supports local endpoints that do not require authentication.
 
-The adapter does not persist credentials. The application must provide an implementation backed by an approved credential store or environment-based development configuration. Never place keys in the ordinary settings JSON or log them.
+The adapter does not persist credentials. The application provides an implementation backed by Windows Credential Manager. Never place keys in the ordinary settings JSON or log them.
 
 ### Supported endpoints and payloads
 
@@ -123,7 +123,8 @@ The frontend bridge wrappers are in `frontend/src/lib/backend.ts`. They are infr
 
 This increment does not implement:
 - Provider-specific HTTP clients or API compatibility shims.
-- API key entry, secure credential storage, or authentication flows.
+- Provider-specific authentication flows beyond bearer API keys.
+- Credential-entry UI in the Models workspace.
 - Provider connection tests, availability probes, quotas, or pricing discovery.
 - Streaming, tool calls, image/audio payloads, retries, automatic fallback, or load balancing.
 - Wails service registration or changes to the Models UI.
