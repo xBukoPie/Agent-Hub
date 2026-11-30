@@ -92,6 +92,9 @@
   let providerModelsById: Record<string, ProviderModel[]> = {};
   let discoveringProviders: Record<string, boolean> = {};
   let providerDiscoveryErrors: Record<string, string> = {};
+  let testingAllProviders = false;
+  let cancelProviderBatchTesting = false;
+  let providerBatchProgress = { completed: 0, total: 0, current: '' };
   let testingAllModels = false;
   let cancelBatchTesting = false;
   let batchTestProgress = { completed: 0, total: 0, current: '' };
@@ -214,9 +217,33 @@
   }
 
   async function checkProvider(providerId: string) {
+    if (testingAllProviders) return;
     providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'checking', message: 'Testing provider connection…', modelCount: 0 } };
     try { providerConnection = { ...providerConnection, [providerId]: await testProviderConnection(providerId) }; }
     catch (error) { providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'error', message: error instanceof Error ? error.message : 'Connection test failed.', modelCount: 0 } }; }
+  }
+
+  async function testAllProviders() {
+    const targets = [...providers];
+    if (!targets.length || testingAllProviders || testingAllModels) return;
+    testingAllProviders = true;
+    cancelProviderBatchTesting = false;
+    providerBatchProgress = { completed: 0, total: targets.length, current: '' };
+    try {
+      // Check sequentially to avoid creating a burst of requests against provider endpoints.
+      for (const provider of targets) {
+        if (cancelProviderBatchTesting) break;
+        providerBatchProgress = { ...providerBatchProgress, current: provider.name };
+        await checkProvider(provider.id);
+        providerBatchProgress = { ...providerBatchProgress, completed: providerBatchProgress.completed + 1 };
+      }
+    } finally {
+      testingAllProviders = false;
+      providerBatchProgress = {
+        ...providerBatchProgress,
+        current: cancelProviderBatchTesting ? 'Stopped by user' : 'Completed'
+      };
+    }
   }
 
   function modelKey(model: ProviderModel): string {
@@ -250,7 +277,7 @@
 
   async function testAllModels() {
     const models = allEnabledModels;
-    if (!models.length || testingAllModels) return;
+    if (!models.length || testingAllModels || testingAllProviders) return;
     const confirmed = window.confirm(
       'Test all ' + models.length + ' discovered models across enabled providers? Each test sends a generation request and may consume quota or incur charges. Tests run sequentially.'
     );
@@ -272,6 +299,7 @@
   }
 
   async function checkModel(model: ProviderModel) {
+    if (testingAllProviders) return;
     const key = modelKey(model);
     if (testingModels[key] || testingAllModels) return;
     const confirmed = window.confirm('This sends one short generation request to the provider. It may consume quota or incur charges. Continue?');
@@ -734,7 +762,18 @@
             <div class="model-overview-main"><span class="panel-kicker">MODEL CATALOG</span><h2>One catalog, clear capability signals.</h2><p>Provider connectivity, model availability, pricing, quota, and capability support are represented separately.</p><div class="model-stat-row"><div><strong>{providers.filter((provider) => provider.enabled && providerConnection[provider.id]?.status === 'connected').length}</strong><small>Providers connected</small></div><div><strong>{providers.length}</strong><small>Configured providers</small></div><div><strong>{totalDiscoveredModels}</strong><small>Total models discovered</small></div></div></div>
             <div class="model-overview-side"><span class="status-dot"></span><strong>{providers.length ? 'Provider configuration' : 'No providers configured'}</strong><p>{providers.length ? 'Test connections to verify credentials and discover models.' : 'Add an OpenAI-compatible provider to populate the model catalog.'}</p><button class="text-action" onclick={() => openProviderForm()}>{providers.length ? 'Add another provider' : 'Configure a provider'} <ArrowRight size={15} /></button></div>
           </div>
-          <div class="section-toolbar"><span>CONFIGURED PROVIDERS <b>{String(providers.length).padStart(2, '0')}</b></span><button class="subtle-button" onclick={() => void loadProviders()}>Refresh providers &amp; models</button></div>
+          <div class="section-toolbar">
+            <span>CONFIGURED PROVIDERS <b>{String(providers.length).padStart(2, '0')}</b></span>
+            <div class="section-toolbar-actions">
+              <button class="subtle-button" disabled={!providers.length || testingAllProviders || testingAllModels} onclick={() => void testAllProviders()}>{testingAllProviders ? 'Testing providers…' : 'Test all providers'}</button>
+              <button class="subtle-button" disabled={testingAllProviders} onclick={() => void loadProviders()}>Refresh providers &amp; models</button>
+            </div>
+          </div>
+          {#if testingAllProviders}
+            <div class="batch-test-status"><div><strong>Testing provider connections sequentially</strong><span>{providerBatchProgress.completed} of {providerBatchProgress.total} · {providerBatchProgress.current}</span></div><button class="subtle-button" onclick={() => { cancelProviderBatchTesting = true; }}>Stop after current provider</button></div>
+          {:else if providerBatchProgress.total}
+            <p class="model-catalog-note">Provider batch {providerBatchProgress.current.toLowerCase()}. {providerBatchProgress.completed} of {providerBatchProgress.total} providers checked. Disabled providers are reported without sending a request.</p>
+          {/if}
           {#if providers.length === 0}
             <div class="provider-empty"><strong>No providers yet</strong><p>Add an OpenAI-compatible endpoint to begin discovering models.</p><button class="primary-action" onclick={() => openProviderForm()}><Plus size={15} /> Add your first provider</button></div>
           {:else}
@@ -743,7 +782,7 @@
                 <article class="provider-card">
                   <div class="provider-card-main"><span class="provider-mark"><Globe size={19} /></span><div class="provider-card-copy"><strong>{provider.name}</strong><small>{provider.id} · {provider.kind}</small><span>{provider.baseUrl}</span></div><span class:provider-disabled={!provider.enabled} class="provider-state">{provider.enabled ? 'Enabled' : 'Disabled'}</span></div>
                   <div class="provider-card-meta"><span>{provider.hasCredential ? 'Credential saved' : 'No API key saved'}</span><span>{providerConnection[provider.id]?.message ?? 'Not tested this session'}</span></div>
-                  <div class="provider-card-actions"><button class="subtle-button" onclick={() => void checkProvider(provider.id)}>Test connection</button><button class="subtle-button" disabled={!provider.enabled || discoveringProviders[provider.id]} onclick={() => void discoverProviderModels(provider.id)}>{discoveringProviders[provider.id] ? 'Discovering…' : 'Refresh models'}</button><button class="subtle-button" onclick={() => openProviderForm(provider)}>Edit</button><button class="subtle-button" onclick={() => void toggleProvider(provider)}>{provider.enabled ? 'Disable' : 'Enable'}</button><button class="subtle-button danger-action" onclick={() => void removeProvider(provider)}>Remove</button></div>
+                  <div class="provider-card-actions"><button class="subtle-button" disabled={testingAllProviders || providerConnection[provider.id]?.status === 'checking'} onclick={() => void checkProvider(provider.id)}>{providerConnection[provider.id]?.status === 'checking' ? 'Testing…' : 'Test connection'}</button><button class="subtle-button" disabled={!provider.enabled || discoveringProviders[provider.id]} onclick={() => void discoverProviderModels(provider.id)}>{discoveringProviders[provider.id] ? 'Discovering…' : 'Refresh models'}</button><button class="subtle-button" onclick={() => openProviderForm(provider)}>Edit</button><button class="subtle-button" onclick={() => void toggleProvider(provider)}>{provider.enabled ? 'Disable' : 'Enable'}</button><button class="subtle-button danger-action" onclick={() => void removeProvider(provider)}>Remove</button></div>
                   <details class="provider-catalog">
                     <summary><span>Discovered models</span><b>{(providerModelsById[provider.id] ?? []).length}</b><small>{discoveringProviders[provider.id] ? 'Discovering…' : providerDiscoveryErrors[provider.id] || (provider.enabled ? 'Automatically refreshed' : 'Provider disabled')}</small></summary>
                     {#if discoveringProviders[provider.id]}
@@ -780,7 +819,7 @@
           {/if}
           <div class="section-toolbar">
             <span>MODEL CATALOG · {totalDiscoveredModels} DISCOVERED</span>
-            <button class="subtle-button" disabled={!allEnabledModels.length || testingAllModels} onclick={() => void testAllModels()}>{testingAllModels ? 'Testing models…' : 'Test all discovered models'}</button>
+            <button class="subtle-button" disabled={!allEnabledModels.length || testingAllModels || testingAllProviders} onclick={() => void testAllModels()}>{testingAllModels ? 'Testing models…' : 'Test all discovered models'}</button>
           </div>
           <div class="model-catalog-tools">
             <input bind:value={modelSearchTerm} aria-label="Search discovered models" placeholder="Search model name or ID..." />
