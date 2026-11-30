@@ -13,6 +13,7 @@ var (
 	ErrProviderAlreadyRegistered = errors.New("provider already registered")
 	ErrProviderNotFound         = errors.New("provider not found")
 	ErrModelProviderMismatch    = errors.New("model does not belong to the selected provider")
+	ErrModelMismatch            = errors.New("provider returned a different model than requested")
 	ErrInvalidRequest           = errors.New("invalid generation request")
 )
 
