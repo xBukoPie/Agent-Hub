@@ -284,7 +284,7 @@ func (s *Service) persist(providers map[string]providerconfig.Provider) error {
 	items:=make([]providerconfig.Provider,0,len(providers))
 	for _,provider:=range providers { items=append(items,provider) }
 	sort.Slice(items,func(i,j int)bool{return items[i].ID<items[j].ID})
-	if err:=s.store.Save(providerconfig.Document{SchemaVersion:1,Providers:items}); err!=nil { return fmt.Errorf("persist providers: %w",err) }
+	if err:=s.store.Save(providerconfig.Document{SchemaVersion:2,Providers:items}); err!=nil { return fmt.Errorf("persist providers: %w",err) }
 	return nil
 }
 
