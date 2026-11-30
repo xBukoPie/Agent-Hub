@@ -81,6 +81,8 @@
   let compactMode = false;
   let showHints = true;
   let reduceMotion = false;
+  let isPageLoading = false;
+  let loadingTimer: ReturnType<typeof setTimeout> | undefined;
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -94,7 +96,12 @@
   }
 
   function navigate(id: PageId) {
-    activePage = id;
+    if (activePage !== id) {
+      activePage = id;
+      isPageLoading = true;
+      clearTimeout(loadingTimer);
+      loadingTimer = setTimeout(() => isPageLoading = false, 680);
+    }
     searchOpen = false;
     searchTerm = '';
     showModelMenu = false;
@@ -109,7 +116,7 @@
 
   function addPrompt(value: string) {
     composer = value;
-    activePage = 'chat';
+    navigate('chat');
   }
 
   function submitDraft() {
@@ -223,7 +230,46 @@
     </header>
 
     <div class="page-scroll">
-      {#if activePage === 'chat'}
+      {#if isPageLoading}
+        {#if activePage === 'chat'}
+          <section class="chat-page skeleton-page" aria-label="Loading chat workspace" aria-busy="true">
+            <div class="welcome-block">
+              <div class="skeleton skeleton-line skeleton-eyebrow"></div>
+              <div class="skeleton skeleton-line skeleton-welcome-title"></div>
+              <div class="skeleton skeleton-line skeleton-welcome-copy"></div>
+            </div>
+            <div class="chat-panel skeleton-chat-panel">
+              <div class="chat-panel-header">
+                <div class="skeleton-stack"><div class="skeleton skeleton-line skeleton-label"></div><div class="skeleton skeleton-line skeleton-subtitle"></div></div>
+                <div class="skeleton-row"><div class="skeleton skeleton-chip"></div><div class="skeleton skeleton-chip"></div></div>
+              </div>
+              <div class="skeleton-prompt">
+                <div class="skeleton skeleton-circle"></div>
+                <div class="skeleton skeleton-line skeleton-prompt-title"></div>
+                <div class="skeleton skeleton-line skeleton-prompt-copy"></div>
+                <div class="skeleton-suggestion-grid">
+                  {#each [1, 2, 3, 4] as item}<div class="skeleton-suggestion"><div class="skeleton skeleton-icon"></div><div class="skeleton-stack"><div class="skeleton skeleton-line skeleton-card-title"></div><div class="skeleton skeleton-line skeleton-card-copy"></div></div></div>{/each}
+                </div>
+              </div>
+              <div class="skeleton-composer"><div class="skeleton skeleton-line skeleton-composer-line"></div><div class="skeleton-composer-footer"><div class="skeleton skeleton-chip"></div><div class="skeleton skeleton-send"></div></div></div>
+            </div>
+          </section>
+        {:else}
+          <section class="content-page skeleton-page" aria-label="Loading workspace page" aria-busy="true">
+            <div class="page-heading-row">
+              <div class="skeleton-stack"><div class="skeleton skeleton-line skeleton-eyebrow"></div><div class="skeleton skeleton-line skeleton-page-title"></div><div class="skeleton skeleton-line skeleton-page-copy"></div></div>
+              <div class="skeleton skeleton-action"></div>
+            </div>
+            <div class="skeleton-toolbar"><div class="skeleton skeleton-line skeleton-toolbar-label"></div><div class="skeleton skeleton-action-small"></div></div>
+            <div class="skeleton-content-grid">
+              {#each [1, 2, 3, 4] as item}
+                <div class="skeleton-content-card"><div class="skeleton skeleton-icon"></div><div class="skeleton skeleton-line skeleton-card-title"></div><div class="skeleton skeleton-line skeleton-card-copy"></div><div class="skeleton skeleton-line skeleton-card-copy-short"></div></div>
+              {/each}
+            </div>
+            <div class="skeleton skeleton-info"></div>
+          </section>
+        {/if}
+      {:else if activePage === 'chat'}
         <section class="chat-page">
           <div class="welcome-block">
             <div class="eyebrow"><span></span> THE WORKSPACE FOR AI</div>
