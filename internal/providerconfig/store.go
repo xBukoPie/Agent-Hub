@@ -10,15 +10,47 @@ import (
 	"strings"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
+
+const (
+	KindOpenAICompatible = "openai-compatible"
+)
 
 var providerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+
+// OpenAICompatibleConfig contains settings specific to OpenAI-compatible APIs.
+// New adapter kinds should add their own typed configuration instead of
+// extending this structure with unrelated provider fields.
+type OpenAICompatibleConfig struct {
+	BaseURL string `json:"baseUrl"`
+}
 
 type Provider struct {
 	ID string `json:"id"`
 	Name string `json:"name"`
-	BaseURL string `json:"baseUrl"`
+	Kind string `json:"kind,omitempty"`
+	OpenAICompatible *OpenAICompatibleConfig `json:"openAiCompatible,omitempty"`
+	// BaseURL is retained as a compatibility field for the current frontend
+	// contract and for migration of schema-version-1 provider files.
+	BaseURL string `json:"baseUrl,omitempty"`
 	Enabled bool `json:"enabled"`
+}
+
+func (p Provider) EffectiveKind() string {
+	if strings.TrimSpace(p.Kind) == "" {
+		return KindOpenAICompatible
+	}
+	return strings.TrimSpace(p.Kind)
+}
+
+func (p Provider) EffectiveOpenAICompatible() (OpenAICompatibleConfig, bool) {
+	if p.OpenAICompatible != nil {
+		return *p.OpenAICompatible, true
+	}
+	if strings.TrimSpace(p.BaseURL) != "" {
+		return OpenAICompatibleConfig{BaseURL: p.BaseURL}, true
+	}
+	return OpenAICompatibleConfig{}, false
 }
 
 type Document struct {
@@ -43,7 +75,21 @@ func (s *Store) Load() (Document,error) {
 	if err!=nil { return Document{},fmt.Errorf("read provider configuration: %w",err) }
 	if err:=json.Unmarshal(data,&doc); err!=nil { return Document{},fmt.Errorf("decode provider configuration: %w",err) }
 	if doc.SchemaVersion>schemaVersion { return Document{},fmt.Errorf("provider configuration schema %d is newer than supported schema %d",doc.SchemaVersion,schemaVersion) }
-	if doc.SchemaVersion==0 { doc.SchemaVersion=schemaVersion }
+	// Schema 1 stored only baseUrl. Normalize those records in memory; the
+	// next successful save persists the schema-2 typed configuration.
+	for i := range doc.Providers {
+		provider := &doc.Providers[i]
+		if provider.Kind == "" {
+			provider.Kind = KindOpenAICompatible
+		}
+		if provider.Kind == KindOpenAICompatible && provider.OpenAICompatible == nil && strings.TrimSpace(provider.BaseURL) != "" {
+			provider.OpenAICompatible = &OpenAICompatibleConfig{BaseURL: provider.BaseURL}
+		}
+		if provider.BaseURL == "" && provider.OpenAICompatible != nil {
+			provider.BaseURL = provider.OpenAICompatible.BaseURL
+		}
+	}
+	doc.SchemaVersion=schemaVersion
 	if doc.Providers==nil { doc.Providers=[]Provider{} }
 	seen:=map[string]bool{}
 	for _,provider:=range doc.Providers {
@@ -85,6 +131,14 @@ func Validate(provider Provider) error {
 	if !providerIDPattern.MatchString(provider.ID) { return fmt.Errorf("invalid provider ID %q",provider.ID) }
 	if strings.TrimSpace(provider.Name)=="" { return errors.New("provider name is required") }
 	if len(provider.Name)>120 { return errors.New("provider name exceeds 120 characters") }
-	if strings.TrimSpace(provider.BaseURL)=="" { return errors.New("provider base URL is required") }
+	switch provider.EffectiveKind() {
+	case KindOpenAICompatible:
+		config, ok := provider.EffectiveOpenAICompatible()
+		if !ok || strings.TrimSpace(config.BaseURL)=="" {
+			return errors.New("OpenAI-compatible provider base URL is required")
+		}
+	default:
+		return fmt.Errorf("unsupported provider adapter kind %q", provider.EffectiveKind())
+	}
 	return nil
 }
