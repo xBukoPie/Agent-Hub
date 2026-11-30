@@ -50,13 +50,13 @@ func TestListModelsUsesCallableNameAndTextGenerationFilter(t *testing.T) {
 			t.Fatal("authorization header missing or incorrect")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(\`{
+		_, _ = w.Write([]byte(`{
 			"success": true,
 			"result": [
 				{"id":"internal-uuid","name":"@cf/meta/example-chat","description":"A text model","task":{"name":"Text Generation"}},
 				{"id":"image-uuid","name":"@cf/example/image-model","description":"An image model","task":{"name":"Text-to-Image"}}
 			]
-		}\`))
+		}`))
 	}))
 	defer server.Close()
 	target, _ := url.Parse(server.URL)
@@ -94,12 +94,12 @@ func TestGenerateUsesCloudflareChatCompletionsEndpoint(t *testing.T) {
 			t.Fatal("authorization header missing or incorrect")
 		}
 		var body struct {
-			Model string \`json:"model"\`
+			Model string `json:"model"`
 			Messages []struct {
-				Role string \`json:"role"\`
-				Content string \`json:"content"\`
-			} \`json:"messages"\`
-			MaxTokens int \`json:"max_tokens"\`
+				Role string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+			MaxTokens int `json:"max_tokens"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
@@ -108,7 +108,7 @@ func TestGenerateUsesCloudflareChatCompletionsEndpoint(t *testing.T) {
 			t.Fatalf("request body = %#v", body)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(\`{"model":"@cf/meta/example-chat","choices":[{"message":{"content":"Hello back"}}],"usage":{"prompt_tokens":4,"completion_tokens":3}}\`))
+		_, _ = w.Write([]byte(`{"model":"@cf/meta/example-chat","choices":[{"message":{"content":"Hello back"}}],"usage":{"prompt_tokens":4,"completion_tokens":3}}`))
 	}))
 	defer server.Close()
 	target, _ := url.Parse(server.URL)
@@ -136,7 +136,7 @@ func TestGenerateUsesCloudflareChatCompletionsEndpoint(t *testing.T) {
 }
 
 func TestCloudflareHTTPErrorImplementsProviderAPIError(t *testing.T) {
-	err := decodeHTTPError(http.StatusUnauthorized, http.Header{}, []byte(\`{"errors":[{"code":10000,"message":"Invalid API token"}]}\`))
+	err := decodeHTTPError(http.StatusUnauthorized, http.Header{}, []byte(`{"errors":[{"code":10000,"message":"Invalid API token"}]}`))
 	var apiErr modelgateway.ProviderAPIError
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("error does not implement ProviderAPIError: %T", err)
