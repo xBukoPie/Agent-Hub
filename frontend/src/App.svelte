@@ -557,11 +557,33 @@
 
       {:else if activePage === 'models'}
         <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> MODEL GATEWAY</div><h1>Models</h1><p>{pageMeta.models.description}</p></div><button class="primary-action" onclick={() => showNotice('Provider setup will be implemented in the Model Gateway milestone.')}><Plus size={16} /> Add provider</button></div>
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> MODEL GATEWAY</div><h1>Models</h1><p>{pageMeta.models.description}</p></div><button class="primary-action" onclick={() => openProviderForm()}><Plus size={16} /> Add provider</button></div>
           <div class="model-overview">
-            <div class="model-overview-main"><span class="panel-kicker">MODEL CATALOG</span><h2>One catalog, clear capability signals.</h2><p>Provider connectivity, model availability, pricing, quota, and capability support will be represented separately.</p><div class="model-stat-row"><div><strong>—</strong><small>Providers ready</small></div><div><strong>—</strong><small>Models available</small></div><div><strong>—</strong><small>Routing checks</small></div></div></div>
-            <div class="model-overview-side"><span class="status-dot muted"></span><strong>No providers connected</strong><p>Connect a provider to populate the catalog. This preview does not make provider requests.</p><button class="text-action" onclick={() => showNotice('Provider connections are not available in this milestone.')}>Provider setup <ArrowRight size={15} /></button></div>
+            <div class="model-overview-main"><span class="panel-kicker">MODEL CATALOG</span><h2>One catalog, clear capability signals.</h2><p>Provider connectivity, model availability, pricing, quota, and capability support are represented separately.</p><div class="model-stat-row"><div><strong>{providers.filter((provider) => provider.enabled && providerConnection[provider.id]?.status === 'connected').length}</strong><small>Providers connected</small></div><div><strong>{providers.length}</strong><small>Configured providers</small></div><div><strong>{providerModels.length}</strong><small>Models displayed</small></div></div></div>
+            <div class="model-overview-side"><span class="status-dot"></span><strong>{providers.length ? 'Provider configuration' : 'No providers configured'}</strong><p>{providers.length ? 'Test connections to verify credentials and discover models.' : 'Add an OpenAI-compatible provider to populate the model catalog.'}</p><button class="text-action" onclick={() => openProviderForm()}>{providers.length ? 'Add another provider' : 'Configure a provider'} <ArrowRight size={15} /></button></div>
           </div>
+          <div class="section-toolbar"><span>CONFIGURED PROVIDERS <b>{String(providers.length).padStart(2, '0')}</b></span><button class="subtle-button" onclick={() => void loadProviders()}>Refresh list</button></div>
+          {#if providers.length === 0}
+            <div class="provider-empty"><strong>No providers yet</strong><p>Add an OpenAI-compatible endpoint to begin discovering models.</p><button class="primary-action" onclick={() => openProviderForm()}><Plus size={15} /> Add your first provider</button></div>
+          {:else}
+            <div class="provider-list">
+              {#each providers as provider}
+                <article class="provider-card">
+                  <div class="provider-card-main"><span class="provider-mark"><Globe size={19} /></span><div class="provider-card-copy"><strong>{provider.name}</strong><small>{provider.id} · {provider.kind}</small><span>{provider.baseUrl}</span></div><span class:provider-disabled={!provider.enabled} class="provider-state">{provider.enabled ? 'Enabled' : 'Disabled'}</span></div>
+                  <div class="provider-card-meta"><span>{provider.hasCredential ? 'Credential saved' : 'No API key saved'}</span><span>{providerConnection[provider.id]?.message ?? 'Not tested this session'}</span></div>
+                  <div class="provider-card-actions"><button class="subtle-button" onclick={() => void checkProvider(provider.id)}>Test connection</button><button class="subtle-button" disabled={!provider.enabled} onclick={() => void showProviderModels(provider.id)}>Discover models</button><button class="subtle-button" onclick={() => openProviderForm(provider)}>Edit</button><button class="subtle-button" onclick={() => void toggleProvider(provider)}>{provider.enabled ? 'Disable' : 'Enable'}</button><button class="subtle-button danger-action" onclick={() => void removeProvider(provider)}>Remove</button></div>
+                </article>
+              {/each}
+            </div>
+          {/if}
+          {#if selectedProviderId}
+            <div class="section-toolbar"><span>DISCOVERED MODELS · {selectedProviderId}</span><button class="subtle-button" onclick={() => { selectedProviderId = ''; providerModels = []; }}>Clear</button></div>
+            {#if providerModels.length}
+              <div class="provider-model-list">{#each providerModels as model}<div class="provider-model-row"><div><strong>{model.name}</strong><small>{model.ref.id}</small></div><span>Availability: {model.availability}</span><span>Pricing: {model.pricing.status}</span></div>{/each}</div>
+            {:else}
+              <div class="provider-empty compact-empty"><p>No models returned for this provider.</p></div>
+            {/if}
+          {/if}
           <div class="section-toolbar"><span>CAPABILITY DIMENSIONS</span></div>
           <div class="capability-grid">
             <div><span class="capability-icon mint"><MessageSquare size={17} /></span><strong>Model capability</strong><p>What the model itself supports: text, images, files, or tool calling.</p></div>
@@ -569,7 +591,6 @@
             <div><span class="capability-icon amber"><Cpu size={17} /></span><strong>Execution capability</strong><p>What the runtime and connected environment make possible.</p></div>
           </div>
         </section>
-
       {:else if activePage === 'activity'}
         <section class="content-page">
           <div class="page-heading-row"><div><div class="eyebrow"><span></span> WORKSPACE HISTORY</div><h1>Activity</h1><p>{pageMeta.activity.description}</p></div><button class="subtle-button" onclick={() => showNotice('Activity filters are a preview control.')}><SlidersHorizontal size={15} /> Filter activity</button></div>
