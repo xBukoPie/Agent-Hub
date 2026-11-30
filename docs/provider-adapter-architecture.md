@@ -108,6 +108,9 @@ The first registry/configuration foundation is now implemented:
 
 - `internal/provideradapter` contains a kind-to-factory registry.
 - The existing OpenAI-compatible adapter is constructed through `OpenAICompatibleFactory`; the provider service no longer constructs it directly for discovery or generation.
+- The provider service exposes `RegisterAdapter` so additional factories can be wired during application startup.
+- The gateway defines a provider-neutral `ProviderAPIError` contract for HTTP status, provider error code/message, and retry delay. The OpenAI-compatible adapter implements it, and model-test classification no longer depends on its concrete error type.
+- Provider service input/output now carries typed OpenAI-compatible configuration while retaining the legacy `baseUrl` field for the current editor.
 - Provider configuration schema version 2 stores an adapter kind and typed `OpenAICompatibleConfig`.
 - Existing schema-version-1 records are migrated in memory to the OpenAI-compatible kind and typed configuration. They are written in schema version 2 on the next successful provider save.
 - Unknown adapter kinds are retained when loading configuration, so an unavailable adapter does not prevent the application from starting. Attempts to use an unregistered kind return an explicit unsupported-adapter error.
