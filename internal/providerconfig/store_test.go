@@ -55,3 +55,19 @@ func TestValidateRejectsInvalidProvider(t *testing.T) {
 	}
 	for _,provider:=range tests { if err:=Validate(provider); err==nil { t.Errorf("Validate(%#v) expected error",provider) } }
 }
+
+func TestCloudflareWorkersAIConfigurationValidation(t *testing.T) {
+	valid := Provider{
+		ID: "cloudflare", Name: "Cloudflare", Kind: KindCloudflareWorkersAI,
+		CloudflareWorkersAI: &CloudflareWorkersAIConfig{AccountID: "0123456789abcdef0123456789abcdef"},
+		Enabled: true,
+	}
+	if err := Validate(valid); err != nil {
+		t.Fatalf("valid Cloudflare configuration rejected: %v", err)
+	}
+	invalid := valid
+	invalid.CloudflareWorkersAI = &CloudflareWorkersAIConfig{AccountID: "not-an-account-id"}
+	if err := Validate(invalid); err == nil {
+		t.Fatal("invalid Cloudflare Account ID accepted")
+	}
+}
