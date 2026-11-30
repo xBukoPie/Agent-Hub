@@ -6,7 +6,7 @@
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings,
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { getAppearance, getHealth, updateAppearance, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, saveProviderCredential, type Appearance, type ProviderInfo, type ProviderConnectionResult, type ProviderModel } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
@@ -72,6 +72,7 @@
   let sidebarCollapsed = false;
   let searchOpen = false;
   let searchTerm = '';
+  let searchInput: HTMLInputElement | undefined;
   let showModelMenu = false;
   let selectedModel = 'Auto-select model';
   let selectedMode = 'Balanced';
@@ -215,6 +216,12 @@
     noticeTimer = setTimeout(() => notice = '', 3600);
   }
 
+  async function openSearch() {
+    searchOpen = true;
+    await tick();
+    searchInput?.focus();
+  }
+
   function navigate(id: PageId) {
     if (activePage !== id) {
       activePage = id;
@@ -257,7 +264,7 @@
   function handleGlobalKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      searchOpen = true;
+      void openSearch();
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
       event.preventDefault();
@@ -341,7 +348,7 @@
         <span>Workspace</span><ChevronRight size={14} /><strong>{activeTitle}</strong>
       </div>
       <div class="topbar-actions">
-        <button class="search-trigger" onclick={() => searchOpen = true}>
+        <button class="search-trigger" onclick={() => void openSearch()}>
           <Search size={15} /><span>Search anything</span><kbd>Ctrl K</kbd>
         </button>
         <button class="icon-button topbar-icon" aria-label="Notifications" onclick={() => showNotice('You are all caught up in this preview.')}><Bell size={17} /></button>
@@ -635,7 +642,7 @@
 {#if searchOpen}
   <div class="overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) searchOpen = false; }}>
     <div class="command-palette" role="dialog" aria-modal="true" aria-label="Search workspace">
-      <div class="command-input"><Search size={18} /><input bind:value={searchTerm} placeholder="Search pages and workspaces..." aria-label="Search pages" autofocus /><kbd>ESC</kbd><button class="icon-button" aria-label="Close search" onclick={() => searchOpen = false}><X size={17} /></button></div>
+      <div class="command-input"><Search size={18} /><input bind:this={searchInput} bind:value={searchTerm} placeholder="Search pages and workspaces..." aria-label="Search pages" /><kbd>ESC</kbd><button class="icon-button" aria-label="Close search" onclick={() => searchOpen = false}><X size={17} /></button></div>
       <div class="command-results">
         <span class="menu-heading">{searchTerm ? 'SEARCH RESULTS' : 'NAVIGATION'}</span>
         {#each searchResults as item}
@@ -651,7 +658,8 @@
 
 {#if providerFormOpen}
   <div class="overlay provider-overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget && !providerFormBusy) providerFormOpen = false; }}>
-    <form class="provider-dialog" role="dialog" aria-modal="true" aria-labelledby="provider-dialog-title" onsubmit={(event) => { event.preventDefault(); void saveProviderForm(); }}>
+    <div class="provider-dialog-shell" role="dialog" aria-modal="true" aria-labelledby="provider-dialog-title">
+      <form class="provider-dialog" onsubmit={(event) => { event.preventDefault(); void saveProviderForm(); }}>
       <div class="provider-dialog-heading"><div><span class="panel-kicker">MODEL GATEWAY</span><h2 id="provider-dialog-title">{editingProviderId ? 'Edit provider' : 'Add provider'}</h2><p>Configure an OpenAI-compatible API endpoint.</p></div><button type="button" class="icon-button" aria-label="Close" disabled={providerFormBusy} onclick={() => providerFormOpen = false}><X size={17} /></button></div>
       <label>Provider ID<input bind:value={providerDraft.id} placeholder="my-provider" required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" disabled={editingProviderId.length > 0} /></label>
       <label>Display name<input bind:value={providerDraft.name} placeholder="My AI Provider" required maxlength="120" /></label>
@@ -661,7 +669,8 @@
       {#if providerError}<p class="provider-form-error" role="alert">{providerError}</p>{/if}
       <div class="provider-dialog-actions"><button type="button" class="subtle-button" disabled={providerFormBusy} onclick={() => providerFormOpen = false}>Cancel</button><button type="submit" class="primary-action" disabled={providerFormBusy}>{providerFormBusy ? 'Saving…' : 'Save provider'}</button></div>
       <p class="provider-security-note"><LockKeyhole size={13} /> API keys are stored in Windows Credential Manager, not in provider configuration.</p>
-    </form>
+      </form>
+    </div>
   </div>
 {/if}
 {#if notice}
