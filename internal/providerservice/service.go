@@ -73,13 +73,16 @@ func New(store *providerconfig.Store, credentialStore CredentialChecker, logger 
 	if err := adapters.Register(providerconfig.KindOpenAICompatible, provideradapter.OpenAICompatibleFactory{}); err != nil {
 		panic(err) // A duplicate built-in registration is a programming error.
 	}
-	return &Service{store:store,credentials:credentialStore,logger:logger,providers:map[string]providerconfig.Provider{},adapters:adapters}
+	return NewWithRegistry(store, credentialStore, logger, adapters)
 }
 
-// RegisterAdapter adds a provider-specific factory before that adapter kind is
-// used. It is intended for application startup wiring and adapter tests.
-func (s *Service) RegisterAdapter(kind string, factory provideradapter.Factory) error {
-	return s.adapters.Register(kind, factory)
+// NewWithRegistry allows application startup wiring to supply additional
+// provider adapters without exposing factory interfaces as Wails service methods.
+func NewWithRegistry(store *providerconfig.Store, credentialStore CredentialChecker, logger *slog.Logger, adapters *provideradapter.Registry) *Service {
+	if adapters == nil {
+		adapters = provideradapter.NewRegistry()
+	}
+	return &Service{store:store,credentials:credentialStore,logger:logger,providers:map[string]providerconfig.Provider{},adapters:adapters}
 }
 
 func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
