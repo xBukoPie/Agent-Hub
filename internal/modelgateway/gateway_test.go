@@ -32,7 +32,7 @@ func newTestProvider(id ProviderID) *testProvider {
 			Ref: ModelRef{ProviderID: id, ID: "model-1"},
 			Name: "Test Model",
 			Availability: AvailabilityUnknown,
-			Pricing: Pricing{Status: PricingUnknown},
+			Pricing: ModelPricing{Status: PricingUnknown},
 		}},
 		response: GenerateResponse{
 			Text: "hello from provider",
