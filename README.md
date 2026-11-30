@@ -41,6 +41,20 @@ Only appearance preferences are persisted at this stage. API keys and provider c
 
 See [Backend Foundation](docs/backend-foundation.md) for the architecture, storage locations, service contract, and verification steps.
 
+### Model Gateway foundation
+
+The initial provider-neutral gateway package is now present under `internal/modelgateway`:
+
+- Provider contract for model discovery and text generation.
+- Thread-safe provider registry with duplicate-ID protection.
+- Provider-scoped model references and metadata for capabilities, availability, pricing status, and model limits.
+- Explicit routing to the selected provider.
+- Request validation and provider/model mismatch checks.
+
+No external provider adapter is connected yet. Authentication, secure credential storage, connection checks, streaming, tool calls, automatic fallback, and Models UI integration remain future increments.
+
+See [Model Gateway Foundation](docs/model-gateway.md) for the package boundary, current contracts, and deliberate non-goals.
+
 ## Development requirements
 
 - Go 1.26+
