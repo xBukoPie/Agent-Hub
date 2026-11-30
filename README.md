@@ -65,7 +65,6 @@ Open the local address printed by Vite (the configured default is http://127.0.0
 From the repository root:
 
 ```powershell
-wails3 generate bindings -ts
 cd frontend
 npm install
 npm run check
@@ -75,4 +74,4 @@ go test ./...
 go run .
 ```
 
-The frontend must be built before the first desktop launch because Wails embeds `frontend/dist` into the executable. Wails service bindings are generated from the registered Go services.
+The frontend must be built before the first desktop launch because Wails embeds `frontend/dist` into the executable. The current frontend bridge calls registered Wails service methods by name through the Wails runtime.
