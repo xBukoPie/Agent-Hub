@@ -912,12 +912,24 @@
       <div class="provider-dialog-heading"><div><span class="panel-kicker">MODEL GATEWAY</span><h2 id="provider-dialog-title">{editingProviderId ? 'Edit provider' : 'Add provider'}</h2><p>{providerDraft.kind === 'cloudflare-workers-ai' ? 'Connect directly to your Cloudflare Workers AI account.' : 'Configure an OpenAI-compatible API endpoint.'}</p></div><button type="button" class="icon-button" aria-label="Close" disabled={providerFormBusy} onclick={() => providerFormOpen = false}><X size={17} /></button></div>
       <label>Provider ID<input bind:value={providerDraft.id} placeholder="my-provider" required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" disabled={editingProviderId.length > 0} /></label>
       <label>Display name<input bind:value={providerDraft.name} placeholder="My AI Provider" required maxlength="120" /></label>
-      <label>API base URL<input bind:value={providerDraft.baseUrl} placeholder="https://api.example.com/v1" required type="url" /></label>
-      <label>API key <span class="field-hint">Optional for local or unauthenticated endpoints. Leave blank to keep the existing credential.</span><input bind:value={providerApiKey} type="password" autocomplete="new-password" placeholder="Enter API key" /></label>
+      <label>Provider type
+        <select bind:value={providerDraft.kind} disabled={editingProviderId.length > 0}>
+          <option value="openai-compatible">OpenAI-compatible API</option>
+          <option value="cloudflare-workers-ai">Cloudflare Workers AI</option>
+        </select>
+        {#if editingProviderId}<span class="field-hint">Provider type cannot be changed after creation.</span>{/if}
+      </label>
+      {#if providerDraft.kind === 'cloudflare-workers-ai'}
+        <label>Cloudflare Account ID<input bind:value={providerDraft.accountId} placeholder="32-character hexadecimal Account ID" required minlength="32" maxlength="32" pattern="[a-fA-F0-9]{32}" /></label>
+        <label>Cloudflare API token <span class="field-hint">Use an API token with Workers AI read and inference permissions. Leave blank to keep the existing token.</span><input bind:value={providerApiKey} type="password" autocomplete="new-password" placeholder="Enter Cloudflare API token" /></label>
+      {:else}
+        <label>API base URL<input bind:value={providerDraft.baseUrl} placeholder="https://api.example.com/v1" required type="url" /></label>
+        <label>API key <span class="field-hint">Optional for local or unauthenticated endpoints. Leave blank to keep the existing credential.</span><input bind:value={providerApiKey} type="password" autocomplete="new-password" placeholder="Enter API key" /></label>
+      {/if}
       <label class="provider-enabled-field"><input type="checkbox" bind:checked={providerDraft.enabled} /> Enable this provider</label>
       {#if providerError}<p class="provider-form-error" role="alert">{providerError}</p>{/if}
       <div class="provider-dialog-actions"><button type="button" class="subtle-button" disabled={providerFormBusy} onclick={() => providerFormOpen = false}>Cancel</button><button type="submit" class="primary-action" disabled={providerFormBusy}>{providerFormBusy ? 'Saving…' : 'Save provider'}</button></div>
-      <p class="provider-security-note"><LockKeyhole size={13} /> API keys are stored in Windows Credential Manager, not in provider configuration.</p>
+      <p class="provider-security-note"><LockKeyhole size={13} /> Credentials are stored in Windows Credential Manager, not in provider configuration.</p>
       </form>
     </div>
   </div>
