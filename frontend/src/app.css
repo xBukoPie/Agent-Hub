@@ -467,10 +467,10 @@ body { background: #171717 !important; }
 .sidebar {
   background: #191919 !important;
   border-color: #303030 !important;
-  transition: width 560ms cubic-bezier(.22,.75,.2,1),
-    min-width 560ms cubic-bezier(.22,.75,.2,1),
-    padding 560ms cubic-bezier(.22,.75,.2,1),
-    transform 560ms cubic-bezier(.22,.75,.2,1);
+  transition: width 380ms cubic-bezier(.22,.75,.2,1),
+    min-width 380ms cubic-bezier(.22,.75,.2,1),
+    padding 380ms cubic-bezier(.22,.75,.2,1),
+    transform 380ms cubic-bezier(.22,.75,.2,1);
 }
 .topbar {
   background: rgba(23,23,23,.94) !important;
@@ -579,36 +579,36 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   outline-offset: 3px;
 }
 .sidebar-toggle, .workspace-switch, .new-chat-button {
-  transition: all 560ms cubic-bezier(.22,.75,.2,1);
+  transition: all 380ms cubic-bezier(.22,.75,.2,1);
 }
 .page-scroll > .chat-page,
 .page-scroll > .content-page,
 .page-scroll > section {
-  animation: workspace-enter 1250ms cubic-bezier(.18,.72,.25,1) both;
+  animation: workspace-enter 420ms cubic-bezier(.18,.72,.25,1) both;
 }
 .chat-page .welcome-block {
-  animation: welcome-enter 1450ms cubic-bezier(.18,.72,.25,1) both;
+  animation: welcome-enter 420ms cubic-bezier(.18,.72,.25,1) both;
 }
 .chat-page .chat-panel {
-  animation: panel-enter 1350ms 220ms cubic-bezier(.18,.72,.25,1) both;
+  animation: panel-enter 480ms 50ms cubic-bezier(.18,.72,.25,1) both;
 }
 .chat-page .suggestion-card {
-  animation: card-enter 950ms cubic-bezier(.18,.72,.25,1) both;
+  animation: card-enter 380ms cubic-bezier(.18,.72,.25,1) both;
 }
-.chat-page .suggestion-card:nth-child(2) { animation-delay: 140ms; }
-.chat-page .suggestion-card:nth-child(3) { animation-delay: 280ms; }
-.chat-page .suggestion-card:nth-child(4) { animation-delay: 420ms; }
+.chat-page .suggestion-card:nth-child(2) { animation-delay: 60ms; }
+.chat-page .suggestion-card:nth-child(3) { animation-delay: 120ms; }
+.chat-page .suggestion-card:nth-child(4) { animation-delay: 180ms; }
 
 .project-grid > *, .agent-grid > *, .integration-grid > *,
 .source-grid > *, .capability-grid > *, .activity-summary > * {
-  animation: card-enter 900ms cubic-bezier(.18,.72,.25,1) both;
+  animation: card-enter 420ms cubic-bezier(.18,.72,.25,1) both;
 }
 .project-grid > *:nth-child(2), .agent-grid > *:nth-child(2),
-.integration-grid > *:nth-child(2), .source-grid > *:nth-child(2) { animation-delay: 130ms; }
+.integration-grid > *:nth-child(2), .source-grid > *:nth-child(2) { animation-delay: 70ms; }
 .project-grid > *:nth-child(3), .agent-grid > *:nth-child(3),
-.integration-grid > *:nth-child(3), .source-grid > *:nth-child(3) { animation-delay: 130ms; }
+.integration-grid > *:nth-child(3), .source-grid > *:nth-child(3) { animation-delay: 70ms; }
 .project-grid > *:nth-child(4), .agent-grid > *:nth-child(4),
-.integration-grid > *:nth-child(4), .source-grid > *:nth-child(4) { animation-delay: 390ms; }
+.integration-grid > *:nth-child(4), .source-grid > *:nth-child(4) { animation-delay: 140ms; }
 
 .nav-item { position: relative; }
 .nav-item::after {
@@ -635,11 +635,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 
 .menu-popover, .command-palette {
   transform-origin: top center;
-  animation: pop-in 520ms cubic-bezier(.18,.72,.25,1) both;
+  animation: pop-in 260ms cubic-bezier(.18,.72,.25,1) both;
 }
-.overlay { animation: overlay-enter 420ms ease both; }
+.overlay { animation: overlay-enter 220ms ease both; }
 .command-palette { box-shadow: 0 24px 90px rgba(0,0,0,.55); }
-.toast { animation: toast-enter 620ms cubic-bezier(.18,.72,.25,1) both; }
+.toast { animation: toast-enter 320ms cubic-bezier(.18,.72,.25,1) both; }
 .prompt-orbit { animation: orbit-float 6s ease-in-out infinite; }
 .status-dot:not(.muted) { animation: status-breathe 4.2s ease-in-out infinite; }
 
@@ -689,7 +689,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 /* Functional page loading placeholders and explicit page-entry motion. */
 .page-scroll > .chat-page:not(.skeleton-page),
 .page-scroll > .content-page:not(.skeleton-page) {
-  animation: agenthub-page-enter 1050ms cubic-bezier(.2,.72,.22,1) both;
+  animation: agenthub-page-enter 420ms cubic-bezier(.2,.72,.22,1) both;
 }
 @keyframes agenthub-page-enter {
   0% { opacity: 0; transform: translate3d(0, 22px, 0); }
@@ -698,7 +698,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 .skeleton-page { pointer-events: none; }
 .skeleton-stack { display: flex; flex-direction: column; gap: 9px; }
 .skeleton-row { display: flex; align-items: center; gap: 9px; }
-.skeleton { display: block; flex: 0 0 auto; border: 1px solid #353535; border-radius: 7px; background: #303030; animation: skeleton-pulse 1.45s ease-in-out infinite alternate; }
+.skeleton { display: block; flex: 0 0 auto; border: 1px solid #353535; border-radius: 7px; background: #303030; animation: skeleton-pulse 900ms ease-in-out infinite alternate; }
 @keyframes skeleton-pulse { from { opacity: .42; } to { opacity: .82; } }
 .skeleton-line { height: 9px; }
 .skeleton-eyebrow { width: 112px; height: 7px; }
@@ -735,4 +735,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 @media (max-width: 620px) {
   .skeleton-suggestion-grid, .skeleton-content-grid { grid-template-columns: 1fr; }
   .skeleton-chat-panel { min-height: 500px; }
+}
+
+/* Desktop readability: raise the small 8–11px labels used by the original prototype. */
+@media (min-width: 900px) {
+  .app-shell { font-size: 14px; }
+  .app-shell :is(p, span, strong, small, time, label, button, input, textarea, select, a, kbd, li) {
+    font-size: max(13px, 1em);
+  }
+  .app-shell :is(p, small, time, li) { line-height: 1.5; }
 }
