@@ -7,7 +7,7 @@
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
-  import { getAppearance, getHealth, updateAppearance, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, saveProviderCredential, type Appearance, type ProviderInfo, type ProviderConnectionResult, type ProviderModel } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, type Appearance, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -98,11 +98,24 @@
   let providerDraft = { id: '', name: '', baseUrl: 'https://api.openai.com/v1', enabled: true };
   let providerConnection: Record<string, ProviderConnectionResult> = {};
   let providerError = '';
+  let modelSearchTerm = '';
+  let modelAvailabilityFilter = 'all';
+  let modelPricingFilter = 'all';
+  let modelTests: Record<string, ModelTestResult> = {};
+  let testingModels: Record<string, boolean> = {};
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
     item.label.toLowerCase().includes(searchTerm.toLowerCase())
   );
+  $: filteredProviderModels = providerModels.filter((model) => {
+    const query = modelSearchTerm.trim().toLowerCase();
+    const key = modelKey(model);
+    const availability = modelTests[key]?.availability ?? model.availability;
+    return (!query || model.name.toLowerCase().includes(query) || model.ref.id.toLowerCase().includes(query))
+      && (modelAvailabilityFilter === 'all' || availability === modelAvailabilityFilter)
+      && (modelPricingFilter === 'all' || model.pricing.status === modelPricingFilter);
+  });
 
   async function loadBackendState() {
     try {
@@ -171,6 +184,64 @@
     providerModels = [];
     try { providerModels = await listProviderModels(providerId); }
     catch (error) { showNotice(error instanceof Error ? error.message : 'Could not retrieve provider models.'); }
+  }
+
+  function modelKey(model: ProviderModel): string {
+    return model.ref.providerId + '/' + model.ref.id;
+  }
+
+  async function checkModel(model: ProviderModel) {
+    const key = modelKey(model);
+    if (testingModels[key]) return;
+    const confirmed = window.confirm('This sends one short generation request to the provider. It may consume quota or incur charges. Continue?');
+    if (!confirmed) return;
+    testingModels = { ...testingModels, [key]: true };
+    try {
+      const result = await testProviderModel(model.ref.providerId, model.ref.id);
+      modelTests = { ...modelTests, [key]: result };
+    } catch (error) {
+      modelTests = {
+        ...modelTests,
+        [key]: {
+          providerId: model.ref.providerId,
+          modelId: model.ref.id,
+          status: 'error',
+          availability: 'unknown',
+          message: error instanceof Error ? error.message : 'Model test failed.',
+          testedAt: new Date().toISOString(),
+          inputTokens: 0,
+          outputTokens: 0
+        }
+      };
+    } finally {
+      testingModels = { ...testingModels, [key]: false };
+    }
+  }
+
+  function modelAvailabilityLabel(model: ProviderModel): string {
+    const result = modelTests[modelKey(model)];
+    if (!result) return model.availability === 'unknown' ? 'Not tested' : model.availability;
+    if (result.status === 'available') return 'Available';
+    if (result.status === 'unavailable') return 'Unavailable';
+    if (result.status === 'authentication_required') return 'Authentication required';
+    if (result.status === 'rate_limited') return 'Rate limited';
+    if (result.status === 'disabled') return 'Provider disabled';
+    if (result.status === 'not_found') return 'Provider not found';
+    return 'Test error';
+  }
+
+  function modelPricingLabel(model: ProviderModel): string {
+    if (model.pricing.status === 'free') return 'Free';
+    if (model.pricing.status === 'paid') {
+      const input = model.pricing.inputPerMillion;
+      const output = model.pricing.outputPerMillion;
+      if (input !== undefined || output !== undefined) {
+        const currency = model.pricing.currency || 'USD';
+        return `Paid · ${currency} ${input ?? '—'} / ${output ?? '—'} per 1M`;
+      }
+      return 'Paid · rate not reported';
+    }
+    return 'Unknown';
   }
 
   async function toggleProvider(provider: ProviderInfo) {
@@ -598,12 +669,40 @@
             </div>
           {/if}
           {#if selectedProviderId}
-            <div class="section-toolbar"><span>DISCOVERED MODELS · {selectedProviderId}</span><button class="subtle-button" onclick={() => { selectedProviderId = ''; providerModels = []; }}>Clear</button></div>
-            {#if providerModels.length}
-              <div class="provider-model-list">{#each providerModels as model}<div class="provider-model-row"><div><strong>{model.name}</strong><small>{model.ref.id}</small></div><span>Availability: {model.availability}</span><span>Pricing: {model.pricing.status}</span></div>{/each}</div>
+            <div class="section-toolbar"><span>DISCOVERED MODELS · {selectedProviderId}</span><button class="subtle-button" onclick={() => { selectedProviderId = ''; providerModels = []; modelSearchTerm = ''; modelAvailabilityFilter = 'all'; modelPricingFilter = 'all'; }}>Clear</button></div>
+            <div class="model-catalog-tools">
+              <input bind:value={modelSearchTerm} aria-label="Search discovered models" placeholder="Search model name or ID..." />
+              <select bind:value={modelAvailabilityFilter} aria-label="Filter by availability">
+                <option value="all">All availability</option><option value="available">Available</option><option value="unavailable">Unavailable</option><option value="unknown">Not tested</option>
+              </select>
+              <select bind:value={modelPricingFilter} aria-label="Filter by pricing">
+                <option value="all">All pricing</option><option value="free">Free</option><option value="paid">Paid</option><option value="unknown">Unknown pricing</option>
+              </select>
+            </div>
+            {#if filteredProviderModels.length}
+              <div class="provider-model-list">
+                {#each filteredProviderModels as model}
+                  {@const key = modelKey(model)}
+                  {@const testResult = modelTests[key]}
+                  <div class="provider-model-row">
+                    <div class="provider-model-identity"><strong>{model.name}</strong><small>{model.ref.id}</small></div>
+                    <div class="provider-model-facts">
+                      <span><small>Availability</small><strong>{modelAvailabilityLabel(model)}</strong></span>
+                      <span><small>Pricing</small><strong>{modelPricingLabel(model)}</strong></span>
+                      <span><small>Capabilities</small><strong>{model.capabilitiesKnown ? 'Reported by provider' : 'Unknown'}</strong></span>
+                      <span><small>Context window</small><strong>{model.contextWindow ? model.contextWindow.toLocaleString() + ' tokens' : 'Unknown'}</strong></span>
+                    </div>
+                    <div class="provider-model-actions">
+                      <button class="subtle-button" disabled={testingModels[key] || !providers.find((provider) => provider.id === model.ref.providerId)?.enabled} onclick={() => void checkModel(model)}>{testingModels[key] ? 'Testing…' : testResult ? 'Retest model' : 'Test model'}</button>
+                    </div>
+                    {#if testResult}<p class="model-test-detail">{testResult.message}{#if testResult.testedAt} · {new Date(testResult.testedAt).toLocaleString()}{/if}{#if testResult.status === 'available' && (testResult.inputTokens || testResult.outputTokens)} · {testResult.inputTokens} in / {testResult.outputTokens} out tokens{/if}</p>{/if}
+                  </div>
+                {/each}
+              </div>
             {:else}
-              <div class="provider-empty compact-empty"><p>No models returned for this provider.</p></div>
+              <div class="provider-empty compact-empty"><p>{providerModels.length ? 'No models match these search and filter settings.' : 'No models returned for this provider.'}</p></div>
             {/if}
+            <p class="model-catalog-note">Model tests send a small generation request and may consume provider quota or incur charges. Pricing, quota, and capabilities remain unknown unless the provider or a trusted metadata source reports them.</p>
           {/if}
           <div class="section-toolbar"><span>CAPABILITY DIMENSIONS</span></div>
           <div class="capability-grid">
