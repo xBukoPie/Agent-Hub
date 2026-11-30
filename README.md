@@ -118,3 +118,6 @@ See [Model Gateway Foundation](docs/model-gateway.md) for current provider-manag
 The Models workspace now distinguishes provider connectivity from model-level generation availability. Users can explicitly test a discovered model with a small generation request after confirming that it may consume quota or incur charges. Successful tests and explicit model-not-found responses update the session-local availability signal; authentication errors, rate limits, and other failures remain distinct and do not falsely mark a model unavailable.
 
 The discovered model catalog supports name/ID search and availability/pricing filters. Capabilities are reported as unknown unless a provider or trusted metadata source supplies them. Generic OpenAI-compatible model listings do not reliably expose pricing, quota, capability, or context-window details; these are not guessed. Provider-specific quota monitoring and continuous background polling remain out of scope.
+
+
+Provider model catalogs are automatically discovered for enabled providers when the provider list loads or refreshes. Each provider has a collapsible model list, and the overview displays the total discovered model count. Users can run availability tests for all discovered models in enabled providers with one confirmation; tests run sequentially, show progress, and can be stopped after the current request.
