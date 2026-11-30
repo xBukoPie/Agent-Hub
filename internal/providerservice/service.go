@@ -18,7 +18,6 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/provideradapter"
-	"github.com/xBukoPie/Agent-Hub/internal/providers/openaicompat"
 )
 
 type CredentialChecker interface { Get(context.Context,string)(string,error); Delete(context.Context,string) error }
@@ -167,8 +166,8 @@ func (s *Service) TestProviderConnection(providerID string) ConnectionResult {
 	models,err:=s.discoverModels(context.Background(),adapter)
 	if err!=nil {
 		status:="error"
-		var httpErr *openaicompat.HTTPError
-		if errors.As(err,&httpErr) && (httpErr.StatusCode==401 || httpErr.StatusCode==403) { status="authentication_required" }
+		var apiErr modelgateway.ProviderAPIError
+		if errors.As(err, &apiErr) && (apiErr.HTTPStatusCode() == http.StatusUnauthorized || apiErr.HTTPStatusCode() == http.StatusForbidden) { status = "authentication_required" }
 		return ConnectionResult{ProviderID:providerID,Status:status,Message:safeError(err)}
 	}
 	return ConnectionResult{ProviderID:providerID,Status:"connected",Message:"Connection successful. Model discovery completed.",ModelCount:len(models)}
@@ -238,17 +237,17 @@ func (s *Service) TestProviderModel(providerID, modelID string) ModelTestResult 
 }
 
 func classifyModelTestError(err error) (string, string) {
-	var httpErr *openaicompat.HTTPError
-	if errors.As(err, &httpErr) {
+	var apiErr modelgateway.ProviderAPIError
+	if errors.As(err, &apiErr) {
 		message := safeError(err)
 		switch {
-		case httpErr.StatusCode == http.StatusUnauthorized || httpErr.StatusCode == http.StatusForbidden:
+		case apiErr.HTTPStatusCode() == http.StatusUnauthorized || apiErr.HTTPStatusCode() == http.StatusForbidden:
 			return "authentication_required", message
-		case httpErr.StatusCode == http.StatusTooManyRequests:
+		case apiErr.HTTPStatusCode() == http.StatusTooManyRequests:
 			return "rate_limited", message
-		case strings.EqualFold(httpErr.Code, "model_not_found") ||
-			strings.Contains(strings.ToLower(httpErr.Message), "model not found") ||
-			strings.Contains(strings.ToLower(httpErr.Message), "model does not exist"):
+		case strings.EqualFold(apiErr.ProviderCode(), "model_not_found") ||
+			strings.Contains(strings.ToLower(apiErr.ProviderMessage()), "model not found") ||
+			strings.Contains(strings.ToLower(apiErr.ProviderMessage()), "model does not exist"):
 			return "unavailable", message
 		default:
 			return "error", message
