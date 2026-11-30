@@ -202,3 +202,8 @@ The **Test all discovered models** action runs a sequential availability test ac
 ## Provider-specific adapter direction
 
 The OpenAI-compatible adapter is only the first adapter, not the assumed shape for every provider. Native integrations may require provider-specific authentication, account or project identifiers, endpoint construction, headers, catalog APIs, pagination, and request/response mapping. See [Provider Adapter Architecture](provider-adapter-architecture.md) for the target design and implementation sequence. This is an architectural plan; native Cloudflare Workers AI support has not been implemented.
+
+
+### Batch provider connection testing
+
+The Models workspace provides a **Test all providers** action. It checks every configured provider sequentially using the existing provider connection test, which requests that provider's model catalog. The action does not send model-generation requests and is separate from **Test all discovered models**. Disabled providers are included in the results as disabled without making a network request. Progress is shown while the batch runs, and the user can stop it after the current provider check finishes. Individual provider checks and model batch testing are prevented from overlapping with the provider batch.
