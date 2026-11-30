@@ -1,0 +1,69 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoadReturnsDefaultsWhenFileDoesNotExist(t *testing.T) {
+	store := NewStore(filepath.Join(t.TempDir(), "settings.json"))
+
+	got, err := store.Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got.SchemaVersion != CurrentSchemaVersion {
+		t.Fatalf("SchemaVersion = %d, want %d", got.SchemaVersion, CurrentSchemaVersion)
+	}
+	if !got.Appearance.ShowHints {
+		t.Fatal("ShowHints default should be true")
+	}
+}
+
+func TestSaveAndLoadRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "settings.json")
+	store := NewStore(path)
+	want := Settings{
+		SchemaVersion: CurrentSchemaVersion,
+		Appearance: Appearance{
+			CompactMode: true,
+			ShowHints: false,
+			ReduceMotion: true,
+		},
+	}
+
+	if err := store.Save(want); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	got, err := store.Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got != want {
+		t.Fatalf("Load() = %#v, want %#v", got, want)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("settings file was not created: %v", err)
+	}
+}
+
+func TestLoadRejectsMalformedJSON(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("{invalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(path).Load(); err == nil {
+		t.Fatal("Load() expected an error for malformed JSON")
+	}
+}
+
+func TestLoadRejectsFutureSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"schemaVersion":99}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(path).Load(); err == nil {
+		t.Fatal("Load() expected an error for a future schema")
+	}
+}
