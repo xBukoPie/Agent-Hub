@@ -25,13 +25,21 @@ type CredentialChecker interface { Get(context.Context,string)(string,error); De
 type ProviderInfo struct {
 	ID string `json:"id"`
 	Name string `json:"name"`
+	Kind string `json:"kind"`
 	BaseURL string `json:"baseUrl"`
+	OpenAICompatible *providerconfig.OpenAICompatibleConfig `json:"openAiCompatible,omitempty"`
 	Enabled bool `json:"enabled"`
 	HasCredential bool `json:"hasCredential"`
-	Kind string `json:"kind"`
 }
 
-type SaveProviderInput struct { ID string `json:"id"`; Name string `json:"name"`; Kind string `json:"kind"`; BaseURL string `json:"baseUrl"`; Enabled bool `json:"enabled"` }
+type SaveProviderInput struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	BaseURL string `json:"baseUrl"`
+	OpenAICompatible *providerconfig.OpenAICompatibleConfig `json:"openAiCompatible,omitempty"`
+	Enabled bool `json:"enabled"`
+}
 
 type ConnectionResult struct {
 	ProviderID string `json:"providerId"`
@@ -68,6 +76,12 @@ func New(store *providerconfig.Store, credentialStore CredentialChecker, logger 
 	return &Service{store:store,credentials:credentialStore,logger:logger,providers:map[string]providerconfig.Provider{},adapters:adapters}
 }
 
+// RegisterAdapter adds a provider-specific factory before that adapter kind is
+// used. It is intended for application startup wiring and adapter tests.
+func (s *Service) RegisterAdapter(kind string, factory provideradapter.Factory) error {
+	return s.adapters.Register(kind, factory)
+}
+
 func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
 	doc,err:=s.store.Load()
 	if err!=nil { return err }
@@ -94,7 +108,7 @@ func (s *Service) ListProviders() ([]ProviderInfo,error) {
 			hasCredential=err==nil
 			if err!=nil && !errors.Is(err,credentials.ErrNotFound) { return nil,fmt.Errorf("check credentials for provider %q: %w",provider.ID,err) }
 		}
-		result=append(result,ProviderInfo{ID:provider.ID,Name:provider.Name,BaseURL:provider.BaseURL,Enabled:provider.Enabled,HasCredential:hasCredential,Kind:provider.EffectiveKind()})
+		result=append(result,ProviderInfo{ID:provider.ID,Name:provider.Name,Kind:provider.EffectiveKind(),BaseURL:provider.BaseURL,OpenAICompatible:provider.OpenAICompatible,Enabled:provider.Enabled,HasCredential:hasCredential})
 	}
 	return result,nil
 }
@@ -107,7 +121,11 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 	if kind == "" { kind = providerconfig.KindOpenAICompatible }
 	provider:=providerconfig.Provider{ID:input.ID,Name:input.Name,Kind:kind,BaseURL:input.BaseURL,Enabled:input.Enabled}
 	if kind == providerconfig.KindOpenAICompatible {
-		provider.OpenAICompatible = &providerconfig.OpenAICompatibleConfig{BaseURL:input.BaseURL}
+		config := input.OpenAICompatible
+		if config == nil { config = &providerconfig.OpenAICompatibleConfig{BaseURL:input.BaseURL} }
+		if strings.TrimSpace(config.BaseURL) == "" { config.BaseURL = input.BaseURL }
+		provider.OpenAICompatible = config
+		provider.BaseURL = config.BaseURL
 	}
 	if err:=providerconfig.Validate(provider); err!=nil { return ProviderInfo{},err }
 	if kind == providerconfig.KindOpenAICompatible {
@@ -126,7 +144,7 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 	next[provider.ID]=provider
 	if err:=s.persist(next); err!=nil { return ProviderInfo{},err }
 	s.providers=next
-	return ProviderInfo{ID:provider.ID,Name:provider.Name,BaseURL:provider.BaseURL,Enabled:provider.Enabled,Kind:provider.EffectiveKind()},nil
+	return ProviderInfo{ID:provider.ID,Name:provider.Name,Kind:provider.EffectiveKind(),BaseURL:provider.BaseURL,OpenAICompatible:provider.OpenAICompatible,Enabled:provider.Enabled},nil
 }
 
 func (s *Service) SetProviderEnabled(providerID string,enabled bool) error {
