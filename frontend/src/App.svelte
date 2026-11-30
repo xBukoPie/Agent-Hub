@@ -254,7 +254,9 @@
     try {
       await deleteProvider(provider.id); await loadProviders();
       if (selectedProviderId === provider.id) { selectedProviderId = ''; providerModels = []; }
-      delete providerConnection[provider.id]; showNotice('Provider and saved credential removed.');
+      delete providerConnection[provider.id];
+      modelTests = Object.fromEntries(Object.entries(modelTests).filter(([key]) => !key.startsWith(provider.id + '/')));
+      showNotice('Provider and saved credential removed.');
     } catch (error) { showNotice(error instanceof Error ? error.message : 'Could not remove provider.'); }
   }
   function updatePreference(key: keyof Appearance, value: boolean) {
@@ -673,7 +675,7 @@
             <div class="model-catalog-tools">
               <input bind:value={modelSearchTerm} aria-label="Search discovered models" placeholder="Search model name or ID..." />
               <select bind:value={modelAvailabilityFilter} aria-label="Filter by availability">
-                <option value="all">All availability</option><option value="available">Available</option><option value="unavailable">Unavailable</option><option value="unknown">Not tested</option>
+                <option value="all">All availability</option><option value="available">Available</option><option value="unavailable">Unavailable</option><option value="unknown">Unknown availability</option>
               </select>
               <select bind:value={modelPricingFilter} aria-label="Filter by pricing">
                 <option value="all">All pricing</option><option value="free">Free</option><option value="paid">Paid</option><option value="unknown">Unknown pricing</option>
