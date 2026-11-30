@@ -77,6 +77,17 @@ export type ProviderConnectionResult = {
   modelCount: number;
 };
 
+export type ModelTestResult = {
+  providerId: string;
+  modelId: string;
+  status: 'available' | 'unavailable' | 'authentication_required' | 'rate_limited' | 'disabled' | 'not_found' | 'error';
+  availability: 'unknown' | 'available' | 'unavailable';
+  message: string;
+  testedAt: string;
+  inputTokens: number;
+  outputTokens: number;
+};
+
 const providerService = 'github.com/xBukoPie/Agent-Hub/internal/providerservice.Service';
 
 export async function listProviders(): Promise<ProviderInfo[]> {
@@ -106,4 +117,8 @@ export async function testProviderConnection(providerId: string): Promise<Provid
 
 export async function listProviderModels(providerId: string): Promise<ProviderModel[]> {
   return await Call.ByName(`${providerService}.ListProviderModels`, providerId) as ProviderModel[];
+}
+
+export async function testProviderModel(providerId: string, modelId: string): Promise<ModelTestResult> {
+  return await Call.ByName(`${providerService}.TestProviderModel`, providerId, modelId) as ModelTestResult;
 }
