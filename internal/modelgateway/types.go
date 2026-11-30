@@ -1,0 +1,100 @@
+package modelgateway
+
+import "context"
+
+type ProviderID string
+
+type MessageRole string
+
+const (
+	RoleSystem    MessageRole = "system"
+	RoleUser      MessageRole = "user"
+	RoleAssistant MessageRole = "assistant"
+	RoleTool      MessageRole = "tool"
+)
+
+type ModelRef struct {
+	ProviderID ProviderID `json:"providerId"`
+	ID         string     `json:"id"`
+}
+
+type ProviderDescriptor struct {
+	ID   ProviderID `json:"id"`
+	Name string     `json:"name"`
+}
+
+type ModelCapabilities struct {
+	TextInput       bool `json:"textInput"`
+	TextOutput      bool `json:"textOutput"`
+	ImageInput      bool `json:"imageInput"`
+	AudioInput      bool `json:"audioInput"`
+	AudioOutput     bool `json:"audioOutput"`
+	ToolCalling     bool `json:"toolCalling"`
+	StructuredOutput bool `json:"structuredOutput"`
+}
+
+type ModelAvailability string
+
+const (
+	AvailabilityUnknown     ModelAvailability = "unknown"
+	AvailabilityAvailable   ModelAvailability = "available"
+	AvailabilityUnavailable ModelAvailability = "unavailable"
+)
+
+type PricingStatus string
+
+const (
+	PricingUnknown PricingStatus = "unknown"
+	PricingFree    PricingStatus = "free"
+	PricingPaid    PricingStatus = "paid"
+)
+
+type ModelPricing struct {
+	Status          PricingStatus `json:"status"`
+	Currency        string        `json:"currency,omitempty"`
+	InputPerMillion  *float64      `json:"inputPerMillion,omitempty"`
+	OutputPerMillion *float64      `json:"outputPerMillion,omitempty"`
+}
+
+type Model struct {
+	Ref          ModelRef           `json:"ref"`
+	Name         string             `json:"name"`
+	Description  string             `json:"description,omitempty"`
+	Capabilities ModelCapabilities  `json:"capabilities"`
+	Availability ModelAvailability  `json:"availability"`
+	Pricing      ModelPricing       `json:"pricing"`
+	ContextWindow int               `json:"contextWindow,omitempty"`
+	MaxOutputTokens int             `json:"maxOutputTokens,omitempty"`
+}
+
+type Message struct {
+	Role    MessageRole `json:"role"`
+	Content string      `json:"content"`
+}
+
+type GenerateRequest struct {
+	Model            ModelRef  `json:"model"`
+	Messages         []Message `json:"messages"`
+	Temperature      *float64  `json:"temperature,omitempty"`
+	MaxOutputTokens  *int      `json:"maxOutputTokens,omitempty"`
+}
+
+type TokenUsage struct {
+	InputTokens  int `json:"inputTokens"`
+	OutputTokens int `json:"outputTokens"`
+}
+
+type GenerateResponse struct {
+	Model ModelRef   `json:"model"`
+	Text  string     `json:"text"`
+	Usage TokenUsage `json:"usage"`
+}
+
+// Provider is the adapter boundary between the gateway and a provider API.
+// Implementations own provider-specific authentication, HTTP behavior,
+// response mapping, and model discovery.
+type Provider interface {
+	Descriptor() ProviderDescriptor
+	ListModels(ctx context.Context) ([]Model, error)
+	Generate(ctx context.Context, request GenerateRequest) (GenerateResponse, error)
+}
