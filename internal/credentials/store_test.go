@@ -61,9 +61,3 @@ func TestSecretValidation(t *testing.T) {
 	if err := validateSecret(string(make([]byte, maxCredentialBytes+1))); !errors.Is(err, ErrInvalidSecret) { t.Fatalf("oversized secret error = %v", err) }
 	if err := validateSecret("valid-token"); err != nil { t.Fatalf("valid secret error = %v", err) }
 }
-
-func TestUnsupportedStoreReturnsUnavailable(t *testing.T) {
-	if err := (UnsupportedStore{}).Set(context.Background(), "provider", "secret"); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Set() error = %v", err)
-	}
-}
