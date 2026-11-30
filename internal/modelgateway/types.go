@@ -99,3 +99,15 @@ type Provider interface {
 	ListModels(ctx context.Context) ([]Model, error)
 	Generate(ctx context.Context, request GenerateRequest) (GenerateResponse, error)
 }
+
+
+// ProviderAPIError is implemented by adapters to expose provider-neutral
+// HTTP/API failure details to the gateway without leaking adapter-specific
+// error types into routing and service code.
+type ProviderAPIError interface {
+	error
+	HTTPStatusCode() int
+	ProviderCode() string
+	ProviderMessage() string
+	RetryDelay() string
+}
