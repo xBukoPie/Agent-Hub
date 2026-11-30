@@ -28,6 +28,7 @@ type ProviderInfo struct {
 	Kind string `json:"kind"`
 	BaseURL string `json:"baseUrl"`
 	OpenAICompatible *providerconfig.OpenAICompatibleConfig `json:"openAiCompatible,omitempty"`
+	CloudflareWorkersAI *providerconfig.CloudflareWorkersAIConfig `json:"cloudflareWorkersAI,omitempty"`
 	Enabled bool `json:"enabled"`
 	HasCredential bool `json:"hasCredential"`
 }
@@ -38,6 +39,7 @@ type SaveProviderInput struct {
 	Kind string `json:"kind"`
 	BaseURL string `json:"baseUrl"`
 	OpenAICompatible *providerconfig.OpenAICompatibleConfig `json:"openAiCompatible,omitempty"`
+	CloudflareWorkersAI *providerconfig.CloudflareWorkersAIConfig `json:"cloudflareWorkersAI,omitempty"`
 	Enabled bool `json:"enabled"`
 }
 
@@ -71,6 +73,9 @@ type Service struct {
 func New(store *providerconfig.Store, credentialStore CredentialChecker, logger *slog.Logger) *Service {
 	adapters := provideradapter.NewRegistry()
 	if err := adapters.Register(providerconfig.KindOpenAICompatible, provideradapter.OpenAICompatibleFactory{}); err != nil {
+		panic(err) // A duplicate built-in registration is a programming error.
+	}
+	if err := adapters.Register(providerconfig.KindCloudflareWorkersAI, provideradapter.CloudflareWorkersAIFactory{}); err != nil {
 		panic(err) // A duplicate built-in registration is a programming error.
 	}
 	return NewWithRegistry(store, credentialStore, logger, adapters)
@@ -111,7 +116,7 @@ func (s *Service) ListProviders() ([]ProviderInfo,error) {
 			hasCredential=err==nil
 			if err!=nil && !errors.Is(err,credentials.ErrNotFound) { return nil,fmt.Errorf("check credentials for provider %q: %w",provider.ID,err) }
 		}
-		result=append(result,ProviderInfo{ID:provider.ID,Name:provider.Name,Kind:provider.EffectiveKind(),BaseURL:provider.BaseURL,OpenAICompatible:provider.OpenAICompatible,Enabled:provider.Enabled,HasCredential:hasCredential})
+		result=append(result,ProviderInfo{ID:provider.ID,Name:provider.Name,Kind:provider.EffectiveKind(),BaseURL:provider.BaseURL,OpenAICompatible:provider.OpenAICompatible,CloudflareWorkersAI:provider.CloudflareWorkersAI,Enabled:provider.Enabled,HasCredential:hasCredential})
 	}
 	return result,nil
 }
@@ -130,6 +135,9 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 		provider.OpenAICompatible = config
 		provider.BaseURL = config.BaseURL
 	}
+	if kind == providerconfig.KindCloudflareWorkersAI {
+		provider.CloudflareWorkersAI = input.CloudflareWorkersAI
+	}
 	if err:=providerconfig.Validate(provider); err!=nil { return ProviderInfo{},err }
 	if kind == providerconfig.KindOpenAICompatible {
 		config, _ := provider.EffectiveOpenAICompatible()
@@ -147,7 +155,7 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 	next[provider.ID]=provider
 	if err:=s.persist(next); err!=nil { return ProviderInfo{},err }
 	s.providers=next
-	return ProviderInfo{ID:provider.ID,Name:provider.Name,Kind:provider.EffectiveKind(),BaseURL:provider.BaseURL,OpenAICompatible:provider.OpenAICompatible,Enabled:provider.Enabled},nil
+	return ProviderInfo{ID:provider.ID,Name:provider.Name,Kind:provider.EffectiveKind(),BaseURL:provider.BaseURL,OpenAICompatible:provider.OpenAICompatible,CloudflareWorkersAI:provider.CloudflareWorkersAI,Enabled:provider.Enabled},nil
 }
 
 func (s *Service) SetProviderEnabled(providerID string,enabled bool) error {
