@@ -217,7 +217,7 @@
   }
 
   async function checkProvider(providerId: string, fromBatch = false) {
-    if (testingAllProviders && !fromBatch) return;
+    if (testingAllModels || (testingAllProviders && !fromBatch)) return;
     providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'checking', message: 'Testing provider connection…', modelCount: 0 } };
     try { providerConnection = { ...providerConnection, [providerId]: await testProviderConnection(providerId) }; }
     catch (error) { providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'error', message: error instanceof Error ? error.message : 'Connection test failed.', modelCount: 0 } }; }
@@ -782,7 +782,7 @@
                 <article class="provider-card">
                   <div class="provider-card-main"><span class="provider-mark"><Globe size={19} /></span><div class="provider-card-copy"><strong>{provider.name}</strong><small>{provider.id} · {provider.kind}</small><span>{provider.baseUrl}</span></div><span class:provider-disabled={!provider.enabled} class="provider-state">{provider.enabled ? 'Enabled' : 'Disabled'}</span></div>
                   <div class="provider-card-meta"><span>{provider.hasCredential ? 'Credential saved' : 'No API key saved'}</span><span>{providerConnection[provider.id]?.message ?? 'Not tested this session'}</span></div>
-                  <div class="provider-card-actions"><button class="subtle-button" disabled={testingAllProviders || providerConnection[provider.id]?.status === 'checking'} onclick={() => void checkProvider(provider.id)}>{providerConnection[provider.id]?.status === 'checking' ? 'Testing…' : 'Test connection'}</button><button class="subtle-button" disabled={!provider.enabled || discoveringProviders[provider.id]} onclick={() => void discoverProviderModels(provider.id)}>{discoveringProviders[provider.id] ? 'Discovering…' : 'Refresh models'}</button><button class="subtle-button" onclick={() => openProviderForm(provider)}>Edit</button><button class="subtle-button" onclick={() => void toggleProvider(provider)}>{provider.enabled ? 'Disable' : 'Enable'}</button><button class="subtle-button danger-action" onclick={() => void removeProvider(provider)}>Remove</button></div>
+                  <div class="provider-card-actions"><button class="subtle-button" disabled={testingAllProviders || testingAllModels || providerConnection[provider.id]?.status === 'checking'} onclick={() => void checkProvider(provider.id)}>{providerConnection[provider.id]?.status === 'checking' ? 'Testing…' : 'Test connection'}</button><button class="subtle-button" disabled={!provider.enabled || discoveringProviders[provider.id]} onclick={() => void discoverProviderModels(provider.id)}>{discoveringProviders[provider.id] ? 'Discovering…' : 'Refresh models'}</button><button class="subtle-button" onclick={() => openProviderForm(provider)}>Edit</button><button class="subtle-button" onclick={() => void toggleProvider(provider)}>{provider.enabled ? 'Disable' : 'Enable'}</button><button class="subtle-button danger-action" onclick={() => void removeProvider(provider)}>Remove</button></div>
                   <details class="provider-catalog">
                     <summary><span>Discovered models</span><b>{(providerModelsById[provider.id] ?? []).length}</b><small>{discoveringProviders[provider.id] ? 'Discovering…' : providerDiscoveryErrors[provider.id] || (provider.enabled ? 'Automatically refreshed' : 'Provider disabled')}</small></summary>
                     {#if discoveringProviders[provider.id]}
