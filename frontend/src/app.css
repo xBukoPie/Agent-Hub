@@ -1,7 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
-
 :root {
-  font-family: 'Manrope', 'Segoe UI', sans-serif;
+  font-family: 'Segoe UI Variable', 'Segoe UI', 'Aptos', sans-serif;
   color: #e8eee8;
   background: #0c1011;
   font-synthesis: none;
@@ -21,7 +19,7 @@
   --blue: #9ec8ed;
   --amber: #eacb8e;
   --violet: #c7b7ee;
-  --mono: 'DM Mono', 'Consolas', monospace;
+  --mono: 'Cascadia Code', 'Consolas', monospace;
 }
 
 * { box-sizing: border-box; }
@@ -129,7 +127,6 @@ kbd { font-family: var(--mono); }
 .suggestion-icon.mint, .card-icon.mint, .agent-icon.mint, .integration-icon.mint, .capability-icon.mint { color: var(--mint); background: rgba(151,219,176,.12); }
 .suggestion-icon.blue, .agent-icon.blue, .integration-icon.blue, .capability-icon.blue { color: var(--blue); background: rgba(132,184,226,.12); }
 .suggestion-icon.amber, .agent-icon.amber, .integration-icon.amber, .capability-icon.amber { color: var(--amber); background: rgba(220,184,119,.12); }
-.suggestion-icon.violet { color: var(--violet); background: rgba(173,153,222,.12); }
 .suggestion-card > span:nth-child(2) { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
 .suggestion-card strong { color: #dce6dc; font-size: 10px; font-weight: 700; }
 .suggestion-card small { color: #7f8c83; font-size: 9px; line-height: 1.35; }
@@ -252,7 +249,7 @@ kbd { font-family: var(--mono); }
 .swarm-node strong { color: #dce6dc; font-size: 10px; }
 .swarm-node div > span { color: #829087; font-size: 8px; }
 .node-state { padding: 4px 6px; border: 1px solid #344137; border-radius: 4px; color: #9caa9f; font: 7px var(--mono); letter-spacing: .6px; white-space: nowrap; }
-.flow-connector, .flow-merge { display: flex; align-items: center; justify-content: center; height: 31px; }
+.flow-connector, .flow-merge { position: relative; display: flex; align-items: center; justify-content: center; height: 31px; }
 .flow-connector > span, .flow-merge > span { width: 1px; height: 100%; background: #3b4a40; }
 .flow-connector i { position: absolute; width: 34%; height: 1px; background: #3b4a40; transform: translateY(0); }
 .swarm-lanes { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
@@ -424,6 +421,15 @@ kbd { font-family: var(--mono); }
   .overlay { padding-top: 10vh; }
   .command-footer { gap: 8px; justify-content: space-between; }
 }
+.app-shell.compact .nav-item { min-height: 33px; }
+.app-shell.compact .chat-panel { padding: 14px; }
+.app-shell.compact .content-page { padding-top: 32px; }
+.app-shell.hints-hidden .welcome-block > p,
+.app-shell.hints-hidden .composer-caption,
+.app-shell.hints-hidden .info-strip p,
+.app-shell.hints-hidden .agent-banner p { display: none; }
+.app-shell.reduce-motion *, .app-shell.reduce-motion *::before, .app-shell.reduce-motion *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

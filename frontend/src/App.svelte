@@ -4,7 +4,7 @@
     ChevronRight, CircleHelp, Cloud, Command, Cpu, Database, FileText, FolderKanban,
     GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings,
-    ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Users, Workflow, X, Zap
+    ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
@@ -76,7 +76,7 @@
   let composer = '';
   let drafts: string[] = [];
   let notice = '';
-  let noticeTimer: ReturnType<typeof setTimeout>;
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let fileInput: HTMLInputElement;
   let compactMode = false;
   let showHints = true;
@@ -132,6 +132,10 @@
       event.preventDefault();
       searchOpen = true;
     }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
+      event.preventDefault();
+      startNewChat();
+    }
     if (event.key === 'Escape') {
       searchOpen = false;
       showModelMenu = false;
@@ -141,7 +145,7 @@
 
 <svelte:window onkeydown={handleGlobalKeydown} />
 
-<div class:collapsed={sidebarCollapsed} class="app-shell">
+<div class:collapsed={sidebarCollapsed} class:compact={compactMode} class:reduce-motion={reduceMotion} class:hints-hidden={!showHints} class="app-shell">
   <aside class="sidebar" aria-label="Primary navigation">
     <div class="brand-row">
       <div class="brand-mark"><span>A</span><i></i></div>
@@ -275,7 +279,7 @@
                   <ArrowUpRight size={15} />
                 </button>
                 <button class="suggestion-card" onclick={() => addPrompt('Help me compare the capabilities of these models and tools.')}>
-                  <span class="suggestion-icon violet"><Cpu size={17} /></span>
+                  <span class="suggestion-icon blue"><Cpu size={17} /></span>
                   <span><strong>Compare capabilities</strong><small>Match the right model to the task</small></span>
                   <ArrowUpRight size={15} />
                 </button>
