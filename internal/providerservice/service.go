@@ -142,7 +142,7 @@ func (s *Service) TestProviderConnection(providerID string) ConnectionResult {
 	if !provider.Enabled { return ConnectionResult{ProviderID:providerID,Status:"disabled",Message:"Enable this provider before testing its connection."} }
 	adapter,err:=s.adapter(provider)
 	if err!=nil { return ConnectionResult{ProviderID:providerID,Status:"error",Message:safeError(err)} }
-	models,err:=adapter.ListModels(context.Background())
+	models,err:=s.discoverModels(context.Background(),adapter)
 	if err!=nil {
 		status:="error"
 		var httpErr *openaicompat.HTTPError
@@ -158,7 +158,13 @@ func (s *Service) ListProviderModels(providerID string) ([]modelgateway.Model,er
 	if !provider.Enabled { return nil,errors.New("provider is disabled") }
 	adapter,err:=s.adapter(provider)
 	if err!=nil { return nil,err }
-	return adapter.ListModels(context.Background())
+	return s.discoverModels(context.Background(),adapter)
+}
+
+func (s *Service) discoverModels(ctx context.Context, adapter modelgateway.Provider) ([]modelgateway.Model,error) {
+	registry:=modelgateway.NewRegistry()
+	if err:=registry.Register(adapter); err!=nil { return nil,err }
+	return modelgateway.NewRouter(registry).ListModels(ctx,adapter.Descriptor().ID)
 }
 
 func (s *Service) get(id string)(providerconfig.Provider,bool) {
