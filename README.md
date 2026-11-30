@@ -5,25 +5,10 @@ A Windows-first desktop workspace for working with multiple AI models and agents
 ## Current direction
 
 - **Desktop runtime:** Go + Wails 3
-- **Frontend:** Svelte + TypeScript + Vite
+- **Frontend:** Svelte 5 + TypeScript + Vite
 - **Initial platform:** Windows
 - **Architecture:** Modular monolith
 - **Development branch policy:** All project-owner development commits are made directly to `main`. No development branches are created. Branches are reserved for external contributors.
-
-## UI-first milestone
-
-The first implementation milestone establishes the application shell and user experience before connecting backend systems.
-
-The initial interface will include:
-
-- Chat workspace
-- Projects and Knowledge
-- Agent management and Swarm workspace
-- Integrations and Models
-- Activity and Settings
-- Shared navigation, search, dialogs, notifications, and reusable controls
-
-At this stage, interactions are local presentation behavior only. Model requests, agent execution, MCP/CLI connections, cloud synchronization, and backend persistence are intentionally out of scope.
 
 ## Architecture principles
 
@@ -34,22 +19,38 @@ At this stage, interactions are local presentation behavior only. Model requests
 - Prefer small, testable modules over distributed services or unnecessary abstractions.
 - Verify behavior, not only compilation.
 
+## Current implementation
+
+### UI foundation
+
+The interface includes nine primary workspaces: Chat, Projects, Knowledge, Agents, Swarm, Integrations, Models, Activity, and Settings. Navigation, command search, sample project/agent views, and the monochrome charcoal theme are implemented.
+
+The chat and sample domain content remain illustrative. No model request, provider connection, agent execution, MCP/CLI operation, cloud sync, or knowledge indexing is implemented.
+
+### Backend foundation
+
+The first Go backend layer is now present:
+
+- Wails application service registered with the desktop runtime.
+- Frontend calls for application health and appearance settings.
+- Versioned JSON configuration stored in the user's application config directory.
+- Structured JSON logging stored in the user's cache directory.
+- Unit tests for configuration and service persistence.
+
+Only appearance preferences are persisted at this stage. API keys and provider credentials are deliberately excluded.
+
+See [Backend Foundation](docs/backend-foundation.md) for the architecture, storage locations, service contract, and verification steps.
+
 ## Development requirements
 
-Wails 3 currently requires Go 1.26 or newer and Node.js/npm for frontend development. Windows builds use WebView2.
+- Go 1.26+
+- Node.js 22.12+ and npm
+- Wails 3 CLI
+- WebView2 Runtime on Windows
 
-See the official [Wails documentation](https://wails.io/) for installation and setup.
+See the official [Wails documentation](https://v3.wails.io/) for installation and setup.
 
-
-## UI foundation status
-
-The first interface shell is now in frontend/. It contains the nine primary workspaces, a collapsible navigation rail, local command search, a chat composer preview, sample project/agent views, a swarm execution diagram, and settings controls.
-
-All content and interactions in this milestone are illustrative and local to the running interface. No model request, agent execution, provider connection, MCP/CLI action, or persistence operation is performed.
-
-### Run the interface preview
-
-Requirements: Node.js 22.12+ and npm.
+## Run the browser-only UI preview
 
 ```powershell
 cd frontend
@@ -57,18 +58,21 @@ npm install
 npm run dev
 ```
 
-Open the local address printed by Vite (the configured default is http://127.0.0.1:9245).
+Open the local address printed by Vite (the configured default is http://127.0.0.1:9245). The browser preview has no Go backend; settings changes are session-only.
 
-### Run the Wails desktop shell
+## Run the desktop application
 
-Requirements: Go 1.26+, Node.js/npm, and WebView2 on Windows.
+From the repository root:
 
 ```powershell
+wails3 generate bindings -ts
 cd frontend
 npm install
+npm run check
 npm run build
 cd ..
+go test ./...
 go run .
 ```
 
-The frontend must be built before the first desktop launch because Wails embeds frontend/dist into the executable.
+The frontend must be built before the first desktop launch because Wails embeds `frontend/dist` into the executable. Wails service bindings are generated from the registered Go services.
