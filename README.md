@@ -37,7 +37,7 @@ The first Go backend layer is now present:
 - Structured JSON logging stored in the user's cache directory.
 - Unit tests for configuration and service persistence.
 
-Only appearance preferences are persisted at this stage. API keys and provider credentials are deliberately excluded.
+Only appearance preferences are stored in the settings file. Provider API keys are handled by the separate credential service and are never written to this JSON configuration.
 
 See [Backend Foundation](docs/backend-foundation.md) for the architecture, storage locations, service contract, and verification steps.
 
@@ -59,7 +59,7 @@ The first concrete adapter is implemented under `internal/providers/openaicompat
 - Text generation through `/chat/completions`.
 - Typed HTTP errors, response-size limits, request cancellation, and mock-server tests.
 
-This adapter currently supports text-only, non-streaming chat completions. Tool calls, multimodal payloads, streaming, secure credential-store integration, connection status checks, and Models UI integration remain future increments.
+This adapter currently supports text-only, non-streaming chat completions. Tool calls, multimodal payloads, streaming, connection status checks, and Models UI integration remain future increments.
 
 See [Model Gateway Foundation](docs/model-gateway.md) for package boundaries, adapter configuration, supported API behavior, and deliberate non-goals.
 ## Development requirements
@@ -96,3 +96,9 @@ go run .
 ```
 
 The frontend must be built before the first desktop launch because Wails embeds `frontend/dist` into the executable. The current frontend bridge calls registered Wails service methods by name through the Wails runtime.
+
+### Provider credential management
+
+Windows builds use Windows Credential Manager for provider API keys through `internal/credentials`. A dedicated Wails service supports saving, checking, and deleting credentials without returning stored secret values to the frontend. Unsupported platforms explicitly report secure storage as unavailable rather than falling back to plaintext files.
+
+See [Model Gateway Foundation](docs/model-gateway.md) for credential storage boundaries and adapter behavior.
