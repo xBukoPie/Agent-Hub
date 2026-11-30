@@ -109,15 +109,16 @@ The first registry/configuration foundation is now implemented:
 - `internal/provideradapter` contains a kind-to-factory registry.
 - The existing OpenAI-compatible adapter is constructed through `OpenAICompatibleFactory`; the provider service no longer constructs it directly for discovery or generation.
 - The provider service accepts an injected adapter registry through `NewWithRegistry`, allowing additional factories to be registered during application startup without exposing factory interfaces as Wails-bound methods.
+- A native Cloudflare Workers AI adapter is registered for account-scoped model discovery and text chat generation. Its Account ID is stored as typed non-secret configuration, while its API token uses the existing OS credential store.
 - The gateway defines a provider-neutral `ProviderAPIError` contract for HTTP status, provider error code/message, and retry delay. The OpenAI-compatible adapter implements it, and model-test classification no longer depends on its concrete error type.
-- Provider service input/output now carries typed OpenAI-compatible configuration while retaining the legacy `baseUrl` field for the current editor.
-- Provider configuration schema version 2 stores an adapter kind and typed `OpenAICompatibleConfig`.
+- Provider service input/output carries typed OpenAI-compatible and Cloudflare Workers AI configuration. The legacy `baseUrl` field remains for OpenAI-compatible records.
+- Provider configuration schema version 2 stores an adapter kind and typed `OpenAICompatibleConfig` or `CloudflareWorkersAIConfig`.
 - Existing schema-version-1 records are migrated in memory to the OpenAI-compatible kind and typed configuration. They are written in schema version 2 on the next successful provider save.
 - Unknown adapter kinds are retained when loading configuration, so an unavailable adapter does not prevent the application from starting. Attempts to use an unregistered kind return an explicit unsupported-adapter error.
 
 Remaining work:
 
-- The current provider editor still exposes the OpenAI-compatible fields only. It does not yet let users select or configure different adapter kinds.
-- Provider service input currently defaults to OpenAI-compatible when no kind is supplied.
-- The common model error classification still recognizes the existing OpenAI-compatible adapter's HTTP error type; a provider-neutral error contract is a follow-up before native adapters are added.
-- Cloudflare Workers AI and other native provider adapters are not implemented. Their current official API requirements must be verified before implementation.
+- The provider editor now supports selecting OpenAI-compatible or Cloudflare Workers AI when creating a provider. Existing provider kinds are kept fixed when editing to avoid accidental configuration conversion.
+- Cloudflare discovery currently requests only the Text Generation task, follows the provider's page/per_page catalog pagination, and uses the model name (for example, an @cf/... identifier) rather than the catalog record UUID as the callable model ID.
+- Cloudflare text generation uses the account-scoped /ai/v1/chat/completions endpoint. The current gateway contract is text-only; other Workers AI modalities are not yet exposed as usable gateway operations.
+- Pricing, context limits, and capabilities beyond text input/output remain unknown unless a trusted metadata source is added. The adapter does not infer these values from model descriptions.
