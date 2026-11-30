@@ -11,7 +11,7 @@ export type Health = {
   timestamp: string;
 };
 
-const service = 'appservice.Service';
+const service = 'github.com/xBukoPie/Agent-Hub/internal/appservice.Service';
 
 export async function getHealth(): Promise<Health> {
   return await Call.ByName(`${service}.GetHealth`) as Health;
@@ -25,7 +25,7 @@ export async function updateAppearance(appearance: Appearance): Promise<Appearan
   return await Call.ByName(`${service}.UpdateAppearance`, appearance) as Appearance;
 }
 
-const credentialService = 'credentialservice.Service';
+const credentialService = 'github.com/xBukoPie/Agent-Hub/internal/credentialservice.Service';
 
 // These methods manage credential metadata and write/delete operations.
 // Secret values are never returned to the frontend after saving.
@@ -77,7 +77,7 @@ export type ProviderConnectionResult = {
   modelCount: number;
 };
 
-const providerService = 'providerservice.Service';
+const providerService = 'github.com/xBukoPie/Agent-Hub/internal/providerservice.Service';
 
 export async function listProviders(): Promise<ProviderInfo[]> {
   return await Call.ByName(`${providerService}.ListProviders`) as ProviderInfo[];
