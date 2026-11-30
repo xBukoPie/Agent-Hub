@@ -43,7 +43,7 @@ See [Backend Foundation](docs/backend-foundation.md) for the architecture, stora
 
 ### Model Gateway foundation
 
-The initial provider-neutral gateway package is now present under `internal/modelgateway`:
+The provider-neutral gateway package is present under `internal/modelgateway`:
 
 - Provider contract for model discovery and text generation.
 - Thread-safe provider registry with duplicate-ID protection.
@@ -51,10 +51,17 @@ The initial provider-neutral gateway package is now present under `internal/mode
 - Explicit routing to the selected provider.
 - Request validation and provider/model mismatch checks.
 
-No external provider adapter is connected yet. Authentication, secure credential storage, connection checks, streaming, tool calls, automatic fallback, and Models UI integration remain future increments.
+The first concrete adapter is implemented under `internal/providers/openaicompat`:
 
-See [Model Gateway Foundation](docs/model-gateway.md) for the package boundary, current contracts, and deliberate non-goals.
+- Configurable HTTP/HTTPS base URL and provider identity.
+- API-key retrieval through an injected credential-source interface; no credentials are persisted by the adapter.
+- Model discovery through `/models`.
+- Text generation through `/chat/completions`.
+- Typed HTTP errors, response-size limits, request cancellation, and mock-server tests.
 
+This adapter currently supports text-only, non-streaming chat completions. Tool calls, multimodal payloads, streaming, secure credential-store integration, connection status checks, and Models UI integration remain future increments.
+
+See [Model Gateway Foundation](docs/model-gateway.md) for package boundaries, adapter configuration, supported API behavior, and deliberate non-goals.
 ## Development requirements
 
 - Go 1.26+
