@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import wails from '@wailsio/runtime/plugins/vite';
 
 export default defineConfig({
   base: './',
@@ -9,5 +8,5 @@ export default defineConfig({
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
   },
-  plugins: [svelte(), wails('./bindings')],
+  plugins: [svelte()],
 });
