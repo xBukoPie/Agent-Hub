@@ -14,13 +14,16 @@ Svelte 5 interface
 internal/appservice
     |                         |
     v                         v
-internal/config          internal/logging
-settings.json             agent-hub.log
+internal/config          internal/logging          internal/credentialservice
+settings.json             agent-hub.log            |
+                                                   v
+                                             internal/credentials
+                                             Windows Credential Manager
     |                         |
 User config directory     User cache directory
 ```
 
-The application remains a modular monolith. The Wails-facing application service is an adapter: it exposes a small, stable frontend contract and delegates persistence to a separate configuration package. Future domain modules should be registered as their own services rather than added to this service.
+The application remains a modular monolith. The Wails-facing application service is an adapter: it exposes a small, stable frontend contract and delegates persistence to a separate configuration package. Future domain modules should be registered as their own services rather than added to this service. Provider credential lifecycle operations are exposed by a separate `credentialservice.Service`.
 
 ## Current service contract
 
@@ -42,7 +45,7 @@ The current settings file is stored at:
 
 The file is versioned with `schemaVersion`. Writes use a temporary file followed by an atomic rename to reduce the risk of partial configuration files.
 
-Only non-secret preferences are stored here. Provider credentials use the Windows Credential Manager through the dedicated `internal/credentials` package and must never be added to this JSON file.
+Only non-secret preferences are stored here. Provider credentials use Windows Credential Manager through `internal/credentials` and `internal/credentialservice`; they must never be added to this JSON file. See `docs/model-gateway.md` for the credential contract.
 
 Malformed configuration and unsupported future schema versions return explicit errors. The application does not silently overwrite an unreadable settings file.
 
