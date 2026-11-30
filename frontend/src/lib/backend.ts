@@ -24,3 +24,19 @@ export async function getAppearance(): Promise<Appearance> {
 export async function updateAppearance(appearance: Appearance): Promise<Appearance> {
   return await Call.ByName(`${service}.UpdateAppearance`, appearance) as Appearance;
 }
+
+const credentialService = 'credentialservice.Service';
+
+// These methods manage credential metadata and write/delete operations.
+// Secret values are never returned to the frontend after saving.
+export async function saveProviderCredential(providerId: string, secret: string): Promise<void> {
+  await Call.ByName(`${credentialService}.SaveProviderCredential`, providerId, secret);
+}
+
+export async function hasProviderCredential(providerId: string): Promise<boolean> {
+  return await Call.ByName(`${credentialService}.HasProviderCredential`, providerId) as boolean;
+}
+
+export async function deleteProviderCredential(providerId: string): Promise<void> {
+  await Call.ByName(`${credentialService}.DeleteProviderCredential`, providerId);
+}
