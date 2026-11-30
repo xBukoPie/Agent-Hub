@@ -7,7 +7,7 @@
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
   import { onMount } from 'svelte';
-  import { getAppearance, getHealth, updateAppearance, type Appearance } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, saveProviderCredential, type Appearance, type ProviderInfo, type ProviderConnectionResult, type ProviderModel } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -87,6 +87,15 @@
   let loadingTimer: ReturnType<typeof setTimeout> | undefined;
   let backendAvailable = false;
   let backendStatus = 'Checking backend';
+  let providers: ProviderInfo[] = [];
+  let providerModels: ProviderModel[] = [];
+  let selectedProviderId = '';
+  let providerFormOpen = false;
+  let providerFormBusy = false;
+  let providerApiKey = '';
+  let providerDraft = { id: '', name: '', baseUrl: 'https://api.openai.com/v1', enabled: true };
+  let providerConnection: Record<string, ProviderConnectionResult> = {};
+  let providerError = '';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -103,12 +112,65 @@
       compactMode = appearance.compactMode;
       showHints = appearance.showHints;
       reduceMotion = appearance.reduceMotion;
+      await loadProviders();
     } catch {
       backendAvailable = false;
       backendStatus = 'Preview mode';
     }
   }
 
+  async function loadProviders() {
+    try { providers = await listProviders(); } catch { providers = []; }
+  }
+
+  function openProviderForm(provider?: ProviderInfo) {
+    providerError = '';
+    providerApiKey = '';
+    providerDraft = provider ? { id: provider.id, name: provider.name, baseUrl: provider.baseUrl, enabled: provider.enabled } : { id: '', name: '', baseUrl: 'https://api.openai.com/v1', enabled: true };
+    providerFormOpen = true;
+  }
+
+  async function saveProviderForm() {
+    if (providerFormBusy) return;
+    providerFormBusy = true;
+    providerError = '';
+    try {
+      const saved = await saveProvider(providerDraft);
+      if (providerApiKey.trim()) await saveProviderCredential(saved.id, providerApiKey);
+      await loadProviders();
+      providerFormOpen = false;
+      showNotice(providerApiKey.trim() ? 'Provider configuration and credential saved.' : 'Provider configuration saved.');
+      providerApiKey = '';
+    } catch (error) { providerError = error instanceof Error ? error.message : 'Could not save provider configuration.'; }
+    finally { providerFormBusy = false; }
+  }
+
+  async function checkProvider(providerId: string) {
+    providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'checking', message: 'Testing provider connection…', modelCount: 0 } };
+    try { providerConnection = { ...providerConnection, [providerId]: await testProviderConnection(providerId) }; }
+    catch (error) { providerConnection = { ...providerConnection, [providerId]: { providerId, status: 'error', message: error instanceof Error ? error.message : 'Connection test failed.', modelCount: 0 } }; }
+  }
+
+  async function showProviderModels(providerId: string) {
+    selectedProviderId = providerId;
+    providerModels = [];
+    try { providerModels = await listProviderModels(providerId); }
+    catch (error) { showNotice(error instanceof Error ? error.message : 'Could not retrieve provider models.'); }
+  }
+
+  async function toggleProvider(provider: ProviderInfo) {
+    try { await setProviderEnabled(provider.id, !provider.enabled); await loadProviders(); showNotice(provider.enabled ? 'Provider disabled.' : 'Provider enabled.'); }
+    catch (error) { showNotice(error instanceof Error ? error.message : 'Could not update provider.'); }
+  }
+
+  async function removeProvider(provider: ProviderInfo) {
+    if (!window.confirm('Remove ' + provider.name + ' and its saved API key?')) return;
+    try {
+      await deleteProvider(provider.id); await loadProviders();
+      if (selectedProviderId === provider.id) { selectedProviderId = ''; providerModels = []; }
+      delete providerConnection[provider.id]; showNotice('Provider and saved credential removed.');
+    } catch (error) { showNotice(error instanceof Error ? error.message : 'Could not remove provider.'); }
+  }
   function updatePreference(key: keyof Appearance, value: boolean) {
     const next: Appearance = {
       compactMode: key === 'compactMode' ? value : compactMode,
