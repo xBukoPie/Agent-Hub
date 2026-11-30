@@ -237,6 +237,11 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("provider returned HTTP %d: %s", e.StatusCode, e.Message)
 }
 
+func (e *HTTPError) HTTPStatusCode() int { return e.StatusCode }
+func (e *HTTPError) ProviderCode() string { return e.Code }
+func (e *HTTPError) ProviderMessage() string { return e.Message }
+func (e *HTTPError) RetryDelay() string { return e.RetryAfter }
+
 func decodeHTTPError(status int, headers http.Header, data []byte) error {
 	var payload struct {
 		Error struct {
