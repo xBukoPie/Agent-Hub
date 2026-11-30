@@ -17,6 +17,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
+	"github.com/xBukoPie/Agent-Hub/internal/provideradapter"
 	"github.com/xBukoPie/Agent-Hub/internal/providers/openaicompat"
 )
 
@@ -31,12 +32,7 @@ type ProviderInfo struct {
 	Kind string `json:"kind"`
 }
 
-type SaveProviderInput struct {
-	ID string `json:"id"`
-	Name string `json:"name"`
-	BaseURL string `json:"baseUrl"`
-	Enabled bool `json:"enabled"`
-}
+type SaveProviderInput struct { ID string `json:"id"`; Name string `json:"name"`; Kind string `json:"kind"`; BaseURL string `json:"baseUrl"`; Enabled bool `json:"enabled"` }
 
 type ConnectionResult struct {
 	ProviderID string `json:"providerId"`
@@ -62,10 +58,15 @@ type Service struct {
 	credentials CredentialChecker
 	logger *slog.Logger
 	providers map[string]providerconfig.Provider
+	adapters *provideradapter.Registry
 }
 
 func New(store *providerconfig.Store, credentialStore CredentialChecker, logger *slog.Logger) *Service {
-	return &Service{store:store,credentials:credentialStore,logger:logger,providers:map[string]providerconfig.Provider{}}
+	adapters := provideradapter.NewRegistry()
+	if err := adapters.Register(providerconfig.KindOpenAICompatible, provideradapter.OpenAICompatibleFactory{}); err != nil {
+		panic(err) // A duplicate built-in registration is a programming error.
+	}
+	return &Service{store:store,credentials:credentialStore,logger:logger,providers:map[string]providerconfig.Provider{},adapters:adapters}
 }
 
 func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
@@ -94,7 +95,7 @@ func (s *Service) ListProviders() ([]ProviderInfo,error) {
 			hasCredential=err==nil
 			if err!=nil && !errors.Is(err,credentials.ErrNotFound) { return nil,fmt.Errorf("check credentials for provider %q: %w",provider.ID,err) }
 		}
-		result=append(result,ProviderInfo{ID:provider.ID,Name:provider.Name,BaseURL:provider.BaseURL,Enabled:provider.Enabled,HasCredential:hasCredential,Kind:"openai-compatible"})
+		result=append(result,ProviderInfo{ID:provider.ID,Name:provider.Name,BaseURL:provider.BaseURL,Enabled:provider.Enabled,HasCredential:hasCredential,Kind:provider.EffectiveKind()})
 	}
 	return result,nil
 }
@@ -103,13 +104,19 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 	input.ID=strings.TrimSpace(input.ID)
 	input.Name=strings.TrimSpace(input.Name)
 	input.BaseURL=strings.TrimSpace(input.BaseURL)
-	provider:=providerconfig.Provider{ID:input.ID,Name:input.Name,BaseURL:input.BaseURL,Enabled:input.Enabled}
+	kind := strings.TrimSpace(input.Kind)
+	if kind == "" { kind = providerconfig.KindOpenAICompatible }
+	provider:=providerconfig.Provider{ID:input.ID,Name:input.Name,Kind:kind,BaseURL:input.BaseURL,Enabled:input.Enabled}
+	if kind == providerconfig.KindOpenAICompatible {
+		provider.OpenAICompatible = &providerconfig.OpenAICompatibleConfig{BaseURL:input.BaseURL}
+	}
 	if err:=providerconfig.Validate(provider); err!=nil { return ProviderInfo{},err }
-	parsed,err:=url.Parse(provider.BaseURL)
+	config, _ := provider.EffectiveOpenAICompatible()
+	parsed,err:=url.Parse(config.BaseURL)
 	if err!=nil || (parsed.Scheme!="http" && parsed.Scheme!="https") || parsed.Host=="" || parsed.User!=nil || parsed.RawQuery!="" || parsed.Fragment!="" || strings.Contains(parsed.Path,"..") {
 		return ProviderInfo{},errors.New("base URL must be an absolute HTTP or HTTPS URL without embedded credentials, query parameters, fragments, or parent path segments")
 	}
-	if _,err:=openaicompat.New(openaicompat.Config{ID:modelgateway.ProviderID(provider.ID),Name:provider.Name,BaseURL:provider.BaseURL}); err!=nil { return ProviderInfo{},err }
+	if _,err:=s.adapters.New(provider, s.credentialResolver()); err!=nil { return ProviderInfo{},err }
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -118,7 +125,7 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 	next[provider.ID]=provider
 	if err:=s.persist(next); err!=nil { return ProviderInfo{},err }
 	s.providers=next
-	return ProviderInfo{ID:provider.ID,Name:provider.Name,BaseURL:provider.BaseURL,Enabled:provider.Enabled,Kind:"openai-compatible"},nil
+	return ProviderInfo{ID:provider.ID,Name:provider.Name,BaseURL:provider.BaseURL,Enabled:provider.Enabled,Kind:provider.EffectiveKind()},nil
 }
 
 func (s *Service) SetProviderEnabled(providerID string,enabled bool) error {
@@ -260,16 +267,17 @@ func (s *Service) get(id string)(providerconfig.Provider,bool) {
 	return provider,ok
 }
 
-func (s *Service) adapter(provider providerconfig.Provider)(*openaicompat.Provider,error) {
-	var source openaicompat.APIKeySource
-	if s.credentials!=nil {
-		source=openaicompat.APIKeySourceFunc(func(ctx context.Context)(string,error){
-			key,err:=s.credentials.Get(ctx,provider.ID)
-			if errors.Is(err,credentials.ErrNotFound) { return "",nil }
-			return key,err
-		})
+func (s *Service) credentialResolver() provideradapter.CredentialResolver {
+	if s.credentials == nil { return nil }
+	return func(ctx context.Context, providerID string) (string, error) {
+		key, err := s.credentials.Get(ctx, providerID)
+		if errors.Is(err, credentials.ErrNotFound) { return "", nil }
+		return key, err
 	}
-	return openaicompat.New(openaicompat.Config{ID:modelgateway.ProviderID(provider.ID),Name:provider.Name,BaseURL:provider.BaseURL,APIKey:source})
+}
+
+func (s *Service) adapter(provider providerconfig.Provider)(modelgateway.Provider,error) {
+	return s.adapters.New(provider, s.credentialResolver())
 }
 
 func (s *Service) persist(providers map[string]providerconfig.Provider) error {
