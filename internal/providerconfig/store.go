@@ -14,9 +14,41 @@ const schemaVersion = 2
 
 const (
 	KindOpenAICompatible = "openai-compatible"
+	KindCloudflareWorkersAI = "cloudflare-workers-ai"
 )
 
-var providerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+var (
+	providerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}package providerconfig
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+const schemaVersion = 2
+
+)
+	cloudflareAccountIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{32}package providerconfig
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+const schemaVersion = 2
+
+)
+)
 
 // OpenAICompatibleConfig contains settings specific to OpenAI-compatible APIs.
 // New adapter kinds should add their own typed configuration instead of
@@ -25,13 +57,19 @@ type OpenAICompatibleConfig struct {
 	BaseURL string `json:"baseUrl"`
 }
 
+// CloudflareWorkersAIConfig contains the account-scoped settings required by
+// Cloudflare's Workers AI REST API. The API token is stored separately.
+type CloudflareWorkersAIConfig struct {
+	AccountID string `json:"accountId"`
+}
+
 type Provider struct {
 	ID string `json:"id"`
 	Name string `json:"name"`
 	Kind string `json:"kind,omitempty"`
 	OpenAICompatible *OpenAICompatibleConfig `json:"openAiCompatible,omitempty"`
-	// BaseURL is retained as a compatibility field for the current frontend
-	// contract and for migration of schema-version-1 provider files.
+	CloudflareWorkersAI *CloudflareWorkersAIConfig `json:"cloudflareWorkersAI,omitempty"`
+	// BaseURL is retained for compatibility with existing OpenAI-compatible records.
 	BaseURL string `json:"baseUrl,omitempty"`
 	Enabled bool `json:"enabled"`
 }
@@ -136,6 +174,10 @@ func Validate(provider Provider) error {
 		config, ok := provider.EffectiveOpenAICompatible()
 		if !ok || strings.TrimSpace(config.BaseURL)=="" {
 			return errors.New("OpenAI-compatible provider base URL is required")
+		}
+	case KindCloudflareWorkersAI:
+		if provider.CloudflareWorkersAI == nil || !cloudflareAccountIDPattern.MatchString(strings.TrimSpace(provider.CloudflareWorkersAI.AccountID)) {
+			return errors.New("Cloudflare Workers AI requires a valid 32-character hexadecimal Account ID")
 		}
 	default:
 		if strings.TrimSpace(provider.EffectiveKind()) == "" { return errors.New("provider adapter kind is required") }
