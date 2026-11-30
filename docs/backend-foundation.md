@@ -76,7 +76,7 @@ cd ..
 go run .
 ```
 
-The current bridge calls the Wails runtime by fully-qualified service method name, so generated binding files are not required for this service contract.
+The current bridge calls the Wails runtime by package-qualified service method name, so generated binding files are not required for this service contract.
 
 ## Boundaries and next work
 
