@@ -59,6 +59,7 @@ func main() {
 	logger.Info("starting Agent Hub", "version", appservice.ApplicationVersion, "log_path", logPath)
 	if err := app.Run(); err != nil {
 		logger.Error("application exited with an error", "error", err)
+		_ = logFile.Close()
 		os.Exit(1)
 	}
 }
