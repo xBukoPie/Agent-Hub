@@ -29,6 +29,7 @@ func main() {
 		MinWidth:         900,
 		MinHeight:        640,
 		BackgroundColour: application.NewRGB(12, 16, 17),
+		URL:              "/",
 	})
 
 	window.Center()
