@@ -153,6 +153,7 @@ func TestCredentialFailureIsReturned(t *testing.T) {
 func TestNewRejectsInvalidConfiguration(t *testing.T) {
 	tests := []Config{
 		{ID: "test", Name: "Test", BaseURL: "file:///tmp"},
+		{ID: "test", Name: "Test", BaseURL: "http://api.example.com/v1"},
 		{ID: "test", Name: "Test", BaseURL: "https://example.com/path?token=secret"},
 		{ID: "", Name: "Test", BaseURL: "https://example.com"},
 		{ID: "test", Name: "", BaseURL: "https://example.com"},
