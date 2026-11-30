@@ -1,0 +1,278 @@
+package openaicompat
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+)
+
+const (
+	defaultTimeout = 60 * time.Second
+	maxResponseSize = 8 << 20
+)
+
+type APIKeySource interface {
+	APIKey(ctx context.Context) (string, error)
+}
+
+type APIKeySourceFunc func(context.Context) (string, error)
+
+func (f APIKeySourceFunc) APIKey(ctx context.Context) (string, error) {
+	return f(ctx)
+}
+
+type Config struct {
+	ID       modelgateway.ProviderID
+	Name     string
+	BaseURL  string
+	APIKey   APIKeySource
+	HTTPClient *http.Client
+}
+
+type Provider struct {
+	id       modelgateway.ProviderID
+	name     string
+	baseURL  *url.URL
+	apiKey   APIKeySource
+	client   *http.Client
+}
+
+func New(config Config) (*Provider, error) {
+	if strings.TrimSpace(string(config.ID)) == "" {
+		return nil, errors.New("provider ID is required")
+	}
+	if strings.TrimSpace(config.Name) == "" {
+		return nil, errors.New("provider name is required")
+	}
+
+	parsed, err := url.Parse(strings.TrimSpace(config.BaseURL))
+	if err != nil {
+		return nil, fmt.Errorf("parse provider base URL: %w", err)
+	}
+	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return nil, errors.New("provider base URL must be an absolute HTTP or HTTPS URL")
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, errors.New("provider base URL must not contain credentials, query parameters, or a fragment")
+	}
+	if strings.Contains(parsed.Path, "..") {
+		return nil, errors.New("provider base URL must not contain parent path segments")
+	}
+	parsed.Path = strings.TrimRight(parsed.Path, "/")
+
+	client := config.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: defaultTimeout}
+	}
+
+	return &Provider{
+		id: config.ID,
+		name: strings.TrimSpace(config.Name),
+		baseURL: parsed,
+		apiKey: config.APIKey,
+		client: client,
+	}, nil
+}
+
+func (p *Provider) Descriptor() modelgateway.ProviderDescriptor {
+	return modelgateway.ProviderDescriptor{ID: p.id, Name: p.name}
+}
+
+func (p *Provider) ListModels(ctx context.Context) ([]modelgateway.Model, error) {
+	var payload struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := p.doJSON(ctx, http.MethodGet, "models", nil, &payload); err != nil {
+		return nil, fmt.Errorf("discover models: %w", err)
+	}
+
+	models := make([]modelgateway.Model, 0, len(payload.Data))
+	for _, item := range payload.Data {
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			return nil, errors.New("discover models: provider returned a model without an ID")
+		}
+		models = append(models, modelgateway.Model{
+			Ref: modelgateway.ModelRef{ProviderID: p.id, ID: id},
+			Name: id,
+			Availability: modelgateway.AvailabilityUnknown,
+			Pricing: modelgateway.ModelPricing{Status: modelgateway.PricingUnknown},
+		})
+	}
+	return models, nil
+}
+
+func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRequest) (modelgateway.GenerateResponse, error) {
+	if request.Model.ProviderID != p.id {
+		return modelgateway.GenerateResponse{}, fmt.Errorf("request provider %q does not match adapter %q", request.Model.ProviderID, p.id)
+	}
+
+	messages := make([]chatMessage, 0, len(request.Messages))
+	for _, message := range request.Messages {
+		messages = append(messages, chatMessage{Role: string(message.Role), Content: message.Content})
+	}
+	payload := chatCompletionRequest{
+		Model: request.Model.ID,
+		Messages: messages,
+		Temperature: request.Temperature,
+		MaxTokens: request.MaxOutputTokens,
+	}
+
+	var result chatCompletionResponse
+	if err := p.doJSON(ctx, http.MethodPost, "chat/completions", payload, &result); err != nil {
+		return modelgateway.GenerateResponse{}, fmt.Errorf("create chat completion: %w", err)
+	}
+	if len(result.Choices) == 0 {
+		return modelgateway.GenerateResponse{}, errors.New("create chat completion: provider returned no choices")
+	}
+	text := result.Choices[0].Message.Content
+	if strings.TrimSpace(text) == "" {
+		return modelgateway.GenerateResponse{}, errors.New("create chat completion: provider returned empty message content")
+	}
+	modelID := strings.TrimSpace(result.Model)
+	if modelID == "" {
+		modelID = request.Model.ID
+	}
+
+	return modelgateway.GenerateResponse{
+		Model: modelgateway.ModelRef{ProviderID: p.id, ID: modelID},
+		Text: text,
+		Usage: modelgateway.TokenUsage{
+			InputTokens: result.Usage.PromptTokens,
+			OutputTokens: result.Usage.CompletionTokens,
+		},
+	}, nil
+}
+
+func (p *Provider) doJSON(ctx context.Context, method, endpoint string, body any, destination any) error {
+	target := *p.baseURL
+	target.Path = strings.TrimRight(target.Path, "/") + "/" + strings.TrimLeft(endpoint, "/")
+	target.RawPath = ""
+
+	var requestBody io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("encode provider request: %w", err)
+		}
+		requestBody = bytes.NewReader(encoded)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), requestBody)
+	if err != nil {
+		return fmt.Errorf("create provider request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if p.apiKey != nil {
+		key, err := p.apiKey.APIKey(ctx)
+		if err != nil {
+			return fmt.Errorf("retrieve provider credentials: %w", err)
+		}
+		if key = strings.TrimSpace(key); key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+	}
+
+	response, err := p.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("send provider request: %w", err)
+	}
+	defer response.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseSize+1))
+	if err != nil {
+		return fmt.Errorf("read provider response: %w", err)
+	}
+	if len(data) > maxResponseSize {
+		return fmt.Errorf("provider response exceeds %d bytes", maxResponseSize)
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return decodeHTTPError(response.StatusCode, response.Header, data)
+	}
+	if destination == nil {
+		return nil
+	}
+	if err := json.Unmarshal(data, destination); err != nil {
+		return fmt.Errorf("decode provider response: %w", err)
+	}
+	return nil
+}
+
+type HTTPError struct {
+	StatusCode int
+	Message string
+	Type string
+	Code string
+	RetryAfter string
+}
+
+func (e *HTTPError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("provider returned HTTP %d", e.StatusCode)
+	}
+	return fmt.Sprintf("provider returned HTTP %d: %s", e.StatusCode, e.Message)
+}
+
+func decodeHTTPError(status int, headers http.Header, data []byte) error {
+	var payload struct {
+		Error struct {
+			Message string `json:"message"`
+			Type string `json:"type"`
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(data, &payload)
+	message := strings.TrimSpace(payload.Error.Message)
+	if message == "" {
+		message = strings.TrimSpace(string(data))
+	}
+	if len(message) > 1000 {
+		message = message[:1000]
+	}
+	return &HTTPError{
+		StatusCode: status,
+		Message: message,
+		Type: payload.Error.Type,
+		Code: payload.Error.Code,
+		RetryAfter: headers.Get("Retry-After"),
+	}
+}
+
+type chatMessage struct {
+	Role string `json:"role"`
+	Content string `json:"content"`
+}
+
+type chatCompletionRequest struct {
+	Model string `json:"model"`
+	Messages []chatMessage `json:"messages"`
+	Temperature *float64 `json:"temperature,omitempty"`
+	MaxTokens *int `json:"max_tokens,omitempty"`
+}
+
+type chatCompletionResponse struct {
+	Model string `json:"model"`
+	Choices []struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	} `json:"choices"`
+	Usage struct {
+		PromptTokens int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"usage"`
+}
