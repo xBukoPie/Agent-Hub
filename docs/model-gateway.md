@@ -151,7 +151,7 @@ Removing a provider also requests deletion of its associated stored credential. 
 
 - Only OpenAI-compatible `/models` and `/chat/completions` endpoints are supported.
 - The Models workspace supports adding, editing, enabling, disabling, removing, testing, and discovering models for configured providers.
-- Model discovery is an explicit user action; the application does not continuously poll providers.
+- Model discovery runs automatically when the provider list loads or is refreshed, and can also be refreshed per provider. The application does not continuously poll providers.
 - Provider connection status is session-local and must be tested again after restarting the application.
 - The provider form can save a credential when adding or editing. Leaving the key field blank preserves an existing key.
 - The adapter remains text-only and non-streaming. Model selection in Chat is not yet connected to this catalog.
@@ -197,3 +197,8 @@ The catalog supports model-name/ID search and availability/pricing filters. Capa
 When the provider list loads or is refreshed, Agent Hub automatically discovers models for every enabled provider. Discovery runs sequentially to avoid unnecessary request bursts. Each provider's discovered model list is shown in its own collapsible section, with a per-provider count and a manual refresh option. The catalog overview reports the total discovered model count across configured providers.
 
 The **Test all discovered models** action runs a sequential availability test across discovered models belonging to enabled providers. A single confirmation explains that each test sends a generation request and may consume quota or incur charges. Progress is displayed, and the user can stop the batch after the current request finishes. Disabled providers are excluded from batch tests.
+
+
+## Provider-specific adapter direction
+
+The OpenAI-compatible adapter is only the first adapter, not the assumed shape for every provider. Native integrations may require provider-specific authentication, account or project identifiers, endpoint construction, headers, catalog APIs, pagination, and request/response mapping. See [Provider Adapter Architecture](provider-adapter-architecture.md) for the target design and implementation sequence. This is an architectural plan; native Cloudflare Workers AI support has not been implemented.
