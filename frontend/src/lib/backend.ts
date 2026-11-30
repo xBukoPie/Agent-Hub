@@ -11,7 +11,7 @@ export type Health = {
   timestamp: string;
 };
 
-const service = 'github.com/xBukoPie/Agent-Hub/internal/appservice.Service';
+const service = 'appservice.Service';
 
 export async function getHealth(): Promise<Health> {
   return await Call.ByName(`${service}.GetHealth`) as Health;
