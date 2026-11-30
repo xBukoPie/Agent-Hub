@@ -2,7 +2,7 @@
 
 ## Scope
 
-The first Model Gateway increment establishes a provider-neutral Go contract, a concurrency-safe provider registry, model discovery delegation, and explicit request routing. It intentionally does not connect to external provider APIs yet.
+The Model Gateway establishes a provider-neutral Go contract, a concurrency-safe provider registry, model discovery delegation, and explicit request routing. A first OpenAI-compatible HTTP adapter is implemented; it supports non-streaming text requests.
 
 ## Package boundary
 
@@ -127,7 +127,7 @@ This increment does not implement:
 - Credential-entry UI in the Models workspace.
 - Provider connection tests, availability probes, quotas, or pricing discovery.
 - Streaming, tool calls, image/audio payloads, retries, automatic fallback, or load balancing.
-- Wails service registration or changes to the Models UI.
+- Wails service registration for model discovery/generation or changes to the Models UI. The separate credential lifecycle service is registered.
 
 Those features should be introduced behind these contracts when a concrete provider adapter is selected. Credentials must not be placed in the ordinary settings JSON or logged.
 
