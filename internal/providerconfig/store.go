@@ -138,7 +138,10 @@ func Validate(provider Provider) error {
 			return errors.New("OpenAI-compatible provider base URL is required")
 		}
 	default:
-		return fmt.Errorf("unsupported provider adapter kind %q", provider.EffectiveKind())
+		if strings.TrimSpace(provider.EffectiveKind()) == "" { return errors.New("provider adapter kind is required") }
+		// Unknown kinds are retained so an unavailable adapter cannot prevent
+		// the rest of the application and its provider list from loading.
+		return nil
 	}
 	return nil
 }
