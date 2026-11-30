@@ -1,0 +1,216 @@
+package openaicompat
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+)
+
+type staticKey string
+
+func (s staticKey) APIKey(context.Context) (string, error) { return string(s), nil }
+
+type failingKey struct{}
+
+func (failingKey) APIKey(context.Context) (string, error) { return "", errors.New("credential store unavailable") }
+
+func newProvider(t *testing.T, serverURL string, key APIKeySource) *Provider {
+	t.Helper()
+	provider, err := New(Config{
+		ID: "test",
+		Name: "Test Provider",
+		BaseURL: serverURL,
+		APIKey: key,
+	})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	return provider
+}
+
+func TestListModelsMapsProviderScopedModels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			t.Fatalf("path = %q, want /v1/models", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer secret-token" {
+			t.Fatalf("authorization header = %q", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"model-a","object":"model","owned_by":"vendor"},{"id":"model-b"}]}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL+"/v1", staticKey("secret-token"))
+	models, err := provider.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels() error = %v", err)
+	}
+	if len(models) != 2 {
+		t.Fatalf("got %d models, want 2", len(models))
+	}
+	if models[0].Ref != (modelgateway.ModelRef{ProviderID: "test", ID: "model-a"}) {
+		t.Fatalf("first model ref = %#v", models[0].Ref)
+	}
+	if models[0].Availability != modelgateway.AvailabilityUnknown || models[0].Pricing.Status != modelgateway.PricingUnknown {
+		t.Fatalf("model should not assume availability or pricing: %#v", models[0])
+	}
+}
+
+func TestGenerateMapsChatCompletionAndUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer key" {
+			t.Fatalf("authorization = %q", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"chat-1","model":"model-a","choices":[{"index":0,"message":{"role":"assistant","content":"Hello there"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":4,"total_tokens":11}}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL+"/v1/", staticKey("key"))
+	response, err := provider.Generate(context.Background(), modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID: "test", ID: "model-a"},
+		Messages: []modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Hi"}},
+	})
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if response.Text != "Hello there" || response.Usage.InputTokens != 7 || response.Usage.OutputTokens != 4 {
+		t.Fatalf("response = %#v", response)
+	}
+	if response.Model.ID != "model-a" {
+		t.Fatalf("response model = %#v", response.Model)
+	}
+}
+
+func TestGenerateSendsOptionalParameters(t *testing.T) {
+	temperature := 0.25
+	maxTokens := 128
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Temperature *float64 `json:"temperature"`
+			MaxTokens *int `json:"max_tokens"`
+		}
+		if err := jsonNewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if body.Temperature == nil || *body.Temperature != temperature || body.MaxTokens == nil || *body.MaxTokens != maxTokens {
+			t.Fatalf("optional parameters = %#v", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL, nil)
+	_, err := provider.Generate(context.Background(), modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID: "test", ID: "model-a"},
+		Messages: []modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Hi"}},
+		Temperature: &temperature,
+		MaxOutputTokens: &maxTokens,
+	})
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+}
+
+func TestHTTPErrorPreservesStatusAndProviderMessage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"rate limit reached","type":"rate_limit_error","code":"rate_limit"}}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL, nil)
+	_, err := provider.ListModels(context.Background())
+	var providerErr *HTTPError
+	if !errors.As(err, &providerErr) {
+		t.Fatalf("error %T = %v, want *HTTPError", err, err)
+	}
+	if providerErr.StatusCode != http.StatusTooManyRequests || !strings.Contains(providerErr.Message, "rate limit reached") {
+		t.Fatalf("provider error = %#v", providerErr)
+	}
+}
+
+func TestCredentialFailureIsReturned(t *testing.T) {
+	provider := newProvider(t, "http://127.0.0.1:1", failingKey{})
+	_, err := provider.ListModels(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "credential store unavailable") {
+		t.Fatalf("ListModels() error = %v", err)
+	}
+}
+
+func TestNewRejectsInvalidConfiguration(t *testing.T) {
+	tests := []Config{
+		{ID: "test", Name: "Test", BaseURL: "file:///tmp"},
+		{ID: "test", Name: "Test", BaseURL: "https://example.com/path?token=secret"},
+		{ID: "", Name: "Test", BaseURL: "https://example.com"},
+		{ID: "test", Name: "", BaseURL: "https://example.com"},
+	}
+	for _, config := range tests {
+		if _, err := New(config); err == nil {
+			t.Errorf("New(%#v) expected error", config)
+		}
+	}
+}
+
+func TestListModelsRejectsMissingModelID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"object":"model"}]}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL, nil)
+	if _, err := provider.ListModels(context.Background()); err == nil {
+		t.Fatal("ListModels() expected malformed model error")
+	}
+}
+
+func TestGenerateRejectsEmptyChoices(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[]}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL, nil)
+	_, err := provider.Generate(context.Background(), modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID: "test", ID: "model-a"},
+		Messages: []modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Hi"}},
+	})
+	if err == nil {
+		t.Fatal("Generate() expected empty choices error")
+	}
+}
+
+func TestRequestCancellationIsPropagated(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := provider.ListModels(ctx)
+		done <- err
+	}()
+	<-started
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("ListModels() expected cancellation error")
+	}
+}
