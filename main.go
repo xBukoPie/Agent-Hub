@@ -2,9 +2,13 @@ package main
 
 import (
 	"embed"
-	"log"
+	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/appservice"
+	"github.com/xBukoPie/Agent-Hub/internal/config"
+	"github.com/xBukoPie/Agent-Hub/internal/logging"
 )
 
 // Build the frontend first with: npm --prefix frontend run build.
@@ -13,9 +17,26 @@ import (
 var assets embed.FS
 
 func main() {
+	logger, logFile, logPath, err := logging.Open()
+	if err != nil {
+		panic(err)
+	}
+	defer logFile.Close()
+
+	settingsPath, err := config.DefaultPath()
+	if err != nil {
+		logger.Error("could not resolve application settings path", "error", err)
+		os.Exit(1)
+	}
+
+	applicationService := appservice.New(config.NewStore(settingsPath), logger)
+
 	app := application.New(application.Options{
 		Name:        "Agent Hub",
 		Description: "A unified workspace for models, agents, and tools.",
+		Services: []application.Service{
+			application.NewService(applicationService),
+		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -35,7 +56,9 @@ func main() {
 	window.Center()
 	window.Show()
 
+	logger.Info("starting Agent Hub", "version", appservice.ApplicationVersion, "log_path", logPath)
 	if err := app.Run(); err != nil {
-		log.Fatal(err)
+		logger.Error("application exited with an error", "error", err)
+		os.Exit(1)
 	}
 }
