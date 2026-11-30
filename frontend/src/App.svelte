@@ -635,6 +635,21 @@
   </div>
 {/if}
 
+{#if providerFormOpen}
+  <div class="overlay provider-overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget && !providerFormBusy) providerFormOpen = false; }}>
+    <form class="provider-dialog" role="dialog" aria-modal="true" aria-labelledby="provider-dialog-title" onsubmit={(event) => { event.preventDefault(); void saveProviderForm(); }}>
+      <div class="provider-dialog-heading"><div><span class="panel-kicker">MODEL GATEWAY</span><h2 id="provider-dialog-title">{providers.some((provider) => provider.id === providerDraft.id) ? 'Edit provider' : 'Add provider'}</h2><p>Configure an OpenAI-compatible API endpoint.</p></div><button type="button" class="icon-button" aria-label="Close" disabled={providerFormBusy} onclick={() => providerFormOpen = false}><X size={17} /></button></div>
+      <label>Provider ID<input bind:value={providerDraft.id} placeholder="my-provider" required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}" disabled={providers.some((provider) => provider.id === providerDraft.id)} /></label>
+      <label>Display name<input bind:value={providerDraft.name} placeholder="My AI Provider" required maxlength="120" /></label>
+      <label>API base URL<input bind:value={providerDraft.baseUrl} placeholder="https://api.example.com/v1" required type="url" /></label>
+      <label>API key <span class="field-hint">Optional for local or unauthenticated endpoints. Leave blank to keep the existing credential.</span><input bind:value={providerApiKey} type="password" autocomplete="new-password" placeholder="Enter API key" /></label>
+      <label class="provider-enabled-field"><input type="checkbox" bind:checked={providerDraft.enabled} /> Enable this provider</label>
+      {#if providerError}<p class="provider-form-error" role="alert">{providerError}</p>{/if}
+      <div class="provider-dialog-actions"><button type="button" class="subtle-button" disabled={providerFormBusy} onclick={() => providerFormOpen = false}>Cancel</button><button type="submit" class="primary-action" disabled={providerFormBusy}>{providerFormBusy ? 'Saving…' : 'Save provider'}</button></div>
+      <p class="provider-security-note"><LockKeyhole size={13} /> API keys are stored in Windows Credential Manager, not in provider configuration.</p>
+    </form>
+  </div>
+{/if}
 {#if notice}
   <div class="toast" role="status"><span class="toast-mark"><Check size={14} /></span><span>{notice}</span><button aria-label="Dismiss notification" onclick={() => notice = ''}><X size={14} /></button></div>
 {/if}
