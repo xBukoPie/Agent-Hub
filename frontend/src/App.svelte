@@ -920,7 +920,7 @@
         {#if editingProviderId}<span class="field-hint">Provider type cannot be changed after creation.</span>{/if}
       </label>
       {#if providerDraft.kind === 'cloudflare-workers-ai'}
-        <label>Cloudflare Account ID<input bind:value={providerDraft.accountId} oninput={(event) => { const input = event.currentTarget as HTMLInputElement; providerDraft.accountId = input.value.replace(/[\s\u200B-\u200D\uFEFF]/g, ''); input.value = providerDraft.accountId; }} placeholder="32-character hexadecimal Account ID" required pattern="[a-fA-F0-9]{32}" /></label>
+        <label>Cloudflare Account ID<input bind:value={providerDraft.accountId} oninput={(event) => { const input = event.currentTarget as HTMLInputElement; providerDraft.accountId = input.value.replace(/[\s\u200B-\u200D\uFEFF]/g, ''); input.value = providerDraft.accountId; }} placeholder="32-character hexadecimal Account ID" required /></label>
         <label>Cloudflare API token <span class="field-hint">Use a Cloudflare API token with Workers AI Read or Workers AI Write permission. Leave blank to keep the existing token.</span><input bind:value={providerApiKey} type="password" autocomplete="new-password" placeholder="Enter Cloudflare API token" /></label>
       {:else}
         <label>API base URL<input bind:value={providerDraft.baseUrl} placeholder="https://api.example.com/v1" required type="url" /></label>
