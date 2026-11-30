@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This milestone turns the UI-only prototype into a desktop application with a real Go service layer. It deliberately does not add model providers, agent execution, MCP/CLI execution, cloud synchronization, or secret storage.
+This milestone turns the UI-only prototype into a desktop application with a real Go service layer. It deliberately does not add agent execution, MCP/CLI execution, or cloud synchronization.
 
 ## Runtime architecture
 
@@ -42,7 +42,7 @@ The current settings file is stored at:
 
 The file is versioned with `schemaVersion`. Writes use a temporary file followed by an atomic rename to reduce the risk of partial configuration files.
 
-Only non-secret preferences are stored here. Provider credentials, tokens, and other secrets must use a dedicated protected-storage design in a later milestone; they must not be added to this JSON file.
+Only non-secret preferences are stored here. Provider credentials use the Windows Credential Manager through the dedicated `internal/credentials` package and must never be added to this JSON file.
 
 Malformed configuration and unsupported future schema versions return explicit errors. The application does not silently overwrite an unreadable settings file.
 
@@ -80,4 +80,4 @@ The current bridge calls the Wails runtime by package-qualified service method n
 
 ## Boundaries and next work
 
-This foundation is not a provider gateway, database, secret vault, agent runtime, or synchronization engine. The next backend increment should add structured application errors and a controlled event/log surface, then begin the Model Gateway behind provider-neutral interfaces.
+This foundation is not a database, agent runtime, or synchronization engine. The Model Gateway and provider-neutral interfaces are documented in `docs/model-gateway.md`. Provider secrets are managed separately through Windows Credential Manager.
