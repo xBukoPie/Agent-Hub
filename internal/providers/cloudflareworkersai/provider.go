@@ -225,40 +225,40 @@ func (p *Provider) accessToken(ctx context.Context) (string, error) {
 }
 
 type modelSearchResponse struct {
-	Success bool \`json:"success"\`
+	Success bool `json:"success"`
 	Result []struct {
-		ID string \`json:"id"\`
-		Name string \`json:"name"\`
-		Description string \`json:"description"\`
+		ID string `json:"id"`
+		Name string `json:"name"`
+		Description string `json:"description"`
 		Task struct {
-			Name string \`json:"name"\`
-		} \`json:"task"\`
-	} \`json:"result"\`
+			Name string `json:"name"`
+		} `json:"task"`
+	} `json:"result"`
 }
 
 type chatMessage struct {
-	Role string \`json:"role"\`
-	Content string \`json:"content"\`
+	Role string `json:"role"`
+	Content string `json:"content"`
 }
 
 type chatCompletionRequest struct {
-	Model string \`json:"model"\`
-	Messages []chatMessage \`json:"messages"\`
-	Temperature *float64 \`json:"temperature,omitempty"\`
-	MaxTokens *int \`json:"max_tokens,omitempty"\`
+	Model string `json:"model"`
+	Messages []chatMessage `json:"messages"`
+	Temperature *float64 `json:"temperature,omitempty"`
+	MaxTokens *int `json:"max_tokens,omitempty"`
 }
 
 type chatCompletionResponse struct {
-	Model string \`json:"model"\`
+	Model string `json:"model"`
 	Choices []struct {
 		Message struct {
-			Content string \`json:"content"\`
-		} \`json:"message"\`
-	} \`json:"choices"\`
+			Content string `json:"content"`
+		} `json:"message"`
+	} `json:"choices"`
 	Usage struct {
-		PromptTokens int \`json:"prompt_tokens"\`
-		CompletionTokens int \`json:"completion_tokens"\`
-	} \`json:"usage"\`
+		PromptTokens int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"usage"`
 }
 
 type HTTPError struct {
@@ -283,13 +283,13 @@ func (e *HTTPError) RetryDelay() string { return e.RetryAfter }
 func decodeHTTPError(status int, headers http.Header, data []byte) error {
 	var payload struct {
 		Errors []struct {
-			Code json.RawMessage \`json:"code"\`
-			Message string \`json:"message"\`
-		} \`json:"errors"\`
+			Code json.RawMessage `json:"code"`
+			Message string `json:"message"`
+		} `json:"errors"`
 		Error struct {
-			Code json.RawMessage \`json:"code"\`
-			Message string \`json:"message"\`
-		} \`json:"error"\`
+			Code json.RawMessage `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
 	}
 	_ = json.Unmarshal(data, &payload)
 	code, message := "", ""
@@ -317,5 +317,5 @@ func rawString(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &value) == nil {
 		return value
 	}
-	return strings.Trim(string(raw), \`"\`)
+	return strings.Trim(string(raw), `"`)
 }
