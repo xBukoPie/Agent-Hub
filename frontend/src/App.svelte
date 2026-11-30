@@ -100,7 +100,7 @@
       activePage = id;
       isPageLoading = true;
       clearTimeout(loadingTimer);
-      loadingTimer = setTimeout(() => isPageLoading = false, 680);
+      loadingTimer = setTimeout(() => isPageLoading = false, 240);
     }
     searchOpen = false;
     searchTerm = '';
