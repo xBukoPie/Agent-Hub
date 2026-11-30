@@ -102,7 +102,9 @@
   let providerFormBusy = false;
   let editingProviderId = '';
   let providerApiKey = '';
-  let providerDraft = { id: '', name: '', baseUrl: 'https://api.openai.com/v1', enabled: true };
+  let providerDraft: { id: string; name: string; kind: 'openai-compatible' | 'cloudflare-workers-ai'; baseUrl: string; accountId: string; enabled: boolean } = {
+    id: '', name: '', kind: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', accountId: '', enabled: true
+  };
   let providerConnection: Record<string, ProviderConnectionResult> = {};
   let providerError = '';
   let modelSearchTerm = '';
@@ -185,7 +187,16 @@
     editingProviderId = provider?.id ?? '';
     providerError = '';
     providerApiKey = '';
-    providerDraft = provider ? { id: provider.id, name: provider.name, baseUrl: provider.baseUrl, enabled: provider.enabled } : { id: '', name: '', baseUrl: 'https://api.openai.com/v1', enabled: true };
+    providerDraft = provider ? {
+      id: provider.id,
+      name: provider.name,
+      kind: provider.kind === 'cloudflare-workers-ai' ? 'cloudflare-workers-ai' : 'openai-compatible',
+      baseUrl: provider.baseUrl,
+      accountId: provider.cloudflareWorkersAI?.accountId ?? '',
+      enabled: provider.enabled
+    } : {
+      id: '', name: '', kind: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', accountId: '', enabled: true
+    };
     providerFormOpen = true;
   }
 
@@ -198,7 +209,14 @@
         providerError = 'A provider with this ID already exists. Edit the existing provider instead.';
         return;
       }
-      const saved = await saveProvider(providerDraft);
+      const saved = await saveProvider({
+        id: providerDraft.id,
+        name: providerDraft.name,
+        kind: providerDraft.kind,
+        baseUrl: providerDraft.kind === 'openai-compatible' ? providerDraft.baseUrl : undefined,
+        cloudflareWorkersAI: providerDraft.kind === 'cloudflare-workers-ai' ? { accountId: providerDraft.accountId } : undefined,
+        enabled: providerDraft.enabled
+      });
       if (providerApiKey.trim()) {
         try {
           await saveProviderCredential(saved.id, providerApiKey);
@@ -780,7 +798,7 @@
             <div class="provider-list">
               {#each providers as provider}
                 <article class="provider-card">
-                  <div class="provider-card-main"><span class="provider-mark"><Globe size={19} /></span><div class="provider-card-copy"><strong>{provider.name}</strong><small>{provider.id} · {provider.kind}</small><span>{provider.baseUrl}</span></div><span class:provider-disabled={!provider.enabled} class="provider-state">{provider.enabled ? 'Enabled' : 'Disabled'}</span></div>
+                  <div class="provider-card-main"><span class="provider-mark"><Globe size={19} /></span><div class="provider-card-copy"><strong>{provider.name}</strong><small>{provider.id} · {provider.kind}</small><span>{provider.kind === 'cloudflare-workers-ai' ? 'Account ID: ' + (provider.cloudflareWorkersAI?.accountId ?? 'Not configured') : provider.baseUrl}</span></div><span class:provider-disabled={!provider.enabled} class="provider-state">{provider.enabled ? 'Enabled' : 'Disabled'}</span></div>
                   <div class="provider-card-meta"><span>{provider.hasCredential ? 'Credential saved' : 'No API key saved'}</span><span>{providerConnection[provider.id]?.message ?? 'Not tested this session'}</span></div>
                   <div class="provider-card-actions"><button class="subtle-button" disabled={testingAllProviders || testingAllModels || providerConnection[provider.id]?.status === 'checking'} onclick={() => void checkProvider(provider.id)}>{providerConnection[provider.id]?.status === 'checking' ? 'Testing…' : 'Test connection'}</button><button class="subtle-button" disabled={!provider.enabled || discoveringProviders[provider.id]} onclick={() => void discoverProviderModels(provider.id)}>{discoveringProviders[provider.id] ? 'Discovering…' : 'Refresh models'}</button><button class="subtle-button" onclick={() => openProviderForm(provider)}>Edit</button><button class="subtle-button" onclick={() => void toggleProvider(provider)}>{provider.enabled ? 'Disable' : 'Enable'}</button><button class="subtle-button danger-action" onclick={() => void removeProvider(provider)}>Remove</button></div>
                   <details class="provider-catalog">
@@ -891,7 +909,7 @@
   <div class="overlay provider-overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget && !providerFormBusy) providerFormOpen = false; }}>
     <div class="provider-dialog-shell" role="dialog" aria-modal="true" aria-labelledby="provider-dialog-title">
       <form class="provider-dialog" onsubmit={(event) => { event.preventDefault(); void saveProviderForm(); }}>
-      <div class="provider-dialog-heading"><div><span class="panel-kicker">MODEL GATEWAY</span><h2 id="provider-dialog-title">{editingProviderId ? 'Edit provider' : 'Add provider'}</h2><p>Configure an OpenAI-compatible API endpoint.</p></div><button type="button" class="icon-button" aria-label="Close" disabled={providerFormBusy} onclick={() => providerFormOpen = false}><X size={17} /></button></div>
+      <div class="provider-dialog-heading"><div><span class="panel-kicker">MODEL GATEWAY</span><h2 id="provider-dialog-title">{editingProviderId ? 'Edit provider' : 'Add provider'}</h2><p>{providerDraft.kind === 'cloudflare-workers-ai' ? 'Connect directly to your Cloudflare Workers AI account.' : 'Configure an OpenAI-compatible API endpoint.'}</p></div><button type="button" class="icon-button" aria-label="Close" disabled={providerFormBusy} onclick={() => providerFormOpen = false}><X size={17} /></button></div>
       <label>Provider ID<input bind:value={providerDraft.id} placeholder="my-provider" required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" disabled={editingProviderId.length > 0} /></label>
       <label>Display name<input bind:value={providerDraft.name} placeholder="My AI Provider" required maxlength="120" /></label>
       <label>API base URL<input bind:value={providerDraft.baseUrl} placeholder="https://api.example.com/v1" required type="url" /></label>
