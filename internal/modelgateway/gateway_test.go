@@ -200,7 +200,7 @@ func TestRouterRejectsProviderResponseForDifferentModel(t *testing.T) {
 		Model: ModelRef{ProviderID: "test", ID: "model-1"},
 		Messages: []Message{{Role: RoleUser, Content: "hello"}},
 	})
-	if !errors.Is(err, ErrModelProviderMismatch) {
-		t.Fatalf("Generate() error = %v, want %v", err, ErrModelProviderMismatch)
+	if !errors.Is(err, ErrModelMismatch) {
+		t.Fatalf("Generate() error = %v, want %v", err, ErrModelMismatch)
 	}
 }
