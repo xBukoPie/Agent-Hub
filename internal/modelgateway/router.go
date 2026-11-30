@@ -49,7 +49,7 @@ func (r *Router) Generate(ctx context.Context, request GenerateRequest) (Generat
 	if response.Model == (ModelRef{}) {
 		response.Model = request.Model
 	} else if response.Model != request.Model {
-		return GenerateResponse{}, fmt.Errorf("%w: requested %q, received %q", ErrModelProviderMismatch, request.Model.ID, response.Model.ID)
+		return GenerateResponse{}, fmt.Errorf("%w: requested %q, received %q", ErrModelMismatch, request.Model.ID, response.Model.ID)
 	}
 	return response, nil
 }
