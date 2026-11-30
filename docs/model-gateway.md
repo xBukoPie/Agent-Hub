@@ -190,3 +190,10 @@ Provider connection checks and model generation tests are separate signals:
 - Model test results are session-local and are not a guarantee of future availability.
 
 The catalog supports model-name/ID search and availability/pricing filters. Capability metadata is marked known only when a provider or trusted metadata source explicitly supplies it. The generic OpenAI-compatible models endpoint does not reliably provide pricing, capability, context-window, or quota information, so those values remain unknown rather than being inferred. Quota monitoring requires provider-specific APIs and is not implemented by this increment.
+
+
+### Automatic discovery and batch testing
+
+When the provider list loads or is refreshed, Agent Hub automatically discovers models for every enabled provider. Discovery runs sequentially to avoid unnecessary request bursts. Each provider's discovered model list is shown in its own collapsible section, with a per-provider count and a manual refresh option. The catalog overview reports the total discovered model count across configured providers.
+
+The **Test all discovered models** action runs a sequential availability test across discovered models belonging to enabled providers. A single confirmation explains that each test sends a generation request and may consume quota or incur charges. Progress is displayed, and the user can stop the batch after the current request finishes. Disabled providers are excluded from batch tests.
