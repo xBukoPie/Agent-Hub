@@ -114,8 +114,6 @@
   );
   $: totalDiscoveredModels = Object.values(providerModelsById).reduce((total, models) => total + models.length, 0);
   $: allEnabledModels = providers.filter((provider) => provider.enabled).flatMap((provider) => providerModelsById[provider.id] ?? []);
-  $: filteredEnabledModelCount = allEnabledModels.filter((model) => modelMatchesFilters(model)).length;
-
   function modelMatchesFilters(model: ProviderModel): boolean {
     const query = modelSearchTerm.trim().toLowerCase();
     const key = modelKey(model);
@@ -155,10 +153,7 @@
       providerDiscoveryErrors = {};
       // Discover sequentially to avoid sending a burst of requests to providers.
       for (const provider of providers) {
-        if (!provider.enabled) {
-          providerModelsById = { ...providerModelsById, [provider.id]: [] };
-          continue;
-        }
+        if (!provider.enabled) continue;
         await discoverProviderModels(provider.id);
       }
     } catch (error) {
