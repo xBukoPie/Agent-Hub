@@ -40,3 +40,70 @@ export async function hasProviderCredential(providerId: string): Promise<boolean
 export async function deleteProviderCredential(providerId: string): Promise<void> {
   await Call.ByName(`${credentialService}.DeleteProviderCredential`, providerId);
 }
+
+
+export type ProviderInfo = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  enabled: boolean;
+  hasCredential: boolean;
+  kind: string;
+};
+
+export type ProviderModel = {
+  ref: { providerId: string; id: string };
+  name: string;
+  description?: string;
+  capabilities: {
+    textInput: boolean;
+    textOutput: boolean;
+    imageInput: boolean;
+    audioInput: boolean;
+    audioOutput: boolean;
+    toolCalling: boolean;
+    structuredOutput: boolean;
+  };
+  availability: 'unknown' | 'available' | 'unavailable';
+  pricing: { status: 'unknown' | 'free' | 'paid'; currency?: string };
+  contextWindow?: number;
+  maxOutputTokens?: number;
+};
+
+export type ProviderConnectionResult = {
+  providerId: string;
+  status: string;
+  message: string;
+  modelCount: number;
+};
+
+const providerService = 'providerservice.Service';
+
+export async function listProviders(): Promise<ProviderInfo[]> {
+  return await Call.ByName(`${providerService}.ListProviders`) as ProviderInfo[];
+}
+
+export async function saveProvider(provider: {
+  id: string;
+  name: string;
+  baseUrl: string;
+  enabled: boolean;
+}): Promise<ProviderInfo> {
+  return await Call.ByName(`${providerService}.SaveProvider`, provider) as ProviderInfo;
+}
+
+export async function setProviderEnabled(providerId: string, enabled: boolean): Promise<void> {
+  await Call.ByName(`${providerService}.SetProviderEnabled`, providerId, enabled);
+}
+
+export async function deleteProvider(providerId: string): Promise<void> {
+  await Call.ByName(`${providerService}.DeleteProvider`, providerId);
+}
+
+export async function testProviderConnection(providerId: string): Promise<ProviderConnectionResult> {
+  return await Call.ByName(`${providerService}.TestProviderConnection`, providerId) as ProviderConnectionResult;
+}
+
+export async function listProviderModels(providerId: string): Promise<ProviderModel[]> {
+  return await Call.ByName(`${providerService}.ListProviderModels`, providerId) as ProviderModel[];
+}
