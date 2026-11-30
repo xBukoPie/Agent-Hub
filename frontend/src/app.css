@@ -895,3 +895,27 @@ html, body, #app {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
+
+
+/* Keep provider-wide actions grouped and usable in narrow workspace widths. */
+.section-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.section-toolbar-actions .subtle-button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+@media (max-width: 700px) {
+  .section-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .section-toolbar-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
