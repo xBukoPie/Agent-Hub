@@ -11,7 +11,7 @@ import (
 type testStore map[string]string
 
 func (s testStore) Set(_ context.Context, id, secret string) error {
-	if err := credentials.TargetName(id); err != nil { return err }
+	if _, err := credentials.TargetName(id); err != nil { return err }
 	if secret == "" { return credentials.ErrInvalidSecret }
 	s[id] = secret
 	return nil
