@@ -452,9 +452,9 @@ kbd { font-family: var(--mono); }
   --blue: #c4bfb5;
   --amber: #c9c2b5;
   --violet: #c5c0b8;
-  --motion-fast: 180ms;
-  --motion-base: 300ms;
-  --motion-slow: 560ms;
+  --motion-fast: 320ms;
+  --motion-base: 520ms;
+  --motion-slow: 900ms;
 }
 
 html, body, #app {
@@ -469,10 +469,10 @@ body { background: #171717 !important; }
 .sidebar {
   background: #191919 !important;
   border-color: #303030 !important;
-  transition: width 360ms cubic-bezier(.22,.75,.2,1),
-    min-width 360ms cubic-bezier(.22,.75,.2,1),
-    padding 360ms cubic-bezier(.22,.75,.2,1),
-    transform 360ms cubic-bezier(.22,.75,.2,1);
+  transition: width 560ms cubic-bezier(.22,.75,.2,1),
+    min-width 560ms cubic-bezier(.22,.75,.2,1),
+    padding 560ms cubic-bezier(.22,.75,.2,1),
+    transform 560ms cubic-bezier(.22,.75,.2,1);
 }
 .topbar {
   background: rgba(23,23,23,.94) !important;
@@ -581,36 +581,36 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   outline-offset: 3px;
 }
 .sidebar-toggle, .workspace-switch, .new-chat-button {
-  transition: all 360ms cubic-bezier(.22,.75,.2,1);
+  transition: all 560ms cubic-bezier(.22,.75,.2,1);
 }
 .page-scroll > .chat-page,
 .page-scroll > .content-page,
 .page-scroll > section {
-  animation: workspace-enter 620ms cubic-bezier(.18,.72,.25,1) both;
+  animation: workspace-enter 1250ms cubic-bezier(.18,.72,.25,1) both;
 }
 .chat-page .welcome-block {
-  animation: welcome-enter 760ms cubic-bezier(.18,.72,.25,1) both;
+  animation: welcome-enter 1450ms cubic-bezier(.18,.72,.25,1) both;
 }
 .chat-page .chat-panel {
-  animation: panel-enter 720ms 90ms cubic-bezier(.18,.72,.25,1) both;
+  animation: panel-enter 1350ms 220ms cubic-bezier(.18,.72,.25,1) both;
 }
 .chat-page .suggestion-card {
-  animation: card-enter 560ms cubic-bezier(.18,.72,.25,1) both;
+  animation: card-enter 950ms cubic-bezier(.18,.72,.25,1) both;
 }
-.chat-page .suggestion-card:nth-child(2) { animation-delay: 70ms; }
-.chat-page .suggestion-card:nth-child(3) { animation-delay: 130ms; }
-.chat-page .suggestion-card:nth-child(4) { animation-delay: 190ms; }
+.chat-page .suggestion-card:nth-child(2) { animation-delay: 140ms; }
+.chat-page .suggestion-card:nth-child(3) { animation-delay: 280ms; }
+.chat-page .suggestion-card:nth-child(4) { animation-delay: 420ms; }
 
 .project-grid > *, .agent-grid > *, .integration-grid > *,
 .source-grid > *, .capability-grid > *, .activity-summary > * {
-  animation: card-enter 520ms cubic-bezier(.18,.72,.25,1) both;
+  animation: card-enter 900ms cubic-bezier(.18,.72,.25,1) both;
 }
 .project-grid > *:nth-child(2), .agent-grid > *:nth-child(2),
-.integration-grid > *:nth-child(2), .source-grid > *:nth-child(2) { animation-delay: 65ms; }
+.integration-grid > *:nth-child(2), .source-grid > *:nth-child(2) { animation-delay: 130ms; }
 .project-grid > *:nth-child(3), .agent-grid > *:nth-child(3),
 .integration-grid > *:nth-child(3), .source-grid > *:nth-child(3) { animation-delay: 130ms; }
 .project-grid > *:nth-child(4), .agent-grid > *:nth-child(4),
-.integration-grid > *:nth-child(4), .source-grid > *:nth-child(4) { animation-delay: 195ms; }
+.integration-grid > *:nth-child(4), .source-grid > *:nth-child(4) { animation-delay: 390ms; }
 
 .nav-item { position: relative; }
 .nav-item::after {
@@ -623,7 +623,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   background: rgba(218,213,203,.45);
   transform: scaleX(0);
   transform-origin: left;
-  transition: transform 240ms cubic-bezier(.2,.75,.25,1);
+  transition: transform 420ms cubic-bezier(.2,.75,.25,1);
 }
 .nav-item:hover::after { transform: scaleX(1); }
 .nav-item.active::after { display: none; }
@@ -637,13 +637,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 
 .menu-popover, .command-palette {
   transform-origin: top center;
-  animation: pop-in 280ms cubic-bezier(.18,.72,.25,1) both;
+  animation: pop-in 520ms cubic-bezier(.18,.72,.25,1) both;
 }
-.overlay { animation: overlay-enter 220ms ease both; }
+.overlay { animation: overlay-enter 420ms ease both; }
 .command-palette { box-shadow: 0 24px 90px rgba(0,0,0,.55); }
-.toast { animation: toast-enter 360ms cubic-bezier(.18,.72,.25,1) both; }
-.prompt-orbit { animation: orbit-float 3.8s ease-in-out infinite; }
-.status-dot:not(.muted) { animation: status-breathe 2.6s ease-in-out infinite; }
+.toast { animation: toast-enter 620ms cubic-bezier(.18,.72,.25,1) both; }
+.prompt-orbit { animation: orbit-float 6s ease-in-out infinite; }
+.status-dot:not(.muted) { animation: status-breathe 4.2s ease-in-out infinite; }
 
 @keyframes workspace-enter {
   from { opacity: 0; transform: translateY(18px); filter: blur(3px); }
