@@ -246,7 +246,7 @@
 
   function modelCapabilitiesLabel(model: ProviderModel): string {
     if (!model.capabilitiesKnown) return 'Unknown';
-    const supported = [
+    const capabilityEntries: Array<[string, boolean]> = [
       ['Text input', model.capabilities.textInput],
       ['Text output', model.capabilities.textOutput],
       ['Image input', model.capabilities.imageInput],
@@ -254,7 +254,8 @@
       ['Audio output', model.capabilities.audioOutput],
       ['Tool calling', model.capabilities.toolCalling],
       ['Structured output', model.capabilities.structuredOutput]
-    ].filter(([, enabled]) => enabled).map(([label]) => label);
+    ];
+    const supported = capabilityEntries.filter(([, enabled]) => enabled).map(([label]) => label);
     return supported.length ? supported.join(', ') : 'None reported as supported';
   }
 
