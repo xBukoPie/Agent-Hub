@@ -29,7 +29,7 @@ The application remains a modular monolith. The Wails-facing application service
 | `GetAppInfo()` | Returns application name, version, platform, and architecture. |
 | `GetHealth()` | Returns a local service health response and UTC timestamp. |
 | `GetAppearance()` | Reads persisted appearance preferences. |
-| `UpdateAppearance(appearance)` | Validates the call shape and persists appearance preferences. |
+| `UpdateAppearance(appearance)` | Persists appearance preferences. |
 
 Wails v3 exposes registered service methods to the frontend. The frontend bridge uses the Wails runtime's name-based call API so the browser-only Vite preview can remain independent of generated binding files.
 
@@ -68,7 +68,6 @@ From the repository root:
 
 ```powershell
 go test ./...
-wails3 generate bindings -ts
 cd frontend
 npm install
 npm run check
@@ -77,7 +76,7 @@ cd ..
 go run .
 ```
 
-The binding generator is included as a setup step for other services that use generated bindings. The current bridge calls the Wails runtime by fully-qualified service method name.
+The current bridge calls the Wails runtime by fully-qualified service method name, so generated binding files are not required for this service contract.
 
 ## Boundaries and next work
 
