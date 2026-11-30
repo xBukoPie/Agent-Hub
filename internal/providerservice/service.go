@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
+	"net/http"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -41,6 +43,17 @@ type ConnectionResult struct {
 	Status string `json:"status"`
 	Message string `json:"message"`
 	ModelCount int `json:"modelCount"`
+}
+
+type ModelTestResult struct {
+	ProviderID string `json:"providerId"`
+	ModelID string `json:"modelId"`
+	Status string `json:"status"`
+	Availability modelgateway.ModelAvailability `json:"availability"`
+	Message string `json:"message"`
+	TestedAt string `json:"testedAt"`
+	InputTokens int `json:"inputTokens"`
+	OutputTokens int `json:"outputTokens"`
 }
 
 type Service struct {
@@ -159,6 +172,81 @@ func (s *Service) ListProviderModels(providerID string) ([]modelgateway.Model,er
 	adapter,err:=s.adapter(provider)
 	if err!=nil { return nil,err }
 	return s.discoverModels(context.Background(),adapter)
+}
+
+// TestProviderModel performs one small, explicit generation request. Callers
+// must make the possible provider usage/cost clear before invoking this method.
+func (s *Service) TestProviderModel(providerID, modelID string) ModelTestResult {
+	result := ModelTestResult{
+		ProviderID: providerID,
+		ModelID: strings.TrimSpace(modelID),
+		Availability: modelgateway.AvailabilityUnknown,
+	}
+	if result.ModelID == "" {
+		result.Status = "error"
+		result.Message = "A model ID is required."
+		return result
+	}
+	provider, ok := s.get(providerID)
+	if !ok {
+		result.Status = "not_found"
+		result.Message = "Provider not found."
+		return result
+	}
+	if !provider.Enabled {
+		result.Status = "disabled"
+		result.Message = "Enable this provider before testing a model."
+		return result
+	}
+	adapter, err := s.adapter(provider)
+	if err != nil {
+		result.Status = "error"
+		result.Message = safeError(err)
+		return result
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	maxTokens := 8
+	response, err := adapter.Generate(ctx, modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID: modelgateway.ProviderID(providerID), ID: result.ModelID},
+		Messages: []modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Reply with the single word OK."}},
+		MaxOutputTokens: &maxTokens,
+	})
+	result.TestedAt = time.Now().UTC().Format(time.RFC3339)
+	if err != nil {
+		result.Status, result.Message = classifyModelTestError(err)
+		if result.Status == "unavailable" {
+			result.Availability = modelgateway.AvailabilityUnavailable
+		}
+		return result
+	}
+	result.Status = "available"
+	result.Availability = modelgateway.AvailabilityAvailable
+	result.Message = "A generation request succeeded."
+	result.InputTokens = response.Usage.InputTokens
+	result.OutputTokens = response.Usage.OutputTokens
+	return result
+}
+
+func classifyModelTestError(err error) (string, string) {
+	var httpErr *openaicompat.HTTPError
+	if errors.As(err, &httpErr) {
+		message := safeError(err)
+		switch {
+		case httpErr.StatusCode == http.StatusUnauthorized || httpErr.StatusCode == http.StatusForbidden:
+			return "authentication_required", message
+		case httpErr.StatusCode == http.StatusTooManyRequests:
+			return "rate_limited", message
+		case httpErr.StatusCode == http.StatusNotFound ||
+			strings.EqualFold(httpErr.Code, "model_not_found") ||
+			strings.Contains(strings.ToLower(httpErr.Message), "model not found") ||
+			strings.Contains(strings.ToLower(httpErr.Message), "model does not exist"):
+			return "unavailable", message
+		default:
+			return "error", message
+		}
+	}
+	return "error", safeError(err)
 }
 
 func (s *Service) discoverModels(ctx context.Context, adapter modelgateway.Provider) ([]modelgateway.Model,error) {
