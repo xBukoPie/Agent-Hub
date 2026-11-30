@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Bot, Check, ChevronDown,
-    ChevronRight, CircleHelp, Cloud, Command, Cpu, Database, FileText, FolderKanban,
+    ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FolderKanban,
     GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings,
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
@@ -77,7 +77,7 @@
   let drafts: string[] = [];
   let notice = '';
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  let fileInput: HTMLInputElement;
+  let fileInput: HTMLInputElement | undefined;
   let compactMode = false;
   let showHints = true;
   let reduceMotion = false;
@@ -170,7 +170,7 @@
 
     <button class="new-chat-button" onclick={startNewChat} aria-label="Start a new chat">
       <Plus size={17} />
-      {#if !sidebarCollapsed}<span>New chat</span><kbd>⌘ N</kbd>{/if}
+      {#if !sidebarCollapsed}<span>New chat</span><kbd>Ctrl N</kbd>{/if}
     </button>
 
     <nav class="navigation">
@@ -457,7 +457,7 @@
         {/each}
         {#if searchResults.length === 0}<p class="no-results">No matching pages.</p>{/if}
       </div>
-      <div class="command-footer"><span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open page</span><span><kbd>ESC</kbd> Close</span></div>
+      <div class="command-footer"><span><kbd>Ctrl K</kbd> Open search</span><span><kbd>ESC</kbd> Close</span></div>
     </div>
   </div>
 {/if}
