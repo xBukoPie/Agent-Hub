@@ -276,3 +276,66 @@ func TestUsageWindowBoundsRejectsUnknownWindow(t *testing.T) {
 		t.Fatal("usageWindowBounds() expected an error for an unsupported window")
 	}
 }
+
+func TestGenerateChatWithToolsReservesAndRecordsActualUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" || r.Method != http.MethodPost {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		var request struct {
+			Tools []json.RawMessage `json:"tools"`
+			ToolChoice string `json:"tool_choice"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Fatal(err) }
+		if len(request.Tools) != 1 || request.ToolChoice != "auto" {
+			t.Fatalf("tool request = %#v", request)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"tool_utility_calculator","arguments":"{\\"expression\\":\\"6 * 7\\"}"}}]}}],"usage":{"prompt_tokens":17,"completion_tokens":6}}`))
+	}))
+	defer server.Close()
+
+	ledger := usageledger.New()
+	service := NewWithUsageLedger(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil, ledger, executionpolicy.Default())
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL + "/v1", Enabled: true}); err != nil { t.Fatal(err) }
+	result := service.GenerateChatWithTools(context.Background(), "test", "model-a",
+		[]modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Calculate 6 * 7."}},
+		[]modelgateway.ToolDefinition{{Type: "function", Function: modelgateway.ToolFunction{
+			Name: "tool_utility_calculator", Description: "Calculate.",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"]}`),
+		}}}, true)
+	if result.Status != "generated" || len(result.ToolCalls) != 1 || result.InputTokens != 17 || result.OutputTokens != 6 {
+		t.Fatalf("tool generation result = %#v", result)
+	}
+	totals, err := ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 1 || totals.InputTokens != 17 || totals.OutputTokens != 6 {
+		t.Fatalf("tool generation usage = %#v", totals)
+	}
+}
+
+func TestGenerateChatWithToolsDoesNotSendWithoutConsent(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		t.Fatal("tool-enabled provider request must not be sent without consent")
+	}))
+	defer server.Close()
+	ledger := usageledger.New()
+	service := NewWithUsageLedger(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil, ledger, executionpolicy.Default())
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL + "/v1", Enabled: true}); err != nil { t.Fatal(err) }
+	result := service.GenerateChatWithTools(context.Background(), "test", "model-a",
+		[]modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Run a tool."}},
+		[]modelgateway.ToolDefinition{{Type: "function", Function: modelgateway.ToolFunction{
+			Name: "tool_utility_calculator", Description: "Calculate.",
+			Parameters: json.RawMessage(`{"type":"object"}`),
+		}}}, false)
+	if result.Status != "approval_required" || requests != 0 {
+		t.Fatalf("result = %#v; requests = %d", result, requests)
+	}
+	totals, err := ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 0 { t.Fatalf("usage should not be reserved without consent: %#v", totals) }
+}
