@@ -182,6 +182,7 @@ func extractSkillArchive(reader *zip.Reader, destination string) (string, error)
 		}
 		total += entry.UncompressedSize64
 	}
+	var extractedBytes uint64
 	for _, entry := range reader.File {
 		clean := path.Clean(entry.Name)
 		target := filepath.Join(destination, filepath.FromSlash(clean))
@@ -206,7 +207,8 @@ func extractSkillArchive(reader *zip.Reader, destination string) (string, error)
 			_ = input.Close()
 			return "", err
 		}
-		_, copyErr := io.Copy(output, io.LimitReader(input, maxSkillArchiveSize+1))
+		remaining := uint64(maxSkillArchiveSize) - extractedBytes
+		written, copyErr := io.Copy(output, io.LimitReader(input, int64(remaining+1)))
 		inputErr := input.Close()
 		outputErr := output.Close()
 		if copyErr != nil {
@@ -217,6 +219,10 @@ func extractSkillArchive(reader *zip.Reader, destination string) (string, error)
 		}
 		if outputErr != nil {
 			return "", outputErr
+		}
+		extractedBytes += uint64(written)
+		if extractedBytes > maxSkillArchiveSize {
+			return "", fmt.Errorf("%w: ZIP expands beyond 20 MiB", skills.ErrInvalidSkillFile)
 		}
 	}
 	// GitHub ZIPs normally contain one wrapper directory. Accept either that
