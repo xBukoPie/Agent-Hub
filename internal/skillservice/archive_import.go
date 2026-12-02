@@ -159,7 +159,7 @@ func extractSkillArchive(reader *zip.Reader, destination string) (string, error)
 	var total uint64
 	for _, entry := range reader.File {
 		name := entry.Name
-		if name == "" || strings.Contains(name, "\\") || strings.HasPrefix(name, "/") || strings.Contains(name, ":") {
+		if !validZIPEntryName(name) {
 			return "", fmt.Errorf("%w: unsafe ZIP entry path", skills.ErrUnsafeSkillPath)
 		}
 		clean := path.Clean(name)
@@ -169,7 +169,7 @@ func extractSkillArchive(reader *zip.Reader, destination string) (string, error)
 		if strings.Count(clean, "/") > 32 {
 			return "", fmt.Errorf("%w: ZIP directory nesting exceeds 32 levels", skills.ErrInvalidSkillFile)
 		}
-		if _, duplicate := seen[clean]; duplicate {
+		if _, duplicate := seen[strings.ToLower(clean)]; duplicate {
 			return "", fmt.Errorf("%w: duplicate ZIP entry %q", skills.ErrInvalidSkillFile, clean)
 		}
 		seen[clean] = struct{}{}
@@ -249,6 +249,20 @@ func validGitHubPathSegment(value string) bool {
 	for _, r := range value {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' { continue }
 		return false
+	}
+	return true
+}
+
+func validZIPEntryName(name string) bool {
+	if name == "" || strings.Contains(name, "\\\\") || strings.HasPrefix(name, "/") || strings.Contains(name, ":") { return false }
+	trimmed := strings.TrimSuffix(name, "/")
+	for _, segment := range strings.Split(trimmed, "/") {
+		if segment == "" || strings.HasSuffix(segment, ".") || strings.HasSuffix(segment, " ") { return false }
+		base := strings.ToUpper(strings.SplitN(segment, ".", 2)[0])
+		switch base {
+		case "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+			return false
+		}
 	}
 	return true
 }
