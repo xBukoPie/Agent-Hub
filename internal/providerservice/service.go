@@ -439,13 +439,20 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 	}
 	inputBytes := 0
 	for _, message := range messages {
-		if strings.TrimSpace(message.Content) == "" || len(message.Content) > 1_000_000 {
-			result.Message = "A message is empty or exceeds the supported size."
+		if strings.TrimSpace(message.Content) == "" && len(message.Attachments) == 0 {
+			result.Message = "A message must contain text or an attachment."
+			return result
+		}
+		if len(message.Content) > 1_000_000 {
+			result.Message = "A message exceeds the supported text size."
 			return result
 		}
 		inputBytes += len(message.Content)
-		if inputBytes > 1_000_000 {
-			result.Message = "Conversation context exceeds the 1 MB request limit."
+		for _, attachment := range message.Attachments {
+			inputBytes += len(attachment.DataURL)
+		}
+		if inputBytes > 12*1024*1024 {
+			result.Message = "Conversation context exceeds the 12 MB multimodal request limit."
 			return result
 		}
 	}
