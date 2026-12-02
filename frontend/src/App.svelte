@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -1339,7 +1339,7 @@
   }
 
 
-  $: imageAttachmentEnabled = selectedProviderId !== '__auto__' &&
+  $: imageAttachmentEnabled = selectedProviderId === '__auto__' ||
     !!(providerModelsById[selectedProviderId] ?? []).find((model) => model.ref.id === selectedModelId)
       ?.capabilityDetails?.some((detail) =>
         detail.operation === 'image-understanding' &&
@@ -1404,10 +1404,6 @@
       return;
     }
     const automaticRouting = selectedProviderId === '__auto__';
-    if (automaticRouting && selectedImages.length > 0) {
-      chatError = 'Image messages require a manually selected model with declared image-understanding support.';
-      return;
-    }
     if (!automaticRouting && (!selectedProviderId || !selectedModelId)) {
       chatError = 'Choose Auto routing, or select a provider and text model before sending.';
       return;
@@ -1431,7 +1427,9 @@
     chatMessages = [...previousMessages, pendingUserMessage];
     try {
       let result = requestAttachments.length > 0
-        ? await sendChatMessageWithAttachments(requestId, activeConversationId, requestProviderId, requestModelId, value, requestAttachments, false)
+        ? automaticRouting
+          ? await sendAutoChatMessageWithAttachments(requestId, activeConversationId, '', '', value, requestAttachments, false)
+          : await sendChatMessageWithAttachments(requestId, activeConversationId, requestProviderId, requestModelId, value, requestAttachments, false)
         : await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, false);
       if (result.status === 'approval_required') {
         chatMessages = previousMessages;
@@ -1450,7 +1448,7 @@
         // Bind approval to the exact provider/model presented in the confirmation.
         if (automaticRouting) {
           result = requestAttachments.length > 0
-            ? await sendChatMessageWithAttachments(requestId, activeConversationId, chosenProviderId, chosenModelId, value, requestAttachments, true)
+            ? await sendAutoChatMessageWithAttachments(requestId, activeConversationId, chosenProviderId, chosenModelId, value, requestAttachments, true)
             : await sendAutoChatMessage(requestId, activeConversationId, chosenProviderId, chosenModelId, value, true);
         } else {
           result = requestAttachments.length > 0
