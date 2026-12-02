@@ -249,6 +249,7 @@ func (l *Ledger) Snapshot(start, end time.Time) (Totals, error) {
 type Decision struct {
 	Allowed bool `json:"allowed"`
 	ApprovalRequired bool `json:"approvalRequired"`
+	Blocked bool `json:"blocked"`
 	Reasons []string `json:"reasons,omitempty"`
 }
 
@@ -273,7 +274,7 @@ func (l *Ledger) Evaluate(policy executionpolicy.Policy, start, end time.Time, p
 		decision.Reasons = append(decision.Reasons, reason)
 	}
 	block := func(reason string) {
-		decision.Allowed = false
+		decision.Blocked = true
 		decision.Reasons = append(decision.Reasons, reason)
 	}
 
@@ -328,9 +329,7 @@ func (l *Ledger) Evaluate(policy executionpolicy.Policy, start, end time.Time, p
 			block("cost-budget-exceeded")
 		}
 	}
-	if decision.ApprovalRequired {
-		decision.Allowed = false
-	}
+	decision.Allowed = !decision.Blocked && !decision.ApprovalRequired
 	return decision, nil
 }
 
