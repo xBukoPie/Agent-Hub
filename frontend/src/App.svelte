@@ -598,7 +598,8 @@
     const request = { taskId, agentId: profile.id, task, consent: false };
     try {
       let result = await runProfileTask(request);
-      if (result.status === 'approval_required') {
+      const toolApprovalPending = result.toolExecutions?.some((execution) => execution.status === 'approval_required') ?? false;
+      if (result.status === 'approval_required' && !toolApprovalPending) {
         const provider = providers.find((item) => item.id === result.providerId);
         const approved = window.confirm(
           'This task will send the task and selected reviewed skill instructions to ' + (provider?.name ?? result.providerId) +
