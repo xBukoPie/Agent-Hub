@@ -20,7 +20,7 @@ func reviewedResourceSkill(t *testing.T, root string) *Service {
 	if err := os.WriteFile(filepath.Join(resourceDir, "guide.md"), []byte("Reference guide."), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "global", "research", "asset.bin"), []byte("valid UTF-8 payload in a binary .bin file"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "global", "research", "asset.png"), []byte("valid UTF-8 payload in a binary .bin file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	service := startTestService(t, root)
@@ -63,7 +63,7 @@ func TestListAndReadReviewedSkillResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resources) != 2 || resources[0].Path != "asset.bin" || resources[1].Path != "references/guide.md" {
+	if len(resources) != 2 || resources[0].Path != "asset.png" || resources[1].Path != "references/guide.md" {
 		t.Fatalf("unexpected resource list: %#v", resources)
 	}
 	textResource, err := service.ReadSkillResource("agent-a", skills.ScopeGlobal, "research", "references/guide.md")
@@ -73,7 +73,7 @@ func TestListAndReadReviewedSkillResources(t *testing.T) {
 	if textResource.Encoding != "utf-8" || textResource.Content != "Reference guide." || textResource.Checksum == "" {
 		t.Fatalf("unexpected text resource: %#v", textResource)
 	}
-	binaryResource, err := service.ReadSkillResource("agent-a", skills.ScopeGlobal, "research", "asset.bin")
+	binaryResource, err := service.ReadSkillResource("agent-a", skills.ScopeGlobal, "research", "asset.png")
 	if err != nil {
 		t.Fatal(err)
 	}
