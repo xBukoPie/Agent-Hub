@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Bot, Check, ChevronDown,
-    ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FileAudio, FolderKanban,
+    ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FileAudio, Video, FolderKanban,
     GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings, Square,
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, deleteMediaAsset, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -77,9 +77,12 @@
   let composer = '';
   let selectedImages: ImageAttachment[] = [];
   let imageInput: HTMLInputElement | undefined;
-  let selectedAudioAssets: { asset: MediaAssetReference; previewURL: string }[] = [];
+  let selectedMediaAssets: { asset: MediaAssetReference; previewURL: string }[] = [];
   let audioInput: HTMLInputElement | undefined;
-  let audioSources: Record<string, string> = {};
+  let videoInput: HTMLInputElement | undefined;
+  let mediaSources: Record<string, string> = {};
+  let workspaceMediaAssets: MediaAssetReference[] = [];
+  let workspaceMediaOpen = false;
   let imageReadBusy = false;
   let notice = '';
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -237,7 +240,7 @@
         maxTokens: policy.maxTokens ?? 0
       };
       usageWindow = executionPolicy.budgetWindow;
-      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData(), loadAgentProfiles(), loadTaskHistory()]);
+      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData(), loadAgentProfiles(), loadTaskHistory(), loadWorkspaceMediaAssets()]);
       await loadConversations();
     } catch {
       backendAvailable = false;
@@ -1240,7 +1243,7 @@
       // Browser preview has no desktop event bridge; the normal backend check handles that mode.
     }
     void loadBackendState();
-    return () => { unsubscribe(); unsubscribeAgent(); for (const source of Object.values(audioSources)) URL.revokeObjectURL(source); };
+    return () => { unsubscribe(); unsubscribeAgent(); for (const source of Object.values(mediaSources)) URL.revokeObjectURL(source); };
   });
 
   function showNotice(message: string) {
@@ -1266,21 +1269,14 @@
     searchTerm = '';
   }
 
-  function discardSelectedAudioAssets() {
-    const discarded = [...selectedAudioAssets];
-    selectedAudioAssets = [];
-    for (const item of discarded) {
-      URL.revokeObjectURL(item.previewURL);
-      const nextSources = { ...audioSources };
-      delete nextSources[item.asset.id];
-      audioSources = nextSources;
-      void deleteMediaAsset(item.asset.id).catch(() => {});
-    }
+  function discardSelectedMediaAssets() {
+    // Removing a draft reference must not delete the reusable workspace asset.
+    selectedMediaAssets = [];
   }
 
   function startNewChat() {
     if (chatBusy) return;
-    discardSelectedAudioAssets();
+    discardSelectedMediaAssets();
     activeConversationId = '';
     activeConversation = null;
     chatMessages = [];
@@ -1293,6 +1289,12 @@
   function addPrompt(value: string) {
     composer = value;
     navigate('chat');
+  }
+
+  async function loadWorkspaceMediaAssets() {
+    if (!backendAvailable) { workspaceMediaAssets = []; return; }
+    try { workspaceMediaAssets = await listMediaAssets(); }
+    catch (error) { showNotice(error instanceof Error ? error.message : 'Could not load the workspace media library.'); }
   }
 
   async function loadConversations() {
@@ -1311,11 +1313,11 @@
     if (!backendAvailable || chatBusy) return;
     try {
       const conversation = await getConversation(id);
-      discardSelectedAudioAssets();
+      discardSelectedMediaAssets();
       activeConversation = conversation;
       activeConversationId = conversation.id;
       chatMessages = conversation.messages;
-      void hydrateConversationAudio(conversation.messages);
+      void hydrateConversationMedia(conversation.messages);
       selectedImages = [];
       chatError = '';
       if (selectedProviderId !== '__auto__') {
@@ -1337,7 +1339,7 @@
       activeConversation = null;
       chatMessages = [];
       selectedImages = [];
-      discardSelectedAudioAssets();
+      discardSelectedMediaAssets();
       conversations = await listConversations();
       showNotice('Conversation deleted from this device.');
     } catch (error) {
@@ -1429,7 +1431,7 @@
     return btoa(binary);
   }
 
-  function createAudioObjectURL(base64Data: string, mimeType: string): string {
+  function createMediaObjectURL(base64Data: string, mimeType: string): string {
     const binary = atob(base64Data);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
@@ -1437,14 +1439,14 @@
     return URL.createObjectURL(blob);
   }
 
-  async function hydrateConversationAudio(messages: ConversationMessage[]) {
-    const references = messages.flatMap((message) => message.mediaAssets ?? []).filter((asset) => asset.kind === 'audio');
+  async function hydrateConversationMedia(messages: ConversationMessage[]) {
+    const references = messages.flatMap((message) => message.mediaAssets ?? []);
     for (const asset of references) {
-      if (audioSources[asset.id]) continue;
+      if (mediaSources[asset.id]) continue;
       try {
         const stored = await getMediaAssetContent(asset.id);
-        const source = createAudioObjectURL(stored.data, stored.asset.mimeType || asset.mimeType);
-        audioSources = { ...audioSources, [asset.id]: source };
+        const source = createMediaObjectURL(stored.data, stored.asset.mimeType || asset.mimeType);
+        mediaSources = { ...mediaSources, [asset.id]: source };
       } catch {
         // A missing local asset should not prevent the rest of the conversation from loading.
       }
@@ -1460,11 +1462,11 @@
       chatError = 'Choose Auto routing with a compatible audio model, or select a model and adapter that explicitly support audio input.';
       return;
     }
-    if (selectedAudioAssets.length + files.length > 4) {
-      chatError = 'Attach no more than 4 audio files per message.';
+    if (selectedMediaAssets.length + files.length > 4) {
+      chatError = 'Attach no more than 4 audio or video files per message.';
       return;
     }
-    const alreadySelectedBytes = selectedAudioAssets.reduce((total, item) => total + item.asset.sizeBytes, 0);
+    const alreadySelectedBytes = selectedMediaAssets.reduce((total, item) => total + item.asset.sizeBytes, 0);
     const incomingBytes = files.reduce((total, file) => total + file.size, 0);
     if (alreadySelectedBytes + incomingBytes > 25 * 1024 * 1024) {
       chatError = 'Combined audio attachment size must be 25 MiB or smaller.';
@@ -1490,8 +1492,9 @@
         const previewURL = URL.createObjectURL(file);
         imported.push({ asset, previewURL });
       }
-      selectedAudioAssets = [...selectedAudioAssets, ...imported];
-      for (const item of imported) audioSources = { ...audioSources, [item.asset.id]: item.previewURL };
+      selectedMediaAssets = [...selectedMediaAssets, ...imported];
+      for (const item of imported) mediaSources = { ...mediaSources, [item.asset.id]: item.previewURL };
+      await loadWorkspaceMediaAssets();
     } catch (error) {
       for (const item of imported) {
         URL.revokeObjectURL(item.previewURL);
@@ -1503,15 +1506,85 @@
     }
   }
 
-  function removeSelectedAudio(id: string) {
-    const item = selectedAudioAssets.find((entry) => entry.asset.id === id);
-    if (!item) return;
-    selectedAudioAssets = selectedAudioAssets.filter((entry) => entry.asset.id !== id);
-    URL.revokeObjectURL(item.previewURL);
-    const nextSources = { ...audioSources };
-    delete nextSources[id];
-    audioSources = nextSources;
-    void deleteMediaAsset(id).catch((error) => showNotice(error instanceof Error ? error.message : 'Could not remove the local audio file.'));
+  function removeSelectedMedia(id: string) {
+    // The workspace library owns the asset; this only removes it from the current draft.
+    selectedMediaAssets = selectedMediaAssets.filter((entry) => entry.asset.id !== id);
+  }
+
+  function detectVideoMIME(data: ArrayBuffer): string {
+    const bytes = new Uint8Array(data);
+    if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+      if (bytes[8] === 0x71 && bytes[9] === 0x74 && bytes[10] === 0x20 && bytes[11] === 0x20) return 'video/quicktime';
+      return 'video/mp4';
+    }
+    if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return 'video/webm';
+    if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x41 && bytes[9] === 0x56 && bytes[10] === 0x49 && bytes[11] === 0x20) return 'video/x-msvideo';
+    throw new Error('Unsupported video file. Select a valid MP4, MOV, WebM, or AVI file; file extensions alone are not accepted.');
+  }
+
+  async function handleVideoSelection(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length) return;
+    if (selectedMediaAssets.length + files.length > 4) {
+      chatError = 'Attach no more than 4 audio or video files per message.';
+      return;
+    }
+    const currentVideoBytes = selectedMediaAssets.filter((item) => item.asset.kind === 'video').reduce((total, item) => total + item.asset.sizeBytes, 0);
+    const incomingBytes = files.reduce((total, file) => total + file.size, 0);
+    if (currentVideoBytes + incomingBytes > 25 * 1024 * 1024) {
+      chatError = 'Combined video attachment size must be 25 MiB or smaller.';
+      return;
+    }
+    imageReadBusy = true;
+    chatError = '';
+    const imported: { asset: MediaAssetReference; previewURL: string }[] = [];
+    try {
+      for (const file of files) {
+        if (file.size <= 0 || file.size > 25 * 1024 * 1024) throw new Error('Each video file must be between 1 byte and 25 MiB.');
+        const data = await file.arrayBuffer();
+        const mimeType = detectVideoMIME(data);
+        const asset = await importMediaAsset(file.name.slice(0, 180), mimeType, 'video', arrayBufferToBase64(data));
+        const previewURL = URL.createObjectURL(new Blob([data], { type: mimeType }));
+        imported.push({ asset, previewURL });
+      }
+      selectedMediaAssets = [...selectedMediaAssets, ...imported];
+      for (const item of imported) mediaSources = { ...mediaSources, [item.asset.id]: item.previewURL };
+      await loadWorkspaceMediaAssets();
+    } catch (error) {
+      for (const item of imported) {
+        URL.revokeObjectURL(item.previewURL);
+        void deleteMediaAsset(item.asset.id).catch(() => {});
+      }
+      chatError = error instanceof Error ? error.message : 'Could not attach the selected video files.';
+    } finally {
+      imageReadBusy = false;
+    }
+  }
+
+  async function addWorkspaceMediaAsset(asset: MediaAssetReference) {
+    if (selectedMediaAssets.some((item) => item.asset.id === asset.id)) return;
+    if (selectedMediaAssets.length >= 4) { chatError = 'Attach no more than 4 audio or video files per message.'; return; }
+    const sameKind = selectedMediaAssets.filter((item) => item.asset.kind === asset.kind);
+    if (sameKind.reduce((total, item) => total + item.asset.sizeBytes, 0) + asset.sizeBytes > 25 * 1024 * 1024) {
+      chatError = 'The selected media would exceed the 25 MiB per-kind attachment limit.'; return;
+    }
+    if (asset.kind === 'audio') {
+      const canSend = selectedProviderId === '__auto__' ? autoSupportsAudio(asset.mimeType) : modelSupportsAudio(selectedAudioProvider, selectedAudioModel, asset.mimeType);
+      if (!canSend) { chatError = 'The current model and adapter cannot send this audio format. It remains available in the workspace library.'; return; }
+    }
+    imageReadBusy = true;
+    try {
+      const stored = await getMediaAssetContent(asset.id);
+      const previewURL = mediaSources[asset.id] || createMediaObjectURL(stored.data, stored.asset.mimeType || asset.mimeType);
+      mediaSources = { ...mediaSources, [asset.id]: previewURL };
+      selectedMediaAssets = [...selectedMediaAssets, { asset, previewURL }];
+      chatError = '';
+    } catch (error) {
+      chatError = error instanceof Error ? error.message : 'Could not load the selected workspace media asset.';
+    } finally { imageReadBusy = false; }
   }
 
   async function handleImageSelection(event: Event) {
@@ -1564,7 +1637,11 @@
 
   async function submitDraft() {
     const value = composer.trim();
-    if ((!value && selectedImages.length === 0 && selectedAudioAssets.length === 0) || chatBusy || imageReadBusy) return;
+    if ((!value && selectedImages.length === 0 && selectedMediaAssets.length === 0) || chatBusy || imageReadBusy) return;
+    if (selectedMediaAssets.some((item) => item.asset.kind === 'video')) {
+      chatError = 'Video files are stored and playable locally, but no configured provider adapter currently supports native video transport. Remove video attachments before sending this message.';
+      return;
+    }
     if (!backendAvailable) {
       chatError = 'The desktop backend is unavailable. Chat cannot run in browser preview mode.';
       return;
@@ -1577,14 +1654,14 @@
     const requestProviderId = automaticRouting ? '' : selectedProviderId;
     const requestModelId = automaticRouting ? '' : selectedModelId;
     const requestAttachments = [...selectedImages];
-    const requestMediaAssets = selectedAudioAssets.map((item) => item.asset);
+    const requestMediaAssets = selectedMediaAssets.map((item) => item.asset);
     const requestId = crypto.randomUUID();
     const hasImages = requestAttachments.length > 0;
-    const hasAudio = requestMediaAssets.length > 0;
+    const hasMedia = requestMediaAssets.length > 0;
     const sendRequest = (consent: boolean, pinnedProviderId = '', pinnedModelId = '') => {
       const providerId = automaticRouting ? '' : requestProviderId;
       const modelId = automaticRouting ? '' : requestModelId;
-      if (hasImages && hasAudio) {
+      if (hasImages && hasMedia) {
         return automaticRouting
           ? sendAutoChatMessageWithAttachmentsAndMediaAssets(requestId, activeConversationId, pinnedProviderId, pinnedModelId, value, requestAttachments, requestMediaAssets, consent)
           : sendChatMessageWithAttachmentsAndMediaAssets(requestId, activeConversationId, providerId, modelId, value, requestAttachments, requestMediaAssets, consent);
@@ -1594,7 +1671,7 @@
           ? sendAutoChatMessageWithAttachments(requestId, activeConversationId, pinnedProviderId, pinnedModelId, value, requestAttachments, consent)
           : sendChatMessageWithAttachments(requestId, activeConversationId, providerId, modelId, value, requestAttachments, consent);
       }
-      if (hasAudio) {
+      if (hasMedia) {
         return automaticRouting
           ? sendAutoChatMessageWithMediaAssets(requestId, activeConversationId, pinnedProviderId, pinnedModelId, value, requestMediaAssets, consent)
           : sendChatMessageWithMediaAssets(requestId, activeConversationId, providerId, modelId, value, requestMediaAssets, consent);
@@ -1660,10 +1737,10 @@
       activeConversation = result.conversation;
       activeConversationId = result.conversation.id;
       chatMessages = result.conversation.messages;
-      void hydrateConversationAudio(result.conversation.messages);
+      void hydrateConversationMedia(result.conversation.messages);
       composer = '';
       selectedImages = [];
-      selectedAudioAssets = [];
+      selectedMediaAssets = [];
       conversations = await listConversations();
     } catch (error) {
       chatMessages = chatMessages.map((message) => message.id === 'stream-' + requestId
@@ -1863,15 +1940,15 @@
                         {/each}
                       </div>
                     {/if}
-                    {#if message.mediaAssets?.some((asset) => asset.kind === 'audio')}
-                      <div class="chat-message-audio">
-                        {#each message.mediaAssets.filter((asset) => asset.kind === 'audio') as asset}
-                          <div class="chat-message-audio-item">
-                            <span title={asset.name}><FileAudio size={14} /> {asset.name}</span>
-                            {#if audioSources[asset.id]}
-                              <audio controls preload="metadata" src={audioSources[asset.id]}></audio>
+                    {#if message.mediaAssets?.length}
+                      <div class="chat-message-media">
+                        {#each message.mediaAssets as asset}
+                          <div class="chat-message-media-item">
+                            <span title={asset.name}>{#if asset.kind === 'audio'}<FileAudio size={14} />{:else}<Video size={14} />{/if} {asset.name}</span>
+                            {#if mediaSources[asset.id]}
+                              {#if asset.kind === 'audio'}<audio controls preload="metadata" src={mediaSources[asset.id]}></audio>{:else}<video controls preload="metadata" src={mediaSources[asset.id]}></video>{/if}
                             {:else}
-                              <small>Local audio preview unavailable</small>
+                              <small>Local media preview unavailable</small>
                             {/if}
                           </div>
                         {/each}
@@ -1926,14 +2003,29 @@
                   {/each}
                 </div>
               {/if}
-              {#if selectedAudioAssets.length > 0}
-                <div class="composer-audio-list">
-                  {#each selectedAudioAssets as item}
-                    <div class="composer-audio-item">
-                      <div class="composer-audio-heading"><FileAudio size={15} /><span title={item.asset.name}>{item.asset.name}</span><small>{(item.asset.sizeBytes / (1024 * 1024)).toFixed(1)} MB</small>
-                        <button type="button" aria-label="Remove {item.asset.name}" onclick={() => removeSelectedAudio(item.asset.id)} disabled={chatBusy}><X size={13} /></button>
+              {#if workspaceMediaOpen}
+                <div class="workspace-media-library">
+                  <div class="workspace-media-library-heading"><strong>Workspace media library</strong><span>{workspaceMediaAssets.length} local assets</span><button type="button" class="subtle-button" onclick={() => workspaceMediaOpen = false}>Close</button></div>
+                  {#if workspaceMediaAssets.length === 0}
+                    <p>No saved media yet. Imported audio and video files will appear here.</p>
+                  {:else}
+                    {#each workspaceMediaAssets as asset}
+                      <div class="workspace-media-row">
+                        <span>{#if asset.kind === 'audio'}<FileAudio size={14} />{:else}<Video size={14} />{/if}<strong title={asset.name}>{asset.name}</strong><small>{asset.kind.toUpperCase()} · {(asset.sizeBytes / (1024 * 1024)).toFixed(1)} MB</small></span>
+                        <button type="button" class="subtle-button" disabled={imageReadBusy || selectedMediaAssets.some((item) => item.asset.id === asset.id)} onclick={() => void addWorkspaceMediaAsset(asset)}>{selectedMediaAssets.some((item) => item.asset.id === asset.id) ? 'Added' : 'Attach'}</button>
                       </div>
-                      <audio controls preload="metadata" src={item.previewURL}></audio>
+                    {/each}
+                  {/if}
+                </div>
+              {/if}
+              {#if selectedMediaAssets.length > 0}
+                <div class="composer-audio-list">
+                  {#each selectedMediaAssets as item}
+                    <div class="composer-audio-item">
+                      <div class="composer-audio-heading">{#if item.asset.kind === 'audio'}<FileAudio size={15} />{:else}<Video size={15} />{/if}<span title={item.asset.name}>{item.asset.name}</span><small>{(item.asset.sizeBytes / (1024 * 1024)).toFixed(1)} MB</small>
+                        <button type="button" aria-label="Remove {item.asset.name}" onclick={() => removeSelectedMedia(item.asset.id)} disabled={chatBusy}><X size={13} /></button>
+                      </div>
+                      {#if item.asset.kind === 'audio'}<audio controls preload="metadata" src={item.previewURL}></audio>{:else}<video controls preload="metadata" src={item.previewURL}></video>{/if}
                     </div>
                   {/each}
                 </div>
@@ -1943,15 +2035,18 @@
                 <div class="composer-tools">
                   <input bind:this={imageInput} class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onchange={handleImageSelection} />
                   <input bind:this={audioInput} class="visually-hidden" type="file" accept="audio/wav,audio/wave,audio/x-wav,audio/mpeg,.wav,.mp3" multiple onchange={handleAudioSelection} />
+                  <input bind:this={videoInput} class="visually-hidden" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,.mp4,.mov,.webm,.avi" multiple onchange={handleVideoSelection} />
                   <button class="composer-tool" aria-label="Attach images" title={imageAttachmentEnabled ? 'Attach images (PNG, JPEG, WebP, GIF)' : 'Choose a model that declares image understanding'} disabled={chatBusy || imageReadBusy || !imageAttachmentEnabled} onclick={() => imageInput?.click()}><Paperclip size={16} /></button>
                   <button class="composer-tool" aria-label="Attach audio" title={audioAttachmentCaption} disabled={chatBusy || imageReadBusy || !audioAttachmentEnabled} onclick={() => audioInput?.click()}><FileAudio size={16} /></button>
+                  <button class="composer-tool" aria-label="Attach video" title="Store and preview MP4, MOV, WebM, or AVI locally; current adapters cannot send video" disabled={chatBusy || imageReadBusy} onclick={() => videoInput?.click()}><Video size={16} /></button>
+                  <button class="composer-tool" aria-label="Open workspace media library" title="Reuse locally stored audio and video" disabled={!backendAvailable || imageReadBusy} onclick={() => { workspaceMediaOpen = !workspaceMediaOpen; if (workspaceMediaOpen) void loadWorkspaceMediaAssets(); }}><FolderKanban size={16} /></button>
                   <span class="composer-tool-label muted-tool"><Plug size={15} /> Tools later</span>
                   <span class="composer-tool-label muted-tool"><Bot size={15} /> Agents later</span>
                 </div>
-                <button class="send-button" disabled={chatBusy ? !activeChatRequestId : (!composer.trim() && selectedImages.length === 0 && selectedAudioAssets.length === 0) || !backendAvailable || imageReadBusy} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
+                <button class="send-button" disabled={chatBusy ? !activeChatRequestId : (!composer.trim() && selectedImages.length === 0 && selectedMediaAssets.length === 0) || !backendAvailable || imageReadBusy} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
               </div>
             </div>
-            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Images: ' + imageAttachmentCaption + ' · Audio: ' + audioAttachmentCaption : 'Desktop backend required · Browser preview does not send requests'}</div>
+            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Images: ' + imageAttachmentCaption + ' · Audio: ' + audioAttachmentCaption + ' · Video: local storage and playback only; native provider transport is not yet available' : 'Desktop backend required · Browser preview does not send requests'}</div>
           </div>
 
           <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Automatic or manual model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>

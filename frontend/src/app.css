@@ -1676,3 +1676,106 @@ html, body, #app {
   color: var(--text-muted);
   font-size: 10px;
 }
+
+
+/* Video playback and reusable local workspace media */
+.composer-audio-item video,
+.chat-message-media-item video {
+  display: block;
+  width: 100%;
+  max-width: min(100%, 520px);
+  max-height: 300px;
+  border-radius: 8px;
+  background: #000;
+}
+.chat-message-media {
+  display: grid;
+  gap: 10px;
+  max-width: min(520px, 100%);
+  margin: 0 0 10px;
+}
+.chat-message-media-item {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.chat-message-media-item > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-media-library {
+  display: grid;
+  gap: 9px;
+  max-height: 260px;
+  overflow: auto;
+  margin: 10px 12px 0;
+  padding: 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+.workspace-media-library-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.workspace-media-library-heading strong {
+  flex: 1;
+  color: var(--text-primary);
+  font-size: 11px;
+}
+.workspace-media-library-heading > span,
+.workspace-media-library > p {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+.workspace-media-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+.workspace-media-row > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+.workspace-media-row strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-media-row small {
+  color: var(--text-muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+.workspace-media-row .subtle-button {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  font-size: 10px;
+}
+@media (max-width: 620px) {
+  .workspace-media-row > span { flex-wrap: wrap; }
+  .workspace-media-row small { width: 100%; padding-left: 21px; }
+}

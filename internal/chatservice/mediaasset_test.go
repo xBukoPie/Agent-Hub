@@ -246,3 +246,23 @@ func TestSendMessageWithMediaAssetsTransportsAudioAndPersistsOnlyReference(t *te
 	default:
 	}
 }
+
+
+func TestListMediaAssetsReturnsReusableWorkspaceMetadata(t *testing.T) {
+	store, err := mediaasset.Open(filepath.Join(t.TempDir(), "media-assets"), 1024)
+	if err != nil { t.Fatal(err) }
+	service := &Service{}
+	service.SetMediaAssetStore(store)
+	audio, err := service.ImportMediaAsset("voice.wav", "audio/wav", "audio", []byte("audio"))
+	if err != nil { t.Fatal(err) }
+	video, err := service.ImportMediaAsset("clip.mp4", "video/mp4", "video", []byte("video"))
+	if err != nil { t.Fatal(err) }
+	listed, err := service.ListMediaAssets()
+	if err != nil { t.Fatal(err) }
+	if len(listed) != 2 { t.Fatalf("listed %d assets, want 2", len(listed)) }
+	found := map[string]conversationstore.MediaAssetReference{}
+	for _, asset := range listed { found[asset.ID] = asset }
+	if found[audio.ID].Kind != "audio" || found[video.ID].Kind != "video" {
+		t.Fatalf("workspace library metadata = %#v", listed)
+	}
+}

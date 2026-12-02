@@ -135,3 +135,24 @@ func TestStoreDeleteRemovesAsset(t *testing.T) {
 		t.Fatalf("Read() after Delete() error = %v, want ErrNotFound", err)
 	}
 }
+
+
+func TestStoreListsReusableAudioAndVideoAssetsNewestFirst(t *testing.T) {
+	store, err := Open(t.TempDir(), 1024)
+	if err != nil { t.Fatal(err) }
+	audio, err := store.Import("voice.wav", "audio/wav", "audio", []byte("audio-bytes"))
+	if err != nil { t.Fatal(err) }
+	video, err := store.Import("clip.mp4", "video/mp4", "video", []byte("video-bytes"))
+	if err != nil { t.Fatal(err) }
+	assets, err := store.List()
+	if err != nil { t.Fatal(err) }
+	if len(assets) != 2 { t.Fatalf("listed %d assets, want 2", len(assets)) }
+	byID := map[string]Asset{}
+	for _, asset := range assets { byID[asset.ID] = asset }
+	if byID[audio.ID].Kind != "audio" || byID[video.ID].Kind != "video" {
+		t.Fatalf("listed assets = %#v", assets)
+	}
+	if assets[0].CreatedAt.Before(assets[1].CreatedAt) {
+		t.Fatalf("assets are not newest-first: %#v", assets)
+	}
+}

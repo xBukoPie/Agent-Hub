@@ -517,6 +517,10 @@ export async function getMediaAssetContent(id: string): Promise<MediaAssetConten
   return await Call.ByName(`${chatService}.GetMediaAssetContent`, id) as MediaAssetContent;
 }
 
+export async function listMediaAssets(): Promise<MediaAssetReference[]> {
+  return await Call.ByName(`${chatService}.ListMediaAssets`) as MediaAssetReference[];
+}
+
 export async function deleteMediaAsset(id: string): Promise<void> {
   await Call.ByName(`${chatService}.DeleteMediaAsset`, id);
 }

@@ -89,6 +89,23 @@ func (s *Service) ImportMediaAsset(name, mimeType, kind string, data []byte) (co
 	}, nil
 }
 
+
+ // ListMediaAssets returns the local workspace media library. It exposes metadata only;
+ // bytes remain local until a caller explicitly requests playback or submits a chat.
+ func (s *Service) ListMediaAssets() ([]conversationstore.MediaAssetReference, error) {
+	if s == nil || s.mediaAssets == nil { return nil, errors.New("media asset store is unavailable") }
+	assets, err := s.mediaAssets.List()
+	if err != nil { return nil, err }
+	result := make([]conversationstore.MediaAssetReference, 0, len(assets))
+	for _, asset := range assets {
+		result = append(result, conversationstore.MediaAssetReference{
+			ID: asset.ID, Name: asset.OriginalName, MIMEType: asset.MIMEType, Kind: asset.Kind,
+			SizeBytes: asset.SizeBytes, SHA256: asset.SHA256, CreatedAt: asset.CreatedAt,
+		})
+	}
+	return result, nil
+}
+
 // ReadMediaAsset returns the locally stored metadata and exact original bytes.
 // Callers must not send these bytes to a provider without the normal consent,
 // capability, transport, and usage-policy checks.

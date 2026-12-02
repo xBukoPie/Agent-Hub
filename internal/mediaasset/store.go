@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sort"
 	"time"
 )
 
@@ -149,6 +150,36 @@ func (s *Store) Read(id string) (Asset, []byte, error) {
 		return Asset{}, nil, errors.New("media asset checksum does not match its metadata")
 	}
 	return asset, data, nil
+}
+
+
+ // List returns locally stored asset metadata without loading media bytes.
+ // Each metadata record is validated before it is exposed to the workspace library.
+ func (s *Store) List() ([]Asset, error) {
+	if s == nil || s.root == "" { return nil, errors.New("media asset store is not initialized") }
+	entries, err := os.ReadDir(s.root)
+	if err != nil { return nil, fmt.Errorf("list media assets: %w", err) }
+	assets := make([]Asset, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") { continue }
+		id := strings.TrimSuffix(entry.Name(), ".json")
+		if !validID(id) { continue }
+		encoded, err := os.ReadFile(filepath.Join(s.root, entry.Name()))
+		if err != nil { return nil, fmt.Errorf("read media asset metadata %q: %w", id, err) }
+		var asset Asset
+		if err := json.Unmarshal(encoded, &asset); err != nil { return nil, fmt.Errorf("decode media asset metadata %q: %w", id, err) }
+		if asset.ID != id || asset.OriginalName == "" || asset.MIMEType == "" ||
+			(asset.Kind != "audio" && asset.Kind != "video") || asset.SizeBytes <= 0 ||
+			asset.SizeBytes > s.maxBytes || len(asset.SHA256) != 64 || asset.CreatedAt.IsZero() {
+			return nil, fmt.Errorf("media asset metadata %q is invalid", id)
+		}
+		info, err := os.Stat(s.dataPath(id))
+		if err != nil { if errors.Is(err, os.ErrNotExist) { continue }; return nil, fmt.Errorf("inspect media asset %q: %w", id, err) }
+		if info.Size() != asset.SizeBytes { continue }
+		assets = append(assets, asset)
+	}
+	sort.Slice(assets, func(i,j int) bool { return assets[i].CreatedAt.After(assets[j].CreatedAt) })
+	return assets, nil
 }
 
 // Delete removes an asset's bytes and metadata.
