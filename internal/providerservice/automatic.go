@@ -162,8 +162,7 @@ func parentContextError(parent context.Context) error {
 }
 
 
-// AutomaticModelSelectionResult is a preflight decision for an automatic
-// agent-task route. It never sends a generation request.
+// AutomaticModelSelectionResult is a preflight decision for an automatic task route.
 type AutomaticModelSelectionResult struct {
 	Status string `json:"status"`
 	Message string `json:"message"`
@@ -171,49 +170,23 @@ type AutomaticModelSelectionResult struct {
 	ModelID string `json:"modelId,omitempty"`
 }
 
-// SelectAutomaticToolModel chooses a candidate only when explicit model
-// metadata declares native tool calling. Restricted pricing requires consent
-// for the exact selected candidate; pinned approval retries cannot switch.
-func SelectAutomaticToolModel(
-	s *Service,
-	parent context.Context,
-	preferenceOverride modelrouter.Preference,
-	messages []modelgateway.Message,
-	tools []modelgateway.ToolDefinition,
-	consent bool,
-	pinnedProviderID string,
-	pinnedModelID string,
-) AutomaticModelSelectionResult {
-	if s == nil {
-		return AutomaticModelSelectionResult{Status: "error", Message: "Provider service is unavailable."}
-	}
-	if len(tools) == 0 {
-		return AutomaticModelSelectionResult{Status: "error", Message: "Automatic tool routing requires at least one permitted tool definition."}
-	}
-	selections, err := s.selectAutomaticModels(
-		parent, preferenceOverride, messages, tools, consent, pinnedProviderID, pinnedModelID,
-	)
-	if err != nil {
-		return AutomaticModelSelectionResult{Status: "error", Message: err.Error()}
-	}
-	if len(selections) == 0 {
-		return AutomaticModelSelectionResult{Status: "error", Message: errNoAutomaticModel.Error()}
-	}
+// SelectAutomaticModel chooses a candidate using request requirements and provider-neutral evidence.
+// When tools are supplied, only models with explicit provider-declared tool-calling support are eligible.
+func SelectAutomaticModel(s *Service, parent context.Context, preferenceOverride modelrouter.Preference, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool, pinnedProviderID, pinnedModelID string) AutomaticModelSelectionResult {
+	if s == nil { return AutomaticModelSelectionResult{Status:"error", Message:"Provider service is unavailable."} }
+	selections, err := s.selectAutomaticModels(parent, preferenceOverride, messages, tools, consent, pinnedProviderID, pinnedModelID)
+	if err != nil { return AutomaticModelSelectionResult{Status:"error", Message:err.Error()} }
+	if len(selections) == 0 { return AutomaticModelSelectionResult{Status:"error", Message:errNoAutomaticModel.Error()} }
 	selected := selections[0]
 	if selected.RequiresApproval && !consent {
-		return AutomaticModelSelectionResult{
-			Status: "approval_required",
-			Message: "Automatic agent routing selected a paid or unknown-priced model. Approval is required before sending the task.",
-			ProviderID: selected.ProviderID,
-			ModelID: selected.Model.Ref.ID,
-		}
+		return AutomaticModelSelectionResult{Status:"approval_required", Message:"Automatic routing selected a paid or unknown-priced model. Approval is required before sending the task.", ProviderID:selected.ProviderID, ModelID:selected.Model.Ref.ID}
 	}
-	return AutomaticModelSelectionResult{
-		Status: "selected",
-		Message: "A model with provider-declared native tool-calling support was selected.",
-		ProviderID: selected.ProviderID,
-		ModelID: selected.Model.Ref.ID,
-	}
+	return AutomaticModelSelectionResult{Status:"selected", Message:"A compatible model was selected using the configured routing preference.", ProviderID:selected.ProviderID, ModelID:selected.Model.Ref.ID}
+}
+
+func SelectAutomaticToolModel(s *Service, parent context.Context, preferenceOverride modelrouter.Preference, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool, pinnedProviderID, pinnedModelID string) AutomaticModelSelectionResult {
+	if len(tools) == 0 { return AutomaticModelSelectionResult{Status:"error", Message:"Automatic tool routing requires at least one permitted tool definition."} }
+	return SelectAutomaticModel(s, parent, preferenceOverride, messages, tools, consent, pinnedProviderID, pinnedModelID)
 }
 
 func (s *Service) selectAutomaticModels(
@@ -303,6 +276,14 @@ func (s *Service) selectAutomaticModels(
 	for _, provider := range providers {
 		if err := discoveryCtx.Err(); err != nil {
 			break
+		}
+		if len(tools) > 0 {
+			adapter, adapterErr := s.adapter(provider)
+			if adapterErr != nil {
+				discoveryErrors = append(discoveryErrors, provider.ID+": "+safeError(adapterErr))
+				continue
+			}
+			if _, supportsToolProtocol := adapter.(modelgateway.ToolCallingProvider); !supportsToolProtocol { continue }
 		}
 		models, listErr := s.providerModels(discoveryCtx, provider, false)
 		if listErr != nil {

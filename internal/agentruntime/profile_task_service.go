@@ -22,7 +22,7 @@ type ProfileTaskInput struct {
 	ProviderID string `json:"providerId,omitempty"`
 	ModelID string `json:"modelId,omitempty"`
 	Consent bool `json:"consent"`
-	Auto bool `json:"auto,omitempty"
+	Auto bool `json:"auto,omitempty"`
 }
 
 // ProfileTaskService resolves saved profile configuration and persists the

@@ -224,3 +224,34 @@ func TestProfileTaskServiceShutdownWaitsForHistoryFinalization(t *testing.T) {
 		t.Fatalf("shutdown closed history before cancellation was recorded: %#v", record)
 	}
 }
+
+func TestProfileTaskServiceAllowsAutoWithoutSavedModelAndPersistsSelectedRoute(t *testing.T) {
+	profiles := NewProfileStore(filepath.Join(t.TempDir(), "agents.json"))
+	_, err := profiles.Save(AgentProfile{ID:"auto-agent", Name:"Auto Agent"})
+	if err != nil { t.Fatal(err) }
+
+	runtime := New(&fakeSkills{}, func(_ context.Context, providerID, modelID string, _ []modelgateway.Message, _ bool, _ func(string)) providerservice.ChatGenerationResult {
+		if providerID != "auto-provider" || modelID != "auto-model" { t.Fatalf("wrong selected model %s/%s", providerID, modelID) }
+		return providerservice.ChatGenerationResult{Status:"generated", Text:"auto completed"}
+	}, nil)
+	runtime.SetAutomaticModelSelector(func(_ context.Context, _ []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool, pinnedProviderID, pinnedModelID string) providerservice.AutomaticModelSelectionResult {
+		if len(tools) != 0 { t.Fatalf("unexpected tool definitions: %#v", tools) }
+		if !consent { return providerservice.AutomaticModelSelectionResult{Status:"approval_required", ProviderID:"auto-provider", ModelID:"auto-model", Message:"approval needed"} }
+		if pinnedProviderID != "auto-provider" || pinnedModelID != "auto-model" { t.Fatalf("approval retry not pinned: %s/%s", pinnedProviderID, pinnedModelID) }
+		return providerservice.AutomaticModelSelectionResult{Status:"selected", ProviderID:pinnedProviderID, ModelID:pinnedModelID}
+	})
+	service, history := newProfileTaskTestService(t, profiles, runtime)
+	request := ProfileTaskInput{TaskID:"auto-profile-task", AgentID:"auto-agent", Task:"Summarize.", Auto:true}
+	first, err := service.RunProfileTask(request)
+	if err != nil { t.Fatal(err) }
+	if first.Status != "approval_required" || first.ProviderID != "auto-provider" || first.ModelID != "auto-model" { t.Fatalf("unexpected preflight: %#v", first) }
+	request.ProviderID, request.ModelID, request.Consent = first.ProviderID, first.ModelID, true
+	second, err := service.RunProfileTask(request)
+	if err != nil { t.Fatal(err) }
+	if second.Status != "generated" { t.Fatalf("unexpected result: %#v", second) }
+	saved, err := history.Get(request.TaskID)
+	if err != nil { t.Fatal(err) }
+	if saved.ProviderID != "auto-provider" || saved.ModelID != "auto-model" || saved.Status != "completed" {
+		t.Fatalf("selected route was not persisted in task history: %#v", saved)
+	}
+}

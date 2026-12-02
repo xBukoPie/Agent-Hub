@@ -105,3 +105,15 @@ Preflight sends catalog metadata requests only, not inference probes. The
 selected candidate is returned for the task runtime to pin for all tool-loop
 turns. Paid or unknown-priced candidates require explicit approval for that
 exact provider/model before task content is sent.
+
+## Automatic agent-task routing
+
+The Agents task launcher exposes an explicit Auto option. When enabled, the
+runtime first resolves the agent's currently granted tools and analyzes the
+prepared task context. If tools are available, candidate models must have
+explicit provider-declared tool-calling metadata and the provider adapter must
+implement the native tool-calling contract. If no tools are granted, the task
+uses ordinary text-model routing. The selected provider/model is pinned for
+the entire task and any cost-approval retry. The selection is saved in task
+history. This preflight uses cached model catalogs and does not send a model
+probe; task content is sent only after any required cost approval.

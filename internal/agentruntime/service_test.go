@@ -150,3 +150,45 @@ func TestSkillInstructionsAreJSONEncodedAsUserData(t *testing.T) {
 		t.Fatalf("skill content was not encoded as data: %#v", messages[1])
 	}
 }
+
+func TestRunTaskAutoSelectsTextModelAndPinsApprovalRetry(t *testing.T) {
+	calls := 0
+	selectorCalls := 0
+	service := New(&fakeSkills{}, func(_ context.Context, providerID, modelID string, _ []modelgateway.Message, consent bool, _ func(string)) providerservice.ChatGenerationResult {
+		calls++
+		if providerID != "selected-provider" || modelID != "selected-model" || !consent {
+			t.Fatalf("unexpected generation route %s/%s consent=%v", providerID, modelID, consent)
+		}
+		return providerservice.ChatGenerationResult{Status:"generated", Text:"auto result"}
+	}, nil)
+	service.SetAutomaticModelSelector(func(_ context.Context, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool, pinnedProviderID, pinnedModelID string) providerservice.AutomaticModelSelectionResult {
+		selectorCalls++
+		if len(tools) != 0 { t.Fatalf("text-only task unexpectedly received tools: %#v", tools) }
+		if selectorCalls == 1 {
+			if consent || pinnedProviderID != "" || pinnedModelID != "" { t.Fatalf("unexpected initial selection state") }
+			return providerservice.AutomaticModelSelectionResult{Status:"approval_required", ProviderID:"selected-provider", ModelID:"selected-model", Message:"confirm cost"}
+		}
+		if !consent || pinnedProviderID != "selected-provider" || pinnedModelID != "selected-model" {
+			t.Fatalf("approval retry was not pinned: consent=%v route=%s/%s", consent, pinnedProviderID, pinnedModelID)
+		}
+		return providerservice.AutomaticModelSelectionResult{Status:"selected", ProviderID:pinnedProviderID, ModelID:pinnedModelID}
+	})
+
+	input := validInput()
+	input.Auto = true
+	input.ProviderID = ""
+	input.ModelID = ""
+	first, err := service.RunTask(input)
+	if err != nil { t.Fatal(err) }
+	if first.Status != "approval_required" || first.ProviderID != "selected-provider" || first.ModelID != "selected-model" {
+		t.Fatalf("unexpected preflight result: %#v", first)
+	}
+	input.ProviderID = first.ProviderID
+	input.ModelID = first.ModelID
+	input.Consent = true
+	second, err := service.RunTask(input)
+	if err != nil { t.Fatal(err) }
+	if second.Status != "generated" || second.ProviderID != first.ProviderID || second.ModelID != first.ModelID || calls != 1 {
+		t.Fatalf("unexpected approved task result: %#v calls=%d", second, calls)
+	}
+}

@@ -317,7 +317,8 @@ func validateInput(input RunTaskInput) error {
 	if input.TaskID == "" || len(input.TaskID) > maxTaskIDLength { return errors.New("a valid task ID is required") }
 	if err := skills.ValidateAgentID(input.AgentID); err != nil { return fmt.Errorf("invalid agent ID: %w", err) }
 	if input.AgentName == "" || len(input.AgentName) > maxAgentNameLength { return errors.New("agent name is required and must be at most 120 characters") }
-	if input.ProviderID == "" || input.ModelID == "" { return errors.New("a provider and model are required") }
+	if !input.Auto && (input.ProviderID == "" || input.ModelID == "") { return errors.New("a provider and model are required") }
+	if input.Auto && ((input.ProviderID == "") != (input.ModelID == "")) { return errors.New("automatic approval retries must pin both provider and model IDs") }
 	if input.Task == "" || len(input.Task) > maxTaskPromptBytes { return errors.New("task is required and must be at most 128 KiB") }
 	if len(input.AgentInstructions) > maxAgentPromptBytes { return errors.New("agent instructions exceed the 64 KiB limit") }
 	if !utf8.ValidString(input.Task) || !utf8.ValidString(input.AgentInstructions) { return errors.New("task and agent instructions must be valid UTF-8") }
