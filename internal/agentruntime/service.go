@@ -218,6 +218,13 @@ func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 			result.OutputTokens = toolResult.OutputTokens
 			result.ToolExecutions = toolResult.ToolExecutions
 			result.FinishedAt = time.Now().UTC()
+			if result.Status == "approval_required" {
+				s.mu.Lock()
+				if pending := s.pendingToolTasks[input.TaskID]; pending != nil {
+					pending.skills = append([]SkillActivation(nil), result.Skills...)
+				}
+				s.mu.Unlock()
+			}
 			return result, nil
 		}
 	}
