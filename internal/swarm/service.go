@@ -47,6 +47,7 @@ type Service struct {
 	profiles ProfileRepository
 	tasks ProfileTaskRunner
 	history TaskHistoryReader
+	planGenerator PlanGenerator
 
 	mu sync.Mutex
 	stateMu sync.Mutex
@@ -56,11 +57,15 @@ type Service struct {
 	wg sync.WaitGroup
 }
 
-func NewService(definitions *Store, runs *RunStore, profiles ProfileRepository, tasks ProfileTaskRunner, history TaskHistoryReader) *Service {
-	return &Service{
+func NewService(definitions *Store, runs *RunStore, profiles ProfileRepository, tasks ProfileTaskRunner, history TaskHistoryReader, planners ...PlanGenerator) *Service {
+	service := &Service{
 		definitions: definitions, runs: runs, profiles: profiles, tasks: tasks, history: history,
 		running: make(map[string]bool), activeChild: make(map[string]string),
 	}
+	if len(planners) > 0 {
+		service.planGenerator = planners[0]
+	}
+	return service
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
