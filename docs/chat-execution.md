@@ -35,7 +35,7 @@ Image attachments are stored in the local SQLite conversation database alongside
 
 The chat service validates the data URL and decoded size, then requires an explicit provider-declared or runtime-verified image-understanding input capability for the selected model. The OpenAI-compatible adapter sends images as chat-completions content parts. The Cloudflare Workers AI adapter rejects image attachments rather than silently dropping them.
 
-Image messages currently require a manually selected model. Auto routing does not yet filter candidates by image capability and is blocked for conversations containing images. Provider capability declarations are not a runtime guarantee that every endpoint accepts a particular image format or size; an endpoint may still reject a request. Image token usage uses a fixed per-image estimate for budget preflight and is reconciled against provider usage when available; actual image tokenization varies by provider and image dimensions.
+Image messages can use either a manually selected compatible model or Auto routing. Auto analyzes all image attachments in conversation history and selects only models with explicit provider-declared or runtime-verified image-understanding input support. The same requirement is rechecked for approval retries and fallback candidates. If no compatible model is declared, Auto fails closed without sending the image to a text-only model. Provider capability declarations are not a runtime guarantee that every endpoint accepts a particular image format or size; an endpoint may still reject a request. Image token usage uses a fixed per-image estimate for budget preflight and is reconciled against provider usage when available; actual image tokenization varies by provider and image dimensions.
 
 ## Approval behavior
 
@@ -47,10 +47,10 @@ The initial chat estimate is approximate: text input tokens are estimated from U
 
 ## Limitations
 
-- Non-streaming generation only.
-- Explicit provider/model selection only.
-- No automatic model fallback.
-- No attachments or multimodal message content.
+- Streaming is used when supported by the provider; a non-streaming request is used when streaming is explicitly unsupported.
+- Manual model selection and capability-aware Auto routing are supported.
+- Automatic fallback is limited to up to three known-free candidates, retryable failures, and failures before any response text streams.
+- Image attachments are supported; audio and video attachments are not yet implemented.
 - No task planner, agents, tools, MCP, or swarm execution.
 - Conversation database is local plaintext; operating-system account permissions are not equivalent to database encryption.
 - Provider privacy and retention policies still apply when prompts are sent to cloud providers.
