@@ -21,6 +21,7 @@ func (s *ProfileTaskService) ApproveToolTask(taskID string) (TaskResult, error) 
 	if err := s.history.ResumeToolApproval(taskID); err != nil { return TaskResult{}, err }
 	result, runErr := s.runtime.ResumeToolTask(taskID)
 	if runErr != nil {
+		s.runtime.RejectPendingToolTask(taskID)
 		record, _ := s.history.Get(taskID)
 		failed := TaskResult{
 			TaskID: taskID, AgentID: record.AgentID, AgentName: record.AgentName,
