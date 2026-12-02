@@ -54,7 +54,7 @@ func (s *Service) PreviewSkillInstructions(agentID string, scope skills.Scope, s
 	metadata, instructions, checksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
 	if err != nil {
 		if item.Trust == skills.TrustReviewed {
-			if resetErr := s.persistUnreviewed(registry, index, item); resetErr != nil {
+			if _, resetErr := s.persistUnreviewed(registry, index, item); resetErr != nil {
 				return SkillPreview{}, fmt.Errorf("skill package could not be read (%v); failed to reset trust: %w", err, resetErr)
 			}
 		}
