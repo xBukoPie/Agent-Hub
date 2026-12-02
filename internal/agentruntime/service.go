@@ -16,6 +16,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skills"
+	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
 )
 
 const (
@@ -25,6 +26,10 @@ const (
 	maxTaskPromptBytes = 128 * 1024
 	maxPreparedPromptSize = 900 * 1024
 	maxSelectedSkills = 16
+	maxToolDefinitions = 8
+	maxToolCallsPerTask = 6
+	maxToolRounds = 3
+	maxToolArgumentBytes = 32 * 1024
 	taskTimeout = 120 * time.Second
 )
 
@@ -65,6 +70,7 @@ type TaskResult struct {
 	OutputTokens int `json:"outputTokens,omitempty"`
 	StartedAt time.Time `json:"startedAt"`
 	FinishedAt time.Time `json:"finishedAt"`
+	ToolExecutions []ToolExecutionSummary `json:"toolExecutions,omitempty"`
 }
 
 type SkillContextPreparer interface {
@@ -73,9 +79,28 @@ type SkillContextPreparer interface {
 
 type GenerateFunc func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult
 
+type ToolGenerateFunc func(context.Context, string, string, []modelgateway.Message, []modelgateway.ToolDefinition, bool) providerservice.ChatToolGenerationResult
+
+type ToolExecutionService interface {
+	ListTools() []toolregistry.Definition
+	GetAgentToolPermissions(agentID string) ([]string, error)
+	StartToolCall(agentID, toolID, inputJSON, approvalToken string) (toolregistry.ToolExecutionResult, error)
+	GetToolExecution(executionID string) (toolregistry.ToolExecutionResult, error)
+	CancelToolExecution(executionID string) bool
+}
+
+type ToolExecutionSummary struct {
+	ToolID string `json:"toolId"`
+	ExecutionID string `json:"executionId,omitempty"`
+	Status string `json:"status"`
+	DurationMillis int64 `json:"durationMillis,omitempty"`
+}
+
 type Service struct {
 	skills SkillContextPreparer
 	generate GenerateFunc
+	generateTools ToolGenerateFunc
+	tools ToolExecutionService
 	emit func(string, any)
 	mu sync.Mutex
 	active map[string]context.CancelFunc
@@ -85,6 +110,16 @@ type Service struct {
 
 func New(skillContext SkillContextPreparer, generate GenerateFunc, emit func(string, any)) *Service {
 	return &Service{skills: skillContext, generate: generate, emit: emit, active: make(map[string]context.CancelFunc)}
+}
+
+// SetToolRuntime enables native model tool calling. It is deliberately
+// separate from New so existing text-only callers and tests remain compatible.
+func (s *Service) SetToolRuntime(tools ToolExecutionService, generate ToolGenerateFunc) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.tools = tools
+	s.generateTools = generate
+	s.mu.Unlock()
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -110,8 +145,8 @@ func (s *Service) ServiceShutdown() error {
 	return nil
 }
 
-// RunTask executes one bounded agent turn. This first runtime increment does
-// not call tools, delegate to other agents, or execute skill resources.
+// RunTask executes one bounded agent turn with an optional, permission-filtered
+// native tool loop. It does not delegate to other agents or execute skill resources.
 func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 	input.TaskID = strings.TrimSpace(input.TaskID)
 	input.AgentID = strings.TrimSpace(input.AgentID)
@@ -168,6 +203,22 @@ func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 		result.Message = "Task cancelled before provider execution."
 		result.FinishedAt = time.Now().UTC()
 		return result, nil
+	}
+
+	toolRuntime, toolGenerator := s.toolRuntimeSnapshot()
+	if toolRuntime != nil && toolGenerator != nil {
+		toolResult, handled := s.runToolLoop(ctx, input, messages, toolRuntime, toolGenerator)
+		if handled {
+			result.Status = toolResult.Status
+			result.Message = toolResult.Message
+			result.Output = toolResult.Output
+			result.PartialOutput = toolResult.PartialOutput
+			result.InputTokens = toolResult.InputTokens
+			result.OutputTokens = toolResult.OutputTokens
+			result.ToolExecutions = toolResult.ToolExecutions
+			result.FinishedAt = time.Now().UTC()
+			return result, nil
+		}
 	}
 
 	generated := s.generate(ctx, input.ProviderID, input.ModelID, messages, input.Consent, func(chunk string) {
