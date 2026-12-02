@@ -207,3 +207,68 @@ func TestRunTaskResumesExactPendingToolCallAfterApproval(t *testing.T) {
 		t.Fatalf("approved tool trace was not finalized: %#v", resumed.ToolExecutions)
 	}
 }
+
+
+func TestRunTaskCanPauseAndResumeMultipleCallsWithoutReplayingCompletedCalls(t *testing.T) {
+	policy := executionpolicy.Default()
+	policy.Mode = executionpolicy.ModeApproval
+	dir := t.TempDir()
+	registry := toolregistry.NewRegistry()
+	if err := builtintools.Register(registry); err != nil { t.Fatal(err) }
+	permissions, err := toolregistry.OpenPermissionStore(filepath.Join(dir, "permissions.json"))
+	if err != nil { t.Fatal(err) }
+	if err := permissions.SetAllowed("research-agent", "utility.calculator", true); err != nil { t.Fatal(err) }
+	audit, err := toolregistry.OpenAuditStore(filepath.Join(dir, "audit.jsonl"))
+	if err != nil { t.Fatal(err) }
+	toolService := toolregistry.NewService(registry, permissions, usageledger.New(), audit, func() executionpolicy.Policy { return policy })
+	t.Cleanup(func(){ _ = toolService.ServiceShutdown() })
+
+	generationCalls := 0
+	runtime := New(&fakeSkills{}, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		t.Fatal("text-only generation should not be used")
+		return providerservice.ChatGenerationResult{}
+	}, nil)
+	runtime.SetToolRuntime(toolService, func(_ context.Context, _, _ string, messages []modelgateway.Message, _ []modelgateway.ToolDefinition, consent bool) providerservice.ChatToolGenerationResult {
+		generationCalls++
+		if !consent { t.Fatal("provider consent was not preserved") }
+		if generationCalls == 1 {
+			return providerservice.ChatToolGenerationResult{Status: "generated", ToolCalls: []modelgateway.ToolCall{
+				{ID: "batch-call-1", Type: "function", Function: modelgateway.ToolCallFunction{Name: "tool_utility_calculator", Arguments: `{"expression":"1 + 1"}`}},
+				{ID: "batch-call-2", Type: "function", Function: modelgateway.ToolCallFunction{Name: "tool_utility_calculator", Arguments: `{"expression":"2 + 2"}`}},
+			}}
+		}
+		toolResults := 0
+		for _, message := range messages {
+			if message.Role == modelgateway.RoleTool { toolResults++ }
+		}
+		if toolResults != 2 { t.Fatalf("expected both original tool results exactly once, got %d in %#v", toolResults, messages) }
+		return providerservice.ChatToolGenerationResult{Status: "generated", Text: "Both calculations completed."}
+	})
+	input := validInput()
+	input.Consent = true
+	firstPause, err := runtime.RunTask(input)
+	if err != nil { t.Fatal(err) }
+	if firstPause.Status != "approval_required" || firstPause.PendingToolApproval == nil ||
+		firstPause.PendingToolApproval.Arguments != `{"expression":"1 + 1"}` {
+		t.Fatalf("first call should pause for approval: %#v", firstPause)
+	}
+	secondPause, err := runtime.ResumeToolTask(input.TaskID)
+	if err != nil { t.Fatal(err) }
+	if secondPause.Status != "approval_required" || secondPause.PendingToolApproval == nil ||
+		secondPause.PendingToolApproval.Arguments != `{"expression":"2 + 2"}` {
+		t.Fatalf("second call should pause after the first completed: %#v", secondPause)
+	}
+	if len(secondPause.ToolExecutions) != 2 || secondPause.ToolExecutions[0].Status != "completed" ||
+		secondPause.ToolExecutions[1].Status != "approval_required" {
+		t.Fatalf("completed first call was not preserved: %#v", secondPause.ToolExecutions)
+	}
+	final, err := runtime.ResumeToolTask(input.TaskID)
+	if err != nil { t.Fatal(err) }
+	if final.Status != "generated" || final.Output != "Both calculations completed." || generationCalls != 2 {
+		t.Fatalf("multi-call continuation failed: %#v; model calls=%d", final, generationCalls)
+	}
+	if len(final.ToolExecutions) != 2 || final.ToolExecutions[0].Status != "completed" ||
+		final.ToolExecutions[1].Status != "completed" {
+		t.Fatalf("tool execution history contains missing or repeated calls: %#v", final.ToolExecutions)
+	}
+}
