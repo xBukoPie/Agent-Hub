@@ -43,6 +43,9 @@ func TestInstalledSkillScopeValidation(t *testing.T) {
 	if err := testSkill("agent-skill", ScopeAgent, "").Validate(); !errors.Is(err, ErrInvalidScope) {
 		t.Fatalf("expected missing agent ID error, got %v", err)
 	}
+	if err := testSkill("agent-skill", ScopeAgent, "../outside").Validate(); !errors.Is(err, ErrInvalidScope) {
+		t.Fatalf("expected unsafe agent ID error, got %v", err)
+	}
 }
 
 func TestResolveEffectiveSkillsGlobalDefaultsAndAgentOverrides(t *testing.T) {
