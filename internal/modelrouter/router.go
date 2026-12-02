@@ -152,6 +152,16 @@ func validPercent(value *float64) float64 {
 
 func supportsCapability(model modelgateway.Model, operation modelgateway.CapabilityOperation, direction modelgateway.CapabilityDirection) bool {
 	supported := false
+	if model.CapabilitiesKnown {
+		switch operation {
+		case modelgateway.OperationImageUnderstanding:
+			supported = direction == modelgateway.CapabilityInput && model.Capabilities.ImageInput
+		case modelgateway.OperationAudioUnderstanding:
+			supported = direction == modelgateway.CapabilityInput && model.Capabilities.AudioInput
+		case modelgateway.OperationSpeechGeneration:
+			supported = direction == modelgateway.CapabilityOutput && model.Capabilities.AudioOutput
+		}
+	}
 	for _, detail := range model.CapabilityDetails {
 		if detail.Operation != operation || detail.Direction != direction {
 			continue
