@@ -227,6 +227,8 @@ func (s *Service) GetAgentSkills(agentID string) ([]skills.InstalledSkill, error
 }
 
 func (s *Service) SetGlobalSkillEnabled(agentID, skillName string, enabled bool) (skills.AgentAssignments, error) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
 	if !validAgentID(agentID) || !validSkillName(skillName) {
 		return skills.AgentAssignments{}, errors.New("valid agent ID and skill name are required")
 	}
@@ -243,6 +245,8 @@ func (s *Service) SetGlobalSkillEnabled(agentID, skillName string, enabled bool)
 }
 
 func (s *Service) SetAgentSkillEnabled(agentID, skillName string, enabled bool) (skills.AgentAssignments, error) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
 	if !validAgentID(agentID) || !validSkillName(skillName) {
 		return skills.AgentAssignments{}, errors.New("valid agent ID and skill name are required")
 	}
