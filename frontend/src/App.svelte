@@ -2104,7 +2104,7 @@
               </div>
               <div class="settings-section" id="routing-settings">
                 <span class="panel-kicker">MODEL SELECTION</span><h2>Default routing preference</h2>
-                <p>Choose how Agent Hub should rank compatible models when automatic model selection is enabled. Compatibility, provider availability, and usage policies always take priority.</p>
+                <p>Choose the ranking priority for future automatic model selection. This preference is saved now; chat continues using the provider and model you explicitly select until automatic routing is connected. Compatibility and usage policies will always take priority.</p>
                 <label class="policy-field"><span><strong>Ranking preference</strong><small>New conversations inherit this setting unless they have an override.</small></span><select bind:value={routingPreference} disabled={routingPreferenceSaving}><option value="balance">Balance</option><option value="reliability">Reliability</option><option value="intelligence">Intelligence</option><option value="speed">Speed</option></select></label>
                 <div class="policy-actions"><span>Stored locally as your global default.</span><button class="primary-action" disabled={!backendAvailable || routingPreferenceSaving} onclick={() => void saveRoutingPreference()}>{routingPreferenceSaving ? 'Saving…' : 'Save routing preference'}</button></div>
               </div>
