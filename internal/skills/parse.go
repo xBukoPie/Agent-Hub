@@ -11,6 +11,7 @@ import (
 )
 
 const maxSkillFileSize = 1 << 20
+const maxFrontmatterSize = 64 << 10
 const maxFrontmatterNodes = 10000
 
 var ErrInvalidSkillFile = errors.New("invalid skill file")
