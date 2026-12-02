@@ -149,3 +149,15 @@ configuration and credential, so a changed endpoint or rotated credential will
 not reuse old evidence. This verification currently covers native tool calling
 only. Other modalities and operations remain unknown until their real
 execution paths exist and can produce reliable evidence.
+
+
+## Reviewing runtime capability evidence
+
+The Models page exposes locally stored runtime capability observations. Each
+entry identifies the provider, model, operation, verification result, and last
+observation time. The user can clear an individual model's runtime evidence.
+Clearing does not alter provider-owned model catalog declarations. The model
+catalog shows the effective tool-calling evidence source separately from the
+general capability summary. Evidence is created only by actual user-requested
+agent tasks; opening or refreshing the Models page does not send inference
+requests.

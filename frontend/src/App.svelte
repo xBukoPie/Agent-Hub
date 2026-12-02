@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendAutoChatMessage, cancelChatMessage, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendAutoChatMessage, cancelChatMessage, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -107,6 +107,9 @@
   let modelAvailabilityFilter = 'all';
   let modelPricingFilter = 'all';
   let modelTests: Record<string, ModelTestResult> = {};
+  let capabilityEvidence: CapabilityEvidence[] = [];
+  let capabilityEvidenceLoading = false;
+  let clearingCapabilityEvidence: Record<string, boolean> = {};
   let testingModels: Record<string, boolean> = {};
   let executionPolicy: ExecutionPolicy = {
     mode: 'automatic',
@@ -248,6 +251,7 @@
         if (!provider.enabled) continue;
         await discoverProviderModels(provider.id);
       }
+      await loadCapabilityEvidence();
       const canUseText = (model: ProviderModel) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput);
       const availableProviders = providers.filter((provider) => provider.enabled && (providerModelsById[provider.id] ?? []).some(canUseText));
       if (selectedProviderId !== '__auto__' && !availableProviders.some((provider) => provider.id === selectedProviderId)) {
@@ -259,6 +263,66 @@
       }
     } catch (error) {
       showNotice(error instanceof Error ? error.message : 'Could not load provider configuration.');
+    }
+  }
+
+  async function loadCapabilityEvidence() {
+    if (!backendAvailable) {
+      capabilityEvidence = [];
+      return;
+    }
+    capabilityEvidenceLoading = true;
+    try {
+      capabilityEvidence = await listCapabilityEvidence();
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not load runtime capability evidence.');
+    } finally {
+      capabilityEvidenceLoading = false;
+    }
+  }
+
+  function capabilityEvidenceKey(providerId: string, modelId: string): string {
+    return providerId + '/' + modelId;
+  }
+
+  function modelToolCallingEvidenceLabel(model: ProviderModel): string {
+    const details = (model.capabilityDetails ?? []).filter((detail) => detail.operation === 'tool-calling' && detail.direction === 'input');
+    const runtime = details.find((detail) => detail.source === 'runtime');
+    if (runtime?.verification === 'verified') return 'Runtime verified';
+    if (runtime?.verification === 'unsupported') return 'Runtime unsupported';
+    if (details.some((detail) => detail.verification === 'stale')) return 'Stale declaration';
+    if (details.some((detail) => detail.source !== 'runtime' && detail.verification === 'declared')) return 'Provider declared';
+    return 'Unknown';
+  }
+
+  function capabilityEvidenceProviderName(providerId: string): string {
+    return providers.find((provider) => provider.id === providerId)?.name ?? providerId;
+  }
+
+  async function clearModelCapabilityEvidence(evidence: CapabilityEvidence) {
+    const key = capabilityEvidenceKey(evidence.providerId, evidence.modelId);
+    if (clearingCapabilityEvidence[key]) return;
+    clearingCapabilityEvidence = { ...clearingCapabilityEvidence, [key]: true };
+    try {
+      await clearCapabilityEvidence(evidence.providerId, evidence.modelId);
+      capabilityEvidence = await listCapabilityEvidence();
+      const provider = providers.find((item) => item.id === evidence.providerId);
+      if (provider?.enabled) {
+        await discoverProviderModels(provider.id);
+      } else {
+        providerModelsById = {
+          ...providerModelsById,
+          [evidence.providerId]: (providerModelsById[evidence.providerId] ?? []).map((model) => ({
+            ...model,
+            capabilityDetails: (model.capabilityDetails ?? []).filter((detail) => detail.source !== 'runtime')
+          }))
+        };
+      }
+      showNotice('Runtime capability evidence cleared. Provider declarations were not changed.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not clear runtime capability evidence.');
+    } finally {
+      clearingCapabilityEvidence = { ...clearingCapabilityEvidence, [key]: false };
     }
   }
 
@@ -1986,6 +2050,35 @@
             <div class="model-overview-side"><span class="status-dot"></span><strong>{providers.length ? 'Provider configuration' : 'No providers configured'}</strong><p>{providers.length ? 'Test connections to verify credentials and discover models.' : 'Add a provider to populate the model catalog.'}</p><button class="text-action" onclick={() => openProviderForm()}>{providers.length ? 'Add another provider' : 'Configure a provider'} <ArrowRight size={15} /></button></div>
           </div>
           <div class="section-toolbar">
+            <span>RUNTIME CAPABILITY EVIDENCE <b>{capabilityEvidence.length}</b></span>
+            <div class="section-toolbar-actions">
+              <button class="subtle-button" disabled={capabilityEvidenceLoading} onclick={() => void loadCapabilityEvidence()}>{capabilityEvidenceLoading ? 'Refreshing…' : 'Refresh evidence'}</button>
+            </div>
+          </div>
+          <div class="provider-card capability-evidence-card">
+            <p class="model-catalog-note">Evidence comes only from real, user-requested agent tasks. It stores capability state and timestamps, not prompts or tool arguments. Clearing it does not change provider-owned declarations.</p>
+            {#if capabilityEvidenceLoading && capabilityEvidence.length === 0}
+              <div class="provider-empty compact-empty"><p>Loading local capability observations…</p></div>
+            {:else if capabilityEvidence.length}
+              <div class="provider-model-list">
+                {#each capabilityEvidence as evidence}
+                  {@const evidenceKey = capabilityEvidenceKey(evidence.providerId, evidence.modelId)}
+                  <div class="provider-model-row capability-evidence-row">
+                    <div class="provider-model-identity"><strong>{capabilityEvidenceProviderName(evidence.providerId)}</strong><small>{evidence.modelId}</small></div>
+                    <div class="provider-model-facts">
+                      <span><small>Operation</small><strong>{evidence.detail.operation} · {evidence.detail.direction}</strong></span>
+                      <span><small>Observation</small><strong>{evidence.detail.verification === 'verified' ? 'Runtime verified' : 'Runtime unsupported'}</strong></span>
+                      <span><small>Last observed</small><strong>{evidence.detail.lastObservedAt ? new Date(evidence.detail.lastObservedAt).toLocaleString() : 'Unknown'}</strong></span>
+                    </div>
+                    <div class="provider-model-actions"><button class="subtle-button danger-action" disabled={clearingCapabilityEvidence[evidenceKey]} onclick={() => void clearModelCapabilityEvidence(evidence)}>{clearingCapabilityEvidence[evidenceKey] ? 'Clearing…' : 'Clear evidence'}</button></div>
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <div class="provider-empty compact-empty"><p>No runtime capability observations yet. Auto routing will learn only when an actual task returns reliable capability evidence.</p></div>
+            {/if}
+          </div>
+          <div class="section-toolbar">
             <span>CONFIGURED PROVIDERS <b>{String(providers.length).padStart(2, '0')}</b></span>
             <div class="section-toolbar-actions">
               <button class="subtle-button" disabled={!providers.length || testingAllProviders || testingAllModels} onclick={() => void testAllProviders()}>{testingAllProviders ? 'Testing providers…' : 'Test all providers'}</button>
@@ -2023,6 +2116,7 @@
                               <span><small>Availability</small><strong>{modelAvailabilityLabel(model)}</strong></span>
                               <span><small>Pricing</small><strong>{modelPricingLabel(model)}</strong></span>
                               <span><small>Capabilities</small><strong>{modelCapabilitiesLabel(model)}</strong></span>
+                              <span><small>Tool support evidence</small><strong>{modelToolCallingEvidenceLabel(model)}</strong></span>
                               <span><small>Quota</small><strong>Not exposed</strong></span>
                               <span><small>Context window</small><strong>{model.contextWindow ? model.contextWindow.toLocaleString() + ' tokens' : 'Unknown'}</strong></span>
                             </div>

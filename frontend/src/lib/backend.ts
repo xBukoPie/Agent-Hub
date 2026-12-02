@@ -265,6 +265,21 @@ export type ProviderInfo = {
   cloudflareWorkersAI?: { accountId: string };
 };
 
+export type CapabilityEvidenceDetail = {
+  operation: string;
+  direction: 'input' | 'output';
+  modality: string;
+  verification: 'unknown' | 'declared' | 'verified' | 'unsupported' | 'stale';
+  source: 'provider-api' | 'provider-docs' | 'adapter' | 'user' | 'runtime';
+  lastObservedAt?: string;
+};
+
+export type CapabilityEvidence = {
+  providerId: string;
+  modelId: string;
+  detail: CapabilityEvidenceDetail;
+};
+
 export type ProviderModel = {
   ref: { providerId: string; id: string };
   name: string;
@@ -279,6 +294,7 @@ export type ProviderModel = {
     structuredOutput: boolean;
   };
   capabilitiesKnown: boolean;
+  capabilityDetails?: CapabilityEvidenceDetail[];
   availability: 'unknown' | 'available' | 'unavailable';
   pricing: {
     status: 'unknown' | 'free' | 'paid';
@@ -341,6 +357,14 @@ export async function listProviderModels(providerId: string): Promise<ProviderMo
 
 export async function testProviderModel(providerId: string, modelId: string, consent: boolean): Promise<ModelTestResult> {
   return await Call.ByName(`${providerService}.TestProviderModel`, providerId, modelId, consent) as ModelTestResult;
+}
+
+export async function listCapabilityEvidence(): Promise<CapabilityEvidence[]> {
+  return await Call.ByName(`${providerService}.ListCapabilityEvidence`) as CapabilityEvidence[];
+}
+
+export async function clearCapabilityEvidence(providerId: string, modelId: string): Promise<void> {
+  await Call.ByName(`${providerService}.ClearCapabilityEvidence`, providerId, modelId);
 }
 
 
