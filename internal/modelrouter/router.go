@@ -29,6 +29,9 @@ type Requirements struct {
 	RequireImageInput bool
 	RequireImageOutput bool
 	RequireAudioInput bool
+	// AudioInputMIMETypes are the exact formats the request requires the
+	// provider adapter to transport. Model capability alone is insufficient.
+	AudioInputMIMETypes []string
 	RequireAudioOutput bool
 	RequireVideoInput bool
 	RequireVideoOutput bool
