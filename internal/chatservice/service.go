@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"mime"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
+	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
@@ -19,6 +21,7 @@ import (
 
 type Service struct {
 	store *conversationstore.Store
+	mediaAssets *mediaasset.Store
 	providers *providerservice.Service
 	requestsMu sync.Mutex
 	activeRequests map[string]context.CancelFunc
@@ -42,12 +45,56 @@ func New(store *conversationstore.Store, providers *providerservice.Service, emi
 	return service
 }
 
+// SetMediaAssetStore injects the shared local asset store before the app starts.
+func (s *Service) SetMediaAssetStore(store *mediaasset.Store) {
+	s.mediaAssets = store
+}
+
+// ImportMediaAsset stores the original bytes locally and returns the metadata
+// shape persisted by conversationstore. It deliberately does not submit data
+// to a model provider.
+func (s *Service) ImportMediaAsset(name, mimeType, kind string, data []byte) (conversationstore.MediaAssetReference, error) {
+	if s == nil || s.mediaAssets == nil {
+		return conversationstore.MediaAssetReference{}, errors.New("media asset store is unavailable")
+	}
+	name = strings.TrimSpace(name)
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(mimeType))
+	if err != nil {
+		return conversationstore.MediaAssetReference{}, errors.New("media asset MIME type is invalid")
+	}
+	mediaType = strings.ToLower(mediaType)
+	if name == "" || (kind != "audio" && kind != "video") || !strings.HasPrefix(mediaType, kind+"/") {
+		return conversationstore.MediaAssetReference{}, errors.New("media asset name, kind, or MIME type is invalid")
+	}
+	asset, err := s.mediaAssets.Import(name, mediaType, kind, data)
+	if err != nil {
+		return conversationstore.MediaAssetReference{}, fmt.Errorf("import media asset: %w", err)
+	}
+	return conversationstore.MediaAssetReference{
+		ID: asset.ID,
+		Name: asset.OriginalName,
+		MIMEType: asset.MIMEType,
+		Kind: asset.Kind,
+		SizeBytes: asset.SizeBytes,
+		SHA256: asset.SHA256,
+		CreatedAt: asset.CreatedAt,
+	}, nil
+}
+
+// ReadMediaAsset returns the locally stored metadata and exact original bytes.
+// Callers must not send these bytes to a provider without the normal consent,
+// capability, transport, and usage-policy checks.
+func (s *Service) ReadMediaAsset(id string) (mediaasset.Asset, []byte, error) {
+	if s == nil || s.mediaAssets == nil {
+		return mediaasset.Asset{}, nil, errors.New("media asset store is unavailable")
+	}
+	return s.mediaAssets.Read(id)
+}
+
 func (s *Service) emitStreamChunk(requestID, chunk string) {
 	if s.streamEmitter == nil || chunk == "" { return }
-	s.streamEmitter("chat:stream", map[string]string{
-		"requestId": requestID,
-		"chunk": chunk,
-	})
+	s.streamEmitter("chat:stream", map[string]string{"requestId": requestID, "chunk": chunk})
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -59,9 +106,7 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 
 func (s *Service) ServiceShutdown() error {
 	s.requestsMu.Lock()
-	for _, cancel := range s.activeRequests {
-		cancel()
-	}
+	for _, cancel := range s.activeRequests { cancel() }
 	s.activeRequests = make(map[string]context.CancelFunc)
 	s.requestsMu.Unlock()
 	if s.store == nil { return nil }
@@ -198,7 +243,6 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 	},nil
 }
 
- 
 func validateImageAttachments(attachments []conversationstore.Attachment) error {
 	if len(attachments) > 4 { return errors.New("attach no more than 4 images per message") }
 	total := 0
@@ -250,7 +294,6 @@ func (s *Service) modelSupportsImageInput(providerID, modelID string) bool {
 	}
 	return false
 }
-
 
 // SetRoutingPreference updates a conversation override. Passing an empty
 // preference restores the global default for that conversation.

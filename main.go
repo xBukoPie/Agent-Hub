@@ -18,6 +18,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/credentialservice"
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/logging"
+	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
@@ -88,6 +89,13 @@ func main() {
 		_ = usageLedger.Close()
 		os.Exit(1)
 	}
+	mediaAssetStore, err := mediaasset.Open(filepath.Join(filepath.Dir(settingsPath), "media-assets"), 250*1024*1024)
+	if err != nil {
+		logger.Error("could not open local media asset store", "error", err)
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
 	var app *application.App
 	profileStore := agentruntime.NewProfileStore(agentruntime.DefaultProfileStorePath(settingsPath))
 	agentProfileService := agentruntime.NewProfileService(profileStore)
@@ -154,6 +162,7 @@ func main() {
 			app.Event.Emit(name, data)
 		}
 	})
+	chatService.SetMediaAssetStore(mediaAssetStore)
 
 	app = application.New(application.Options{
 		Name:        "Agent Hub",
