@@ -387,3 +387,58 @@ func TestGenerateWithToolsSendsFunctionSchemasAndMapsToolCalls(t *testing.T) {
 		t.Fatalf("usage = %#v", response.Usage)
 	}
 }
+
+
+func TestGenerateMapsImageAttachments(t *testing.T) {
+	const imageDataURL = "data:image/png;base64,aGVsbG8="
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		var payload struct {
+			Messages []struct {
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+					ImageURL struct {
+						URL string `json:"url"`
+					} `json:"image_url"`
+				} `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if len(payload.Messages) != 1 || len(payload.Messages[0].Content) != 2 {
+			t.Fatalf("message content = %#v", payload.Messages)
+		}
+		if payload.Messages[0].Content[0].Type != "text" || payload.Messages[0].Content[0].Text != "Describe this." {
+			t.Fatalf("text part = %#v", payload.Messages[0].Content[0])
+		}
+		imagePart := payload.Messages[0].Content[1]
+		if imagePart.Type != "image_url" || imagePart.ImageURL.URL != imageDataURL {
+			t.Fatalf("image part = %#v", imagePart)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"vision-model","choices":[{"message":{"content":"A test image."}}]}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL+"/v1", staticKey("key"))
+	response, err := provider.Generate(context.Background(), modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID:"test", ID:"vision-model"},
+		Messages: []modelgateway.Message{{
+			Role:modelgateway.RoleUser,
+			Content:"Describe this.",
+			Attachments:[]modelgateway.ImageAttachment{{
+				Name:"sample.png", MIMEType:"image/png", DataURL:imageDataURL,
+			}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if response.Text != "A test image." {
+		t.Fatalf("response text = %q", response.Text)
+	}
+}
