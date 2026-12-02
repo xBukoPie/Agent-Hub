@@ -69,7 +69,7 @@ type ModelTestResult struct {
 
 type Service struct {
 	mu sync.RWMutex
-	executionMu sync.Mutex
+	executionGate chan struct{}
 	store *providerconfig.Store
 	credentials CredentialChecker
 	logger *slog.Logger
@@ -100,7 +100,7 @@ func NewWithRegistry(store *providerconfig.Store, credentialStore CredentialChec
 	return &Service{
 		store: store, credentials: credentialStore, logger: logger,
 		providers: map[string]providerconfig.Provider{}, adapters: adapters,
-		ledger: usageledger.New(), policy: executionpolicy.Default(),
+		ledger: usageledger.New(), policy: executionpolicy.Default(), executionGate: make(chan struct{}, 1),
 	}
 }
 
@@ -373,6 +373,16 @@ type ChatGenerationResult struct {
 // and usage controls used by model tests. It never selects a fallback model.
 func (s *Service) GenerateChat(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool) ChatGenerationResult {
 	result := ChatGenerationResult{Status:"error"}
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
+	defer cancel()
+	if errors.Is(ctx.Err(), context.Canceled) {
+		result.Status = "cancelled"
+		result.Message = "Request cancelled before it was sent."
+		return result
+	}
 	if strings.TrimSpace(modelID) == "" || len(messages) == 0 {
 		result.Message = "A model and at least one message are required."
 		return result
@@ -410,8 +420,14 @@ func (s *Service) GenerateChat(parent context.Context, providerID, modelID strin
 		return result
 	}
 
-	s.executionMu.Lock()
-	defer s.executionMu.Unlock()
+	select {
+	case s.executionGate <- struct{}{}:
+		defer func() { <-s.executionGate }()
+	case <-ctx.Done():
+		result.Status = "cancelled"
+		result.Message = "Request cancelled before it was sent."
+		return result
+	}
 
 	inputEstimate := (inputBytes + 3) / 4
 	if inputEstimate < 1 { inputEstimate = 1 }
@@ -450,16 +466,16 @@ func (s *Service) GenerateChat(parent context.Context, providerID, modelID strin
 		result.Message = "This request requires approval before it is sent to the selected provider. Pricing or data handling may be unknown."
 		return result
 	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		result.Status = "cancelled"
+		result.Message = "Request cancelled before it was sent."
+		return result
+	}
 	if err := s.ledger.Append(estimate); err != nil {
 		result.Message = "Could not record estimated usage; the request was not sent: " + safeError(err)
 		return result
 	}
 
-	if parent == nil {
-		parent = context.Background()
-	}
-	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
-	defer cancel()
 	maxTokens := maxOutputTokens
 	response, err := adapter.Generate(ctx, modelgateway.GenerateRequest{
 		Model: modelgateway.ModelRef{ProviderID:modelgateway.ProviderID(providerID),ID:modelID},
@@ -554,8 +570,8 @@ func (s *Service) TestProviderModel(providerID, modelID string, consent bool) Mo
 		return result
 	}
 
-	s.executionMu.Lock()
-	defer s.executionMu.Unlock()
+	s.executionGate <- struct{}{}
+	defer func() { <-s.executionGate }()
 
 	estimateID, err := usageRecordID()
 	if err != nil {
