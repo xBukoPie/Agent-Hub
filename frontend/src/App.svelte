@@ -1466,7 +1466,7 @@
       chatError = 'Attach no more than 4 audio or video files per message.';
       return;
     }
-    const alreadySelectedBytes = selectedMediaAssets.reduce((total, item) => total + item.asset.sizeBytes, 0);
+    const alreadySelectedBytes = selectedMediaAssets.filter((item) => item.asset.kind === 'audio').reduce((total, item) => total + item.asset.sizeBytes, 0);
     const incomingBytes = files.reduce((total, file) => total + file.size, 0);
     if (alreadySelectedBytes + incomingBytes > 25 * 1024 * 1024) {
       chatError = 'Combined audio attachment size must be 25 MiB or smaller.';

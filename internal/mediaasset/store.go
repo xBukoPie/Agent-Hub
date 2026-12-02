@@ -161,7 +161,7 @@ func (s *Store) Read(id string) (Asset, []byte, error) {
 	if err != nil { return nil, fmt.Errorf("list media assets: %w", err) }
 	assets := make([]Asset, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") { continue }
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !strings.HasSuffix(entry.Name(), ".json") { continue }
 		id := strings.TrimSuffix(entry.Name(), ".json")
 		if !validID(id) { continue }
 		encoded, err := os.ReadFile(filepath.Join(s.root, entry.Name()))

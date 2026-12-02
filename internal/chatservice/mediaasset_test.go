@@ -63,6 +63,9 @@ func TestMediaAssetOperationsFailWhenStoreIsNotInjected(t *testing.T) {
 	if _, _, err := service.ReadMediaAsset("0123456789abcdef0123456789abcdef"); err == nil {
 		t.Fatal("expected read to fail without an injected media asset store")
 	}
+	if _, err := service.ListMediaAssets(); err == nil {
+		t.Fatal("expected list to fail without an injected media asset store")
+	}
 }
 
 func TestAudioAttachmentCountIsLimitedByBackend(t *testing.T) {
