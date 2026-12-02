@@ -547,11 +547,11 @@
       skillPreviewError = error instanceof Error ? error.message : 'Could not verify and load skill instructions.';
       if (skillPreviewError.toLowerCase().includes('changed')) {
         skillPreview = { ...skillPreview, trust: 'unreviewed' };
-        installedSkills = installedSkills.map((skill) =>
-          skill.scope === skillPreview?.scope && skill.agentId === skillPreview?.agentId && skill.metadata.name === skillPreview?.metadata.name
-            ? { ...skill, trust: 'unreviewed', checksum: '' }
-            : skill
-        );
+      }
+      try {
+        installedSkills = await refreshSkills();
+      } catch {
+        // Keep the current list; the backend error remains visible above.
       }
     } finally {
       skillActionBusy = '';
