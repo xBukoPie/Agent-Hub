@@ -100,7 +100,12 @@ func (s *Service) UpdateAppearance(appearance config.Appearance) (config.Appeara
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	updated := s.settings
+	// Reload the shared document so updates made by other services (such as
+	// execution policy changes) are not overwritten by a stale in-memory copy.
+	updated, err := s.store.Load()
+	if err != nil {
+		return s.settings.Appearance, fmt.Errorf("load application settings before update: %w", err)
+	}
 	updated.Appearance = appearance
 	if err := s.store.Save(updated); err != nil {
 		if s.logger != nil {
