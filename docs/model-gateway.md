@@ -2,7 +2,7 @@
 
 ## Scope
 
-The Model Gateway establishes a provider-neutral Go contract, a concurrency-safe provider registry, model discovery delegation, and explicit request routing. A first OpenAI-compatible HTTP adapter is implemented; it supports non-streaming text requests.
+The Model Gateway establishes a provider-neutral Go contract, a concurrency-safe provider registry, model discovery delegation, and explicit request routing. The OpenAI-compatible adapter supports text generation, image input, WAV/MP3 audio input, function tools, and optional streaming. Cloudflare Workers AI currently supports text generation only.
 
 ## Package boundary
 
@@ -26,7 +26,7 @@ The gateway is an independent domain package. It is not registered directly as a
 
 ## Contracts
 
-- `Provider` describes the adapter boundary: provider metadata, model discovery, and text generation.
+- `Provider` describes the adapter boundary: provider metadata, model discovery, and generation. The message contract can carry image, audio, and video references, while each adapter independently decides which payloads it can transmit.
 - `ProviderDescriptor` identifies a provider independently from any model.
 - `ModelRef` always identifies both the provider and provider-scoped model ID.
 - `Model` carries capabilities, availability, pricing status, and limits as separate metadata.
@@ -63,11 +63,11 @@ The adapter does not persist credentials. The application provides an implementa
 ### Supported endpoints and payloads
 
 - `GET {baseURL}/models`: maps the returned `data[].id` values to provider-scoped models.
-- `POST {baseURL}/chat/completions`: maps text messages, optional temperature, and optional max output tokens to a chat completion request.
+- `POST {baseURL}/chat/completions`: maps text messages, optional temperature, and optional max output tokens to a chat completion request. It also supports image content parts, WAV/MP3 `input_audio` parts, function-tool calls, and optional SSE streaming.
 
 Model capability, availability, and pricing fields remain unknown unless a separate trusted source supplies them. The model list endpoint alone is not treated as proof that a model is currently usable, free, or supports a particular modality.
 
-The adapter maps the first returned choice's text content and prompt/completion token counts. Streaming, tool calls, multimodal message content, and provider-specific request extensions are not supported in this increment.
+The adapter maps the first returned choice's text content, tool calls, and prompt/completion token counts. Streaming uses the optional SSE path when the endpoint returns an event stream; completed JSON responses are handled without issuing a duplicate inference request. Image content is passed as image URL data parts. Audio is sent as the provider-compatible `input_audio` data/format structure for WAV and MP3 only.
 
 ### Errors and cancellation
 
@@ -154,7 +154,7 @@ Removing a provider also requests deletion of its associated stored credential. 
 - Model discovery runs automatically when the provider list loads or is refreshed, and can also be refreshed per provider. The application does not continuously poll providers.
 - Provider connection status is session-local and must be tested again after restarting the application.
 - The provider form can save a credential when adding or editing. Leaving the key field blank preserves an existing key.
-- The adapter remains text-only and non-streaming. Model selection in Chat is not yet connected to this catalog.
+- Chat is connected to provider/model selection. The OpenAI-compatible adapter supports the media/tool/streaming paths described above; Cloudflare Workers AI remains text-only and non-streaming.
 
 ## Deliberate non-goals
 
@@ -163,7 +163,7 @@ This increment does not implement:
 - Provider-specific authentication flows beyond bearer API keys.
 - Credential-entry UI in the Models workspace.
 - Provider connection tests, availability probes, quotas, or pricing discovery.
-- Streaming, tool calls, image/audio payloads, retries, automatic fallback, or load balancing.
+- Provider-specific image/audio/video transports beyond the implemented OpenAI-compatible image and WAV/MP3 audio payloads.
 - Wails service registration for model discovery/generation or changes to the Models UI. The separate credential lifecycle service is registered.
 
 Those features should be introduced behind these contracts when a concrete provider adapter is selected. Credentials must not be placed in the ordinary settings JSON or logged.
@@ -207,3 +207,19 @@ The OpenAI-compatible adapter is only the first adapter, not the assumed shape f
 ### Batch provider connection testing
 
 The Models workspace provides a **Test all providers** action. It checks every configured provider sequentially using the existing provider connection test, which requests that provider's model catalog. The action does not send model-generation requests and is separate from **Test all discovered models**. Disabled providers are included in the results as disabled without making a network request. Progress is shown while the batch runs, and the user can stop it after the current provider check finishes. Individual provider checks and model batch testing are prevented from overlapping with the provider batch.
+
+## Media attachment behavior
+
+The gateway message contract carries image, audio, and video attachments, but capability metadata and adapter transport support are separate requirements. A provider/model must explicitly declare the relevant input capability, and the adapter must support the exact media format. Unknown metadata is not treated as support.
+
+### Audio
+
+The OpenAI-compatible adapter accepts `audio/wav`, `audio/wave`, `audio/x-wav`, and `audio/mpeg` (WAV and MP3). It validates the WAV RIFF/WAVE or MP3 frame signature and sends the original bytes; it does not transcode. Each audio file and the combined audio payload are limited to 25 MiB per message. The chat composer requires explicit model-declared audio input and an enabled OpenAI-compatible adapter. Cloudflare Workers AI rejects audio attachments.
+
+### Video
+
+The media store and chat contract can preserve video assets, but neither current provider adapter implements native video transport. OpenAI-compatible and Cloudflare Workers AI adapters reject video attachments before sending a provider request. A model catalog's declared video-input modality is not evidence that the adapter can transmit video. The chat composer therefore blocks submission while a video attachment is selected. No video frames are extracted and no media is transcoded.
+
+### Local media storage
+
+The media asset store writes original bytes and JSON metadata to the user's local application data area. Asset IDs are generated internally; files are written atomically with restrictive permissions, and metadata records include original filename, MIME type, kind, size, SHA-256, and creation time. Conversation history stores asset references rather than media bytes in SQLite. The workspace library is currently workspace-wide, not project-scoped. Removing a draft reference does not remove the underlying asset; explicit library deletion does.
