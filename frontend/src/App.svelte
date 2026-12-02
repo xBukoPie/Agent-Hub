@@ -127,7 +127,6 @@
   let usageOverview: UsageOverview | null = null;
   let usageLoading = false;
   let installedSkills: InstalledSkill[] = [];
-  let effectiveSkills: InstalledSkill[] = [];
   let skillAssignments: { agentId: string; globalEnabled?: Record<string, boolean>; localEnabled?: Record<string, boolean> } = { agentId: 'agent-a' };
   let skillsLoading = false;
   let skillAgentId = 'agent-a';
@@ -439,16 +438,14 @@
     if (!backendAvailable) return;
     skillsLoading = true;
     skillError = '';
-    effectiveSkills = [];
     skillAssignments = { agentId: skillAgentId.trim() };
     try {
       const agentId = skillAgentId.trim();
       installedSkills = (await refreshSkills()) ?? [];
       skillAssignments = await getAgentSkillAssignments(agentId);
       try {
-        effectiveSkills = (await getAgentSkills(agentId)) ?? [];
+        await getAgentSkills(agentId);
       } catch (error) {
-        effectiveSkills = [];
         skillError = error instanceof Error ? error.message : 'Some skill assignments conflict.';
       }
     } catch (error) {
