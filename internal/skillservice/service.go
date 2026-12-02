@@ -1,0 +1,258 @@
+package skillservice
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"reflect"
+	"sort"
+	"sync"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/skills"
+)
+
+var ErrSkillNotFound = errors.New("skill not found")
+
+// Service exposes safe skill metadata and per-agent assignment controls.
+// It never executes skill scripts or loads instruction bodies.
+type Service struct {
+	store  *skills.Store
+	root   string
+	logger *slog.Logger
+
+	mu      sync.RWMutex
+	ready   bool
+	registry skills.Registry
+}
+
+func New(root string, logger *slog.Logger) *Service {
+	return &Service{
+		store:  skills.NewStore(root),
+		root:   root,
+		logger: logger,
+		registry: skills.Registry{
+			SchemaVersion: skills.RegistrySchemaVersion,
+			Skills:        []skills.InstalledSkill{},
+		},
+	}
+}
+
+func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+	discovered, err := skills.DiscoverInstalledSkills(s.root)
+	if err != nil {
+		return fmt.Errorf("discover installed skills: %w", err)
+	}
+	registry, err := s.store.LoadRegistry()
+	if err != nil {
+		return fmt.Errorf("load skill registry: %w", err)
+	}
+	merged, changed := reconcileRegistry(registry, discovered)
+	if changed {
+		if err := s.store.SaveRegistry(merged); err != nil {
+			return fmt.Errorf("persist discovered skill registry: %w", err)
+		}
+	}
+
+	s.mu.Lock()
+	s.registry = merged
+	s.ready = true
+	s.mu.Unlock()
+
+	if s.logger != nil {
+		s.logger.Info("skill service started", "installed_skills", len(merged.Skills), "skills_root", s.root)
+	}
+	return nil
+}
+
+func (s *Service) ServiceShutdown() error {
+	if s.logger != nil {
+		s.logger.Info("skill service stopped")
+	}
+	return nil
+}
+
+func reconcileRegistry(existing skills.Registry, discovered []skills.InstalledSkill) (skills.Registry, bool) {
+	previous := make(map[string]skills.InstalledSkill, len(existing.Skills))
+	for _, item := range existing.Skills {
+		previous[skillIdentity(item)] = item
+	}
+
+	next := make([]skills.InstalledSkill, 0, len(discovered))
+	for _, item := range discovered {
+		if old, ok := previous[skillIdentity(item)]; ok && old.Root == item.Root {
+			if reflect.DeepEqual(old.Metadata, item.Metadata) {
+				item.Trust = old.Trust
+				item.Source = old.Source
+				item.Version = old.Version
+				item.Revision = old.Revision
+				item.Checksum = old.Checksum
+				item.InstalledAt = old.InstalledAt
+			}
+		}
+		next = append(next, item)
+	}
+	sort.Slice(next, func(i, j int) bool {
+		if next[i].Scope != next[j].Scope {
+			return next[i].Scope == skills.ScopeGlobal
+		}
+		if next[i].AgentID != next[j].AgentID {
+			return next[i].AgentID < next[j].AgentID
+		}
+		return next[i].Metadata.Name < next[j].Metadata.Name
+	})
+	changed := !reflect.DeepEqual(existing.Skills, next) || existing.SchemaVersion != skills.RegistrySchemaVersion
+	return skills.Registry{SchemaVersion: skills.RegistrySchemaVersion, Skills: next}, changed
+}
+
+func skillIdentity(item skills.InstalledSkill) string {
+	return string(item.Scope) + "\x00" + item.AgentID + "\x00" + item.Metadata.Name
+}
+
+func (s *Service) ListInstalledSkills() ([]skills.InstalledSkill, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.ready {
+		return nil, errors.New("skill service is not ready")
+	}
+	result := append([]skills.InstalledSkill(nil), s.registry.Skills...)
+	return result, nil
+}
+
+// GetAgentSkills returns the effective metadata for an agent. It does not load
+// SKILL.md instruction bodies or execute any package content.
+func (s *Service) GetAgentSkills(agentID string) ([]skills.InstalledSkill, error) {
+	s.mu.RLock()
+	if !s.ready {
+		s.mu.RUnlock()
+		return nil, errors.New("skill service is not ready")
+	}
+	registry := append([]skills.InstalledSkill(nil), s.registry.Skills...)
+	s.mu.RUnlock()
+
+	assignments, err := s.store.LoadAssignments()
+	if err != nil {
+		return nil, err
+	}
+	assignment := skills.AgentAssignments{AgentID: agentID}
+	for _, candidate := range assignments {
+		if candidate.AgentID == agentID {
+			assignment = candidate
+			break
+		}
+	}
+	var global, local []skills.InstalledSkill
+	for _, item := range registry {
+		switch item.Scope {
+		case skills.ScopeGlobal:
+			global = append(global, item)
+		case skills.ScopeAgent:
+			if item.AgentID == agentID {
+				local = append(local, item)
+			}
+		}
+	}
+	return skills.ResolveEffectiveSkills(agentID, global, local, assignment)
+}
+
+func (s *Service) SetGlobalSkillEnabled(agentID, skillName string, enabled bool) (skills.AgentAssignments, error) {
+	if !validAgentID(agentID) || !validSkillName(skillName) {
+		return skills.AgentAssignments{}, errors.New("valid agent ID and skill name are required")
+	}
+	if !s.hasSkill(skills.ScopeGlobal, "", skillName) {
+		return skills.AgentAssignments{}, fmt.Errorf("%w: global skill %q", ErrSkillNotFound, skillName)
+	}
+	return s.store.UpdateAssignments(agentID, func(value *skills.AgentAssignments) error {
+		if value.GlobalEnabled == nil {
+			value.GlobalEnabled = make(map[string]bool)
+		}
+		value.GlobalEnabled[skillName] = enabled
+		return nil
+	})
+}
+
+func (s *Service) SetAgentSkillEnabled(agentID, skillName string, enabled bool) (skills.AgentAssignments, error) {
+	if !validAgentID(agentID) || !validSkillName(skillName) {
+		return skills.AgentAssignments{}, errors.New("valid agent ID and skill name are required")
+	}
+	if !s.hasSkill(skills.ScopeAgent, agentID, skillName) {
+		return skills.AgentAssignments{}, fmt.Errorf("%w: agent-local skill %q", ErrSkillNotFound, skillName)
+	}
+	return s.store.UpdateAssignments(agentID, func(value *skills.AgentAssignments) error {
+		if value.LocalEnabled == nil {
+			value.LocalEnabled = make(map[string]bool)
+		}
+		value.LocalEnabled[skillName] = enabled
+		return nil
+	})
+}
+
+func (s *Service) hasSkill(scope skills.Scope, agentID, name string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.ready {
+		return false
+	}
+	for _, item := range s.registry.Skills {
+		if item.Scope == scope && item.AgentID == agentID && item.Metadata.Name == name && item.Trust != skills.TrustBlocked {
+			return true
+		}
+	}
+	return false
+}
+
+func validAgentID(value string) bool {
+	return value != "" && len(value) <= 128 && value == trimSpace(value) &&
+		!containsAny(value, "/\\:\x00")
+}
+
+func validSkillName(value string) bool {
+	return value != "" && len(value) <= 64 && skillNamePatternMatch(value)
+}
+
+// Small local helpers keep this service's public validation independent from
+// unexported package regexes.
+func trimSpace(value string) string {
+	start, end := 0, len(value)
+	for start < end && value[start] <= ' ' {
+		start++
+	}
+	for end > start && value[end-1] <= ' ' {
+		end--
+	}
+	return value[start:end]
+}
+
+func containsAny(value, chars string) bool {
+	for _, r := range value {
+		for _, c := range chars {
+			if r == c {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func skillNamePatternMatch(value string) bool {
+	if value == "" || value[0] == '-' || value[len(value)-1] == '-' {
+		return false
+	}
+	previousHyphen := false
+	for _, r := range value {
+		if r == '-' {
+			if previousHyphen {
+				return false
+			}
+			previousHyphen = true
+			continue
+		}
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
+		}
+		previousHyphen = false
+	}
+	return true
+}
