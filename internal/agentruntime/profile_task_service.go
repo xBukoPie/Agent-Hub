@@ -1,9 +1,11 @@
 package agentruntime
 
 import (
+	"context"
 	"errors"
 	"strings"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/xBukoPie/Agent-Hub/internal/skills"
 )
 
@@ -31,6 +33,20 @@ type ProfileTaskService struct {
 
 func NewProfileTaskService(profiles *ProfileStore, runtime *Service, history *TaskHistoryStore) *ProfileTaskService {
 	return &ProfileTaskService{profiles: profiles, runtime: runtime, history: history}
+}
+
+func (s *ProfileTaskService) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
+	if s == nil || s.profiles == nil || s.runtime == nil || s.history == nil {
+		return errors.New("profile task service is unavailable")
+	}
+	return s.runtime.ServiceStartup(ctx, options)
+}
+
+func (s *ProfileTaskService) ServiceShutdown() error {
+	if s == nil || s.runtime == nil {
+		return nil
+	}
+	return s.runtime.ServiceShutdown()
 }
 
 func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult, error) {
