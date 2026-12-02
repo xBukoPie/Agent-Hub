@@ -348,7 +348,7 @@ func (s *TaskHistoryStore) Delete(taskID string) error {
 	err = tx.QueryRow(`SELECT status FROM agent_tasks WHERE task_id=?`, taskID).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) { return ErrTaskHistoryNotFound }
 	if err != nil { return fmt.Errorf("read task status before deletion: %w", err) }
-	if status == "running" { return ErrTaskAlreadyRunning }
+	if status == "running" || status == "approval_required" { return ErrTaskAlreadyRunning }
 	if _, err := tx.Exec(`DELETE FROM agent_tasks WHERE task_id=?`, taskID); err != nil {
 		return fmt.Errorf("delete agent task history: %w", err)
 	}
