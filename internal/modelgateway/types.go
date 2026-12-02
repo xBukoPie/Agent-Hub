@@ -62,6 +62,7 @@ type Model struct {
 	Description  string             `json:"description,omitempty"`
 	Capabilities ModelCapabilities  `json:"capabilities"`
 	CapabilitiesKnown bool           `json:"capabilitiesKnown"`
+	CapabilityDetails []CapabilityDetail `json:"capabilityDetails,omitempty"`
 	Availability ModelAvailability  `json:"availability"`
 	Pricing      ModelPricing       `json:"pricing"`
 	ContextWindow int               `json:"contextWindow,omitempty"`
