@@ -528,7 +528,7 @@
   }
 
   function taskStatusLabel(status: string) {
-    return status.replaceAll('_', ' ');
+    return status.replace(/_/g, ' ');
   }
 
   async function runSelectedAgentTask() {
