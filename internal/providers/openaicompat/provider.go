@@ -229,7 +229,6 @@ func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.Gene
 		if len(completed.Choices) == 0 { return modelgateway.GenerateResponse{}, errors.New("provider returned no completion choices") }
 		text := completed.Choices[0].Message.Content
 		if strings.TrimSpace(text) == "" { return modelgateway.GenerateResponse{}, errors.New("provider returned empty message content") }
-		if onChunk != nil { onChunk(text) }
 		modelID := strings.TrimSpace(completed.Model)
 		if modelID == "" { modelID = request.Model.ID }
 		return modelgateway.GenerateResponse{
