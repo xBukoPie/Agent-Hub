@@ -43,10 +43,17 @@ func (s *ProfileTaskService) ServiceStartup(ctx context.Context, options applica
 }
 
 func (s *ProfileTaskService) ServiceShutdown() error {
-	if s == nil || s.runtime == nil {
+	if s == nil {
 		return nil
 	}
-	return s.runtime.ServiceShutdown()
+	var shutdownErr error
+	if s.runtime != nil {
+		shutdownErr = s.runtime.ServiceShutdown()
+	}
+	if s.history != nil {
+		shutdownErr = errors.Join(shutdownErr, s.history.Close())
+	}
+	return shutdownErr
 }
 
 func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult, error) {
