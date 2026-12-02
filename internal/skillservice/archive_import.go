@@ -29,11 +29,11 @@ func (s *Service) ImportSkillFromZIP(archivePath string, scope skills.Scope, age
 	if archivePath == "" {
 		return skills.InstalledSkill{}, errors.New("ZIP archive path is required")
 	}
-	info, err := os.Stat(archivePath)
+	info, err := os.Lstat(archivePath)
 	if err != nil {
 		return skills.InstalledSkill{}, fmt.Errorf("inspect ZIP archive: %w", err)
 	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxSkillArchiveBytes {
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxSkillArchiveBytes {
 		return skills.InstalledSkill{}, fmt.Errorf("%w: ZIP archive must be a regular file no larger than 25 MiB", skills.ErrInvalidSkillFile)
 	}
 	archive, err := zip.OpenReader(archivePath)
