@@ -20,8 +20,8 @@ func DefaultStorePath() (string, error) {
 	return skills.DefaultStorePath()
 }
 
-// Service exposes safe skill metadata and per-agent assignment controls.
-// It never executes skill scripts or loads instruction bodies.
+// Service exposes safe skill metadata, per-agent assignments, and explicitly
+// requested instruction preview/review operations. It never executes skill scripts.
 type Service struct {
 	store  *skills.Store
 	root   string
