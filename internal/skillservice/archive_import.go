@@ -133,9 +133,12 @@ func (s *Service) ImportSkillFromGitHub(repositoryURL, ref string, scope skills.
 		return skills.InstalledSkill{}, err
 	}
 	// Source is descriptive provenance only; it never grants repository access.
-	if err := s.setInstalledSkillSource(item, "github:"+owner+"/"+repository+"@"+ref); err != nil {
+	source := "github:" + owner + "/" + repository + "@" + ref
+	if err := s.setInstalledSkillSource(item, source); err != nil {
 		return skills.InstalledSkill{}, err
 	}
+	item.Source = source
+	item.Revision = ref
 	return item, nil
 }
 
