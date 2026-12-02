@@ -200,7 +200,7 @@ func (l *Ledger) Append(record Record) error {
 		if err != nil {
 			return err
 		}
-		encoded = append(encoded, '\\n')
+		encoded = append(encoded, byte(10))
 		if _, err := l.file.Write(encoded); err != nil {
 			l.writeErr = err
 			return err
