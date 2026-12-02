@@ -1358,11 +1358,11 @@
                   {#each skillUpdatePreview.files as change}
                     <article class="skill-update-file">
                       <div class="skill-update-file-heading"><strong>{change.path}</strong><span>{change.status.toUpperCase()}</span></div>
-                      <small>{change.oldSize === undefined ? 'New file' : change.oldSize.toLocaleString() + ' bytes'} → {change.newSize === undefined ? 'Removed' : change.newSize.toLocaleString() + ' bytes'}</small>
-                      {#if change.oldText !== undefined || change.newText !== undefined}
+                      <small>{change.hadOld ? (change.oldSize ?? 0).toLocaleString() + ' bytes' : 'New file'} → {change.hasNew ? (change.newSize ?? 0).toLocaleString() + ' bytes' : 'Removed'}</small>
+                      {#if !change.textOmitted}
                         <div class="skill-update-diff">
-                          {#if change.oldText !== undefined}<pre class="skill-instructions">{change.oldText}</pre>{/if}
-                          {#if change.newText !== undefined}<pre class="skill-instructions">{change.newText}</pre>{/if}
+                          {#if change.hadOld}<pre class="skill-instructions">{change.oldText ?? ''}</pre>{/if}
+                          {#if change.hasNew}<pre class="skill-instructions">{change.newText ?? ''}</pre>{/if}
                         </div>
                       {:else if change.textOmitted}
                         <p class="skills-manager-footnote">Text preview omitted because this file is binary or exceeds the preview size limit. The file is included in the staged package.</p>
