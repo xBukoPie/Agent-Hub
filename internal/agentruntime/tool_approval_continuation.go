@@ -135,6 +135,12 @@ func (s *Service) ResumeToolTask(taskID string) (TaskResult, error) {
 		ToolCallID: state.currentCall.ID,
 		Content: output,
 	})
+	// The original approval has now been consumed. Remove its pending marker
+	// before any later provider round so a provider-consent response cannot be
+	// mistaken for another approval of the already executed tool.
+	s.mu.Lock()
+	delete(s.pendingToolTasks, taskID)
+	s.mu.Unlock()
 
 	// Continue any other calls returned in the same assistant turn. Each call
 	// is independently re-authorized; another approval pauses at that exact call.
@@ -256,6 +262,10 @@ func (s *Service) resumeModelRounds(ctx context.Context, state *pendingToolTask,
 			state.result.Status = generated.Status
 			state.result.Message = generated.Message
 			state.result.PartialOutput = generated.Text
+			if generated.Status == "approval_required" {
+				state.result.Status = "blocked"
+				state.result.Message = "The provider requires a separate consent step for this continuation. Start a new task with explicit provider consent."
+			}
 			return s.taskResultFromLoop(state, state.result), nil
 		}
 		if len(generated.ToolCalls) == 0 {
