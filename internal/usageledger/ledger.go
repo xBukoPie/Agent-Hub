@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sort"
 	"sync"
 	"time"
 
@@ -29,6 +30,11 @@ type Source string
 const (
 	SourceEstimate Source = "estimate"
 	SourceActual Source = "actual"
+)
+
+const (
+	OutcomeSuccess = "success"
+	OutcomeFailure = "failure"
 )
 
 type Cost struct {
@@ -58,6 +64,10 @@ type Record struct {
 	Cost *Cost `json:"cost,omitempty"`
 	ExternalProvider bool `json:"externalProvider,omitempty"`
 	ExternalData bool `json:"externalData,omitempty"`
+	// Outcome and LatencyMillis are populated only for completed user-requested
+	// generations. Older ledger entries remain valid with an empty Outcome.
+	Outcome string `json:"outcome,omitempty"`
+	LatencyMillis float64 `json:"latencyMillis,omitempty"`
 }
 
 func (r Record) Validate() error {
@@ -66,6 +76,12 @@ func (r Record) Validate() error {
 		return ErrInvalidRecord
 	}
 	if r.Source != SourceEstimate && r.Source != SourceActual {
+		return ErrInvalidRecord
+	}
+	if r.Outcome != "" && (r.Source != SourceActual || (r.Outcome != OutcomeSuccess && r.Outcome != OutcomeFailure)) {
+		return ErrInvalidRecord
+	}
+	if !nonNegativeFinite(r.LatencyMillis) {
 		return ErrInvalidRecord
 	}
 	if r.Requests < 0 || r.InputTokens < 0 || r.OutputTokens < 0 || r.Images < 0 ||
@@ -334,6 +350,62 @@ func (l *Ledger) Snapshot(start, end time.Time) (Totals, error) {
 		return Totals{}, err
 	}
 	return aggregate(records)
+}
+
+// ModelPerformance summarizes observed outcomes from completed, user-requested
+// chat generations. It ignores estimates, model tests, and legacy records
+// without an explicit outcome.
+type ModelPerformance struct {
+	ProviderID string `json:"providerId"`
+	ModelID string `json:"modelId"`
+	Requests int64 `json:"requests"`
+	Successes int64 `json:"successes"`
+	Failures int64 `json:"failures"`
+	Reliability float64 `json:"reliability"`
+	AverageLatencyMillis float64 `json:"averageLatencyMillis"`
+}
+
+func (l *Ledger) ModelPerformance(start, end time.Time) ([]ModelPerformance, error) {
+	records, err := l.Records(start, end)
+	if err != nil { return nil, err }
+	type aggregate struct {
+		performance ModelPerformance
+		latencySamples int64
+	}
+	byModel := make(map[string]*aggregate)
+	for _, record := range effectiveRecords(records) {
+		if record.Source != SourceActual || record.Operation != "chat" ||
+			(record.Outcome != OutcomeSuccess && record.Outcome != OutcomeFailure) {
+			continue
+		}
+		key := record.ProviderID + "\x00" + record.ModelID
+		item := byModel[key]
+		if item == nil {
+			item = &aggregate{performance: ModelPerformance{ProviderID: record.ProviderID, ModelID: record.ModelID}}
+			byModel[key] = item
+		}
+		item.performance.Requests++
+		if record.Outcome == OutcomeSuccess { item.performance.Successes++ } else { item.performance.Failures++ }
+		if record.LatencyMillis > 0 {
+			item.performance.AverageLatencyMillis += record.LatencyMillis
+			item.latencySamples++
+		}
+	}
+	out := make([]ModelPerformance, 0, len(byModel))
+	for _, item := range byModel {
+		if item.performance.Requests > 0 {
+			item.performance.Reliability = float64(item.performance.Successes) / float64(item.performance.Requests)
+		}
+		if item.latencySamples > 0 {
+			item.performance.AverageLatencyMillis /= float64(item.latencySamples)
+		}
+		out = append(out, item.performance)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ProviderID == out[j].ProviderID { return out[i].ModelID < out[j].ModelID }
+		return out[i].ProviderID < out[j].ProviderID
+	})
+	return out, nil
 }
 
 type Decision struct {
