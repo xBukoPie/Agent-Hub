@@ -58,3 +58,28 @@ func TestAnalyzeRequestDetectsToolHistoryAndRejectsEmptyMessages(t *testing.T) {
 		t.Fatal("tool-call history did not require tool calling")
 	}
 }
+
+
+func TestAnalyzeRequestRequiresImageInputAndReservesImageContext(t *testing.T) {
+	message := modelgateway.Message{
+		Role: modelgateway.RoleUser,
+		Content: "Describe these images.",
+		Attachments: []modelgateway.ImageAttachment{
+			{Name:"one.png", MIMEType:"image/png", DataURL:"data:image/png;base64,aGVsbG8="},
+			{Name:"two.jpg", MIMEType:"image/jpeg", DataURL:"data:image/jpeg;base64,aGVsbG8="},
+		},
+	}
+	got, err := AnalyzeRequest([]modelgateway.Message{message}, nil, 512)
+	if err != nil { t.Fatal(err) }
+	if !got.Requirements.RequireImageInput {
+		t.Fatal("image-bearing request did not require image input")
+	}
+	textOnly, err := AnalyzeRequest([]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Text only"}}, nil, 512)
+	if err != nil { t.Fatal(err) }
+	if textOnly.Requirements.RequireImageInput {
+		t.Fatal("text-only request unexpectedly required image input")
+	}
+	if got.EstimatedInputTokens < textOnly.EstimatedInputTokens+4096 {
+		t.Fatalf("image context reserve was not included: image=%d text=%d", got.EstimatedInputTokens, textOnly.EstimatedInputTokens)
+	}
+}
