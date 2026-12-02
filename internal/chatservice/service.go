@@ -20,16 +20,31 @@ type Service struct {
 	providers *providerservice.Service
 	requestsMu sync.Mutex
 	activeRequests map[string]context.CancelFunc
+	streamEmitter func(string, any)
 }
 
 type SendMessageResult struct {
 	Status string `json:"status"`
 	Message string `json:"message"`
+	PartialText string `json:"partialText,omitempty"`
 	Conversation conversationstore.Conversation `json:"conversation"`
 }
 
 func New(store *conversationstore.Store, providers *providerservice.Service) *Service {
 	return &Service{store: store, providers: providers, activeRequests: make(map[string]context.CancelFunc)}
+}
+
+// SetStreamEmitter connects provider chunks to the desktop event bus.
+func (s *Service) SetStreamEmitter(emit func(string, any)) {
+	s.streamEmitter = emit
+}
+
+func (s *Service) emitStreamChunk(requestID, chunk string) {
+	if s.streamEmitter == nil || chunk == "" { return }
+	s.streamEmitter("chat:stream", map[string]string{
+		"requestId": requestID,
+		"chunk": chunk,
+	})
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -117,9 +132,11 @@ func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, co
 		}
 	}
 	history = append(history, modelgateway.Message{Role:modelgateway.RoleUser,Content:content})
-	generation := s.providers.GenerateChat(ctx, providerID, modelID, history, consent)
+	generation := s.providers.GenerateChatStream(ctx, providerID, modelID, history, consent, func(chunk string) {
+		s.emitStreamChunk(requestID, chunk)
+	})
 	if generation.Status != "generated" {
-		return SendMessageResult{Status:generation.Status,Message:generation.Message},nil
+		return SendMessageResult{Status:generation.Status,Message:generation.Message,PartialText:generation.Text},nil
 	}
 	saved, err := s.store.SaveExchange(conversationID,providerID,modelID,content,generation.Text,generation.InputTokens,generation.OutputTokens,time.Now().UTC())
 	if err != nil {
