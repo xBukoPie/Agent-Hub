@@ -114,7 +114,6 @@ func main() {
 			application.NewService(credentialservice.New(credentials.NewSystemStore(), logger)),
 			application.NewService(providerService),
 			application.NewService(chatService),
-			application.NewService(agentRuntimeService),
 			application.NewService(agentProfileService),
 			application.NewService(agentProfileTaskService),
 			application.NewService(taskHistoryService),
