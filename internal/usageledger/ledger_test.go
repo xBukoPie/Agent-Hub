@@ -137,3 +137,15 @@ func TestPersistentLedgerRejectsCorruptHistory(t *testing.T) {
 		t.Fatal("expected malformed ledger history to fail closed")
 	}
 }
+
+
+func TestPersistentLedgerCreatesMissingParentDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "agenthub", "usage.jsonl")
+	ledger, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	if err := ledger.Append(Record{
+		ID: "first", OccurredAt: time.Now().UTC(), ProviderID: "provider",
+		Operation: "model-test", Source: SourceEstimate, Requests: 1,
+	}); err != nil { t.Fatal(err) }
+	if err := ledger.Close(); err != nil { t.Fatal(err) }
+}
