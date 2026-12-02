@@ -371,7 +371,7 @@ type ChatGenerationResult struct {
 
 // GenerateChat executes one text-chat request after enforcing the same policy
 // and usage controls used by model tests. It never selects a fallback model.
-func (s *Service) GenerateChat(providerID, modelID string, messages []modelgateway.Message, consent bool) ChatGenerationResult {
+func (s *Service) GenerateChat(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool) ChatGenerationResult {
 	result := ChatGenerationResult{Status:"error"}
 	if strings.TrimSpace(modelID) == "" || len(messages) == 0 {
 		result.Message = "A model and at least one message are required."
@@ -455,7 +455,10 @@ func (s *Service) GenerateChat(providerID, modelID string, messages []modelgatew
 		return result
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
 	defer cancel()
 	maxTokens := maxOutputTokens
 	response, err := adapter.Generate(ctx, modelgateway.GenerateRequest{
@@ -464,6 +467,11 @@ func (s *Service) GenerateChat(providerID, modelID string, messages []modelgatew
 		MaxOutputTokens: &maxTokens,
 	})
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+			result.Status = "cancelled"
+			result.Message = "Request cancelled. The provider may already have processed part or all of it."
+			return result
+		}
 		result.Message = safeError(err)
 		return result
 	}
