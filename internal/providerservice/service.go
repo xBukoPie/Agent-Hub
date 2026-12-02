@@ -78,6 +78,10 @@ type Service struct {
 	ledger *usageledger.Ledger
 	policy executionpolicy.Policy
 	settingsStore *config.Store
+
+	catalogMu sync.Mutex
+	catalogCache map[string]modelCatalogCacheEntry
+	catalogFlights map[string]*modelCatalogFlight
 }
 
 func New(store *providerconfig.Store, credentialStore CredentialChecker, logger *slog.Logger) *Service {
@@ -101,6 +105,8 @@ func NewWithRegistry(store *providerconfig.Store, credentialStore CredentialChec
 		store: store, credentials: credentialStore, logger: logger,
 		providers: map[string]providerconfig.Provider{}, adapters: adapters,
 		ledger: usageledger.New(), policy: executionpolicy.Default(), executionGate: make(chan struct{}, 1),
+		catalogCache: make(map[string]modelCatalogCacheEntry),
+		catalogFlights: make(map[string]*modelCatalogFlight),
 	}
 }
 
@@ -152,6 +158,7 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 		s.providers[provider.ID] = provider
 	}
 	s.policy = policy
+	s.invalidateAllModelCatalogs()
 	return nil
 }
 
@@ -305,6 +312,7 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 	next[provider.ID]=provider
 	if err:=s.persist(next); err!=nil { return ProviderInfo{},err }
 	s.providers=next
+	s.invalidateModelCatalog(provider.ID)
 	return ProviderInfo{ID:provider.ID,Name:provider.Name,Kind:provider.EffectiveKind(),BaseURL:provider.BaseURL,OpenAICompatible:provider.OpenAICompatible,CloudflareWorkersAI:provider.CloudflareWorkersAI,Enabled:provider.Enabled},nil
 }
 
@@ -318,6 +326,7 @@ func (s *Service) SetProviderEnabled(providerID string,enabled bool) error {
 	next[providerID]=provider
 	if err:=s.persist(next); err!=nil { return err }
 	s.providers=next
+	s.invalidateModelCatalog(providerID)
 	return nil
 }
 
@@ -332,6 +341,7 @@ func (s *Service) DeleteProvider(providerID string) error {
 	delete(next,providerID)
 	if err:=s.persist(next); err!=nil { return err }
 	s.providers=next
+	s.invalidateModelCatalog(providerID)
 	if s.logger!=nil { s.logger.Info("provider removed","provider_id",providerID) }
 	return nil
 }
@@ -340,9 +350,7 @@ func (s *Service) TestProviderConnection(providerID string) ConnectionResult {
 	provider,ok:=s.get(providerID)
 	if !ok { return ConnectionResult{ProviderID:providerID,Status:"not_found",Message:"Provider not found."} }
 	if !provider.Enabled { return ConnectionResult{ProviderID:providerID,Status:"disabled",Message:"Enable this provider before testing its connection."} }
-	adapter,err:=s.adapter(provider)
-	if err!=nil { return ConnectionResult{ProviderID:providerID,Status:"error",Message:safeError(err)} }
-	models,err:=s.discoverModels(context.Background(),adapter)
+	models,err:=s.providerModels(context.Background(), provider, true)
 	if err!=nil {
 		status:="error"
 		var apiErr modelgateway.ProviderAPIError
@@ -356,9 +364,7 @@ func (s *Service) ListProviderModels(providerID string) ([]modelgateway.Model,er
 	provider,ok:=s.get(providerID)
 	if !ok { return nil,fmt.Errorf("provider %q not found",providerID) }
 	if !provider.Enabled { return nil,errors.New("provider is disabled") }
-	adapter,err:=s.adapter(provider)
-	if err!=nil { return nil,err }
-	return s.discoverModels(context.Background(),adapter)
+	return s.providerModels(context.Background(), provider, false)
 }
 
 type ChatGenerationResult struct {

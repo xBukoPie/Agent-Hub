@@ -53,7 +53,12 @@ Manual provider/model selection remains available. Approval retries are pinned t
 the exact provider/model shown to the user, and the candidate is rediscovered
 before execution so current capability and pricing metadata are rechecked.
 Automatic routing currently chooses one candidate per request; automatic
-fallback after a generation error, persistent catalog caching, and trusted
-benchmark ingestion remain future work. The current OpenAI-compatible and
+fallback after a generation error and trusted benchmark ingestion remain future
+work. Provider model catalogs are cached in memory for five minutes. Cache
+entries are scoped to the provider's current configuration and credential
+fingerprint, and invalidated when a provider is saved, enabled or disabled,
+deleted, or the service starts. A manual connection test forces a fresh catalog
+request; ordinary model listing and Auto routing reuse a fresh cache entry.
+Failed refreshes do not fall back to stale catalog data. The current OpenAI-compatible and
 Cloudflare model-list adapters report pricing as unknown, so they require
 approval rather than being assumed free.

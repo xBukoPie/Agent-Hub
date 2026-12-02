@@ -154,12 +154,7 @@ func (s *Service) selectAutomaticModel(
 		if err := discoveryCtx.Err(); err != nil {
 			break
 		}
-		adapter, adapterErr := s.adapter(provider)
-		if adapterErr != nil {
-			discoveryErrors = append(discoveryErrors, provider.ID+": "+safeError(adapterErr))
-			continue
-		}
-		models, listErr := s.discoverModels(discoveryCtx, adapter)
+		models, listErr := s.providerModels(discoveryCtx, provider, false)
 		if listErr != nil {
 			discoveryErrors = append(discoveryErrors, provider.ID+": "+safeError(listErr))
 			continue
