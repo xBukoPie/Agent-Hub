@@ -379,7 +379,15 @@ export type MediaAssetReference = {
   createdAt: string;
 };
 export type MediaAssetContent = {
-  asset: MediaAssetReference;
+  asset: {
+    id: string;
+    originalName: string;
+    mimeType: string;
+    kind: string;
+    sizeBytes: number;
+    sha256: string;
+    createdAt: string;
+  };
   data: string;
 };
 
