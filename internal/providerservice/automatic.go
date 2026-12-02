@@ -83,7 +83,7 @@ func GenerateAutomaticChatStream(
 		// attempt. This catches provider disablement, policy changes, pricing
 		// changes, and catalog changes between attempts.
 		current, validationErr := s.selectAutomaticModels(
-			parent, preferenceOverride, messages, tools, consent, candidate.ProviderID, candidate.Model.Ref.ID,
+			parent, preferenceOverride, messages, nil, consent, candidate.ProviderID, candidate.Model.Ref.ID,
 		)
 		if validationErr != nil {
 			return ChatGenerationResult{Status: "error", Message: validationErr.Error()}
