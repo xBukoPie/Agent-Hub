@@ -122,8 +122,8 @@ func (s *Service) MarkSkillReviewed(agentID string, scope skills.Scope, skillNam
 	return item, nil
 }
 
-// LoadSkillInstructions activates a reviewed skill for an agent. It verifies
-// the full package checksum before returning instructions to the caller.
+// LoadSkillInstructions returns reviewed instructions for an enabled agent assignment.
+// It verifies the complete package checksum; it does not inject context or execute tools.
 func (s *Service) LoadSkillInstructions(agentID string, scope skills.Scope, skillName string) (SkillInstructions, error) {
 	if err := skills.ValidateAgentID(agentID); err != nil {
 		return SkillInstructions{}, err
