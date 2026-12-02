@@ -455,6 +455,7 @@
     skillsLoading = true;
     skillError = '';
     skillPreview = null;
+    skillUpdatePreview = null;
     loadedSkillInstructions = null;
     skillPreviewError = '';
     skillAssignments = { agentId: skillAgentId.trim() };
@@ -1325,11 +1326,13 @@
                       <div class="skill-row-title"><strong>{skill.metadata.name}</strong><span class:global={skill.scope === 'global'}>{skill.scope === 'global' ? 'GLOBAL' : 'AGENT-LOCAL'}</span><span class="skill-trust">{skill.trust.toUpperCase()}</span></div>
                       <p>{skill.metadata.description}</p>
                       {#if skill.scope === 'agent'}<small>Assigned to {skill.agentId}</small>{/if}
+                      {#if skill.source}<small>Source: {skill.source}{#if skill.revision} · Revision: {skill.revision}{/if}</small>{/if}
+                      {#if skill.pendingUpdate}<small>A staged update is waiting for review.</small>{/if}
                     </div>
                     <label class="skill-toggle"><span>{enabled ? 'Enabled' : 'Disabled'}</span><input type="checkbox" checked={enabled} disabled={savingSkill !== '' || skill.trust === 'blocked'} onchange={(event) => void changeSkillAssignment(skill, event.currentTarget.checked)} /></label>
                     <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy || skill.trust === 'blocked'} onclick={() => void previewSkill(skill)}>{skillActionBusy === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name ? 'Loading…' : 'Preview instructions'}</button>
                     {#if skill.source?.startsWith('github:')}
-                      <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy} onclick={() => void openSkillUpdateReview(skill)}>{skill.pendingUpdate ? 'Review staged update' : 'Check for update'}</button>
+                      <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy || skill.trust === 'blocked'} onclick={() => void openSkillUpdateReview(skill)}>{skill.pendingUpdate ? 'Review staged update' : 'Check for update'}</button>
                     {/if}
                   </article>
                 {/each}
