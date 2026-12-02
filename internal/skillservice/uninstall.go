@@ -16,11 +16,13 @@ import (
 // uninstalls affect only the selected agent. Package data is first renamed
 // into quarantine so registry/assignment failures can restore it.
 func (s *Service) UninstallSkill(agentID string, scope skills.Scope, skillName string) error {
-	if err := skills.ValidateAgentID(agentID); err != nil {
-		return err
-	}
 	if scope != skills.ScopeGlobal && scope != skills.ScopeAgent {
 		return skills.ErrInvalidScope
+	}
+	if scope == skills.ScopeAgent {
+		if err := skills.ValidateAgentID(agentID); err != nil { return err }
+	} else {
+		agentID = ""
 	}
 	if !validSkillName(skillName) {
 		return errors.New("valid skill name is required")
