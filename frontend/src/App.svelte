@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -50,12 +50,6 @@
     { name: 'Agent Hub', detail: 'Desktop workspace · Application development', updated: 'Edited just now', initials: 'AH', tone: 'mint', items: '12 items' },
     { name: 'AgentAPI', detail: 'Model gateway · Reference project', updated: 'Edited yesterday', initials: 'AP', tone: 'blue', items: '8 items' },
     { name: 'Game experiments', detail: 'Prototypes · Personal workspace', updated: 'Edited 4 days ago', initials: 'GX', tone: 'amber', items: '5 items' }
-  ];
-
-  const agents = [
-    { name: 'Research Analyst', role: 'Research and synthesis', detail: 'Collects evidence, compares sources, and produces structured findings.', icon: BookOpen, tags: ['Research', 'Citations'], tone: 'mint' },
-    { name: 'Code Architect', role: 'Software design', detail: 'Reviews architecture, identifies boundaries, and plans implementation work.', icon: GitBranch, tags: ['Engineering', 'Review'], tone: 'blue' },
-    { name: 'Interface Designer', role: 'UI and UX', detail: 'Shapes information architecture, interaction patterns, and visual systems.', icon: Layers3, tags: ['Design', 'Accessibility'], tone: 'amber' }
   ];
 
   const integrations = [
@@ -149,6 +143,16 @@
   let skillZIPPath = '';
   let skillGitHubURL = '';
   let skillGitHubRef = 'HEAD';
+  let agentProfiles: AgentProfile[] = [];
+  let agentProfilesLoading = false;
+  let agentProfileBusy = false;
+  let agentProfileError = '';
+  let agentProfileFormOpen = false;
+  let editingAgentId = '';
+  let agentProfileDraft = {
+    id: '', name: '', description: '', instructions: '',
+    providerId: '', modelId: '', skillNamesText: ''
+  };
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -198,7 +202,7 @@
         maxTokens: policy.maxTokens ?? 0
       };
       usageWindow = executionPolicy.budgetWindow;
-      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData()]);
+      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData(), loadAgentProfiles()]);
       await loadConversations();
     } catch {
       backendAvailable = false;
@@ -451,6 +455,84 @@
       showNotice('Provider and saved credential removed.');
     } catch (error) { showNotice(error instanceof Error ? error.message : 'Could not remove provider.'); }
   }
+  async function loadAgentProfiles() {
+    if (!backendAvailable) return;
+    agentProfilesLoading = true;
+    agentProfileError = '';
+    try {
+      agentProfiles = await listAgentProfiles();
+    } catch (error) {
+      agentProfileError = error instanceof Error ? error.message : 'Could not load agent profiles.';
+    } finally {
+      agentProfilesLoading = false;
+    }
+  }
+
+  function openAgentProfileForm(profile?: AgentProfile) {
+    editingAgentId = profile?.id ?? '';
+    agentProfileError = '';
+    agentProfileDraft = profile ? {
+      id: profile.id,
+      name: profile.name,
+      description: profile.description ?? '',
+      instructions: profile.instructions ?? '',
+      providerId: profile.providerId ?? '',
+      modelId: profile.modelId ?? '',
+      skillNamesText: (profile.skillNames ?? []).join(', ')
+    } : {
+      id: '', name: '', description: '', instructions: '',
+      providerId: selectedProviderId,
+      modelId: selectedModelId,
+      skillNamesText: ''
+    };
+    agentProfileFormOpen = true;
+  }
+
+  async function saveAgentProfileDraft() {
+    if (!backendAvailable || agentProfileBusy) return;
+    agentProfileBusy = true;
+    agentProfileError = '';
+    try {
+      const skillNames = [...new Set(agentProfileDraft.skillNamesText.split(',').map((name) => name.trim()).filter(Boolean))];
+      const saved = await saveAgentProfile({
+        id: agentProfileDraft.id.trim(),
+        name: agentProfileDraft.name.trim(),
+        description: agentProfileDraft.description.trim(),
+        instructions: agentProfileDraft.instructions,
+        providerId: agentProfileDraft.providerId,
+        modelId: agentProfileDraft.modelId,
+        skillNames
+      });
+      agentProfiles = await listAgentProfiles();
+      agentProfileFormOpen = false;
+      editingAgentId = '';
+      skillAgentId = saved.id;
+      await loadSkillData();
+      showNotice('Agent profile saved locally.');
+    } catch (error) {
+      agentProfileError = error instanceof Error ? error.message : 'Could not save agent profile.';
+    } finally {
+      agentProfileBusy = false;
+    }
+  }
+
+  async function removeAgentProfile(profile: AgentProfile) {
+    if (!backendAvailable || agentProfileBusy) return;
+    if (!window.confirm('Delete the "' + profile.name + '" profile? This does not uninstall its skills or delete task history.')) return;
+    agentProfileBusy = true;
+    agentProfileError = '';
+    try {
+      await deleteAgentProfile(profile.id);
+      agentProfiles = await listAgentProfiles();
+      if (editingAgentId === profile.id) agentProfileFormOpen = false;
+      showNotice('Agent profile deleted. Installed skills were left unchanged.');
+    } catch (error) {
+      agentProfileError = error instanceof Error ? error.message : 'Could not delete agent profile.';
+    } finally {
+      agentProfileBusy = false;
+    }
+  }
+
   async function loadSkillData() {
     if (!backendAvailable) return;
     skillsLoading = true;
@@ -1295,20 +1377,45 @@
 
       {:else if activePage === 'agents'}
         <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> AGENT MANAGEMENT</div><h1>Agents</h1><p>{pageMeta.agents.description}</p></div><button class="primary-action" onclick={() => showNotice('Agent profile creation will be implemented in the Agent Runtime milestone.')}><Plus size={16} /> Create agent</button></div>
-          <div class="agent-banner"><div class="agent-banner-icon"><Bot size={22} /></div><div><strong>Profiles are reusable. Runs are temporary.</strong><p>Agent definitions hold roles and permissions. Each execution creates a separate task-scoped instance.</p></div><span class="preview-tag">INTERFACE PREVIEW</span></div>
-          <div class="section-toolbar"><span>EXAMPLE AGENT PROFILES <b>03</b></span><button class="subtle-button" onclick={() => showNotice('Agent filtering is a preview control.')}><SlidersHorizontal size={15} /> Filter profiles</button></div>
-          <div class="agent-grid">
-            {#each agents as agent}
-              {@const Icon = agent.icon}
-              <article class="agent-card">
-                <div class="agent-card-top"><span class="agent-icon {agent.tone}"><Icon size={20} /></span><button class="icon-button" aria-label="Agent options" onclick={() => showNotice('Agent profile options are not connected yet.')}><MoreHorizontal size={18} /></button></div>
-                <span class="agent-role">{agent.role}</span><h3>{agent.name}</h3><p>{agent.detail}</p>
-                <div class="tag-row">{#each agent.tags as tag}<span>{tag}</span>{/each}</div>
-                <div class="agent-card-footer"><span><span class="status-dot muted"></span> Draft profile</span><button onclick={() => showNotice(agent.name + ' is illustrative sample content.')}>View profile <ArrowRight size={14} /></button></div>
-              </article>
-            {/each}
-          </div>
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> AGENT MANAGEMENT</div><h1>Agents</h1><p>{pageMeta.agents.description}</p></div><button class="primary-action" disabled={!backendAvailable || agentProfilesLoading || agentProfileBusy} onclick={() => openAgentProfileForm()}><Plus size={16} /> Create agent</button></div>
+          <div class="agent-banner"><div class="agent-banner-icon"><Bot size={22} /></div><div><strong>Profiles are reusable. Runs are temporary.</strong><p>Profiles store an agent's identity, instructions, preferred model, and selected skills. Tool permissions are managed separately and are not granted by a profile.</p></div><span class="preview-tag">LOCAL PROFILES</span></div>
+          {#if agentProfileFormOpen}
+            <div class="agent-profile-editor">
+              <div class="skills-manager-heading"><div><span class="panel-kicker">{editingAgentId ? 'EDIT PROFILE' : 'NEW PROFILE'}</span><h2>{editingAgentId ? 'Update agent profile' : 'Create an agent profile'}</h2><p>Profiles are stored locally on this device. Use a stable ID made of letters, numbers, dots, underscores, or hyphens.</p></div><button class="subtle-button" disabled={agentProfileBusy} onclick={() => { agentProfileFormOpen = false; agentProfileError = ''; }}>Cancel</button></div>
+              <div class="agent-profile-fields">
+                <label><span>AGENT ID</span><input bind:value={agentProfileDraft.id} maxlength="128" placeholder="e.g. research-analyst" disabled={!!editingAgentId} /></label>
+                <label><span>DISPLAY NAME</span><input bind:value={agentProfileDraft.name} maxlength="120" placeholder="Research Analyst" /></label>
+                <label class="wide"><span>DESCRIPTION</span><input bind:value={agentProfileDraft.description} maxlength="1024" placeholder="What this agent is responsible for" /></label>
+                <label class="wide"><span>AGENT INSTRUCTIONS</span><textarea bind:value={agentProfileDraft.instructions} rows="4" maxlength="65536" placeholder="Define the agent's role, approach, and expected output."></textarea></label>
+                <label><span>PREFERRED PROVIDER</span><select bind:value={agentProfileDraft.providerId} onchange={() => { if (!selectableModels.some((model) => model.ref.providerId === agentProfileDraft.providerId && model.ref.id === agentProfileDraft.modelId)) agentProfileDraft.modelId = ''; }}><option value="">Choose later</option>{#each selectableProviders as provider}<option value={provider.id}>{provider.name}</option>{/each}</select></label>
+                <label><span>PREFERRED MODEL</span><select bind:value={agentProfileDraft.modelId}><option value="">Choose later</option>{#each selectableModels.filter((model) => model.ref.providerId === agentProfileDraft.providerId) as model}<option value={model.ref.id}>{model.name}</option>{/each}</select></label>
+                <label class="wide"><span>SKILL NAMES (COMMA-SEPARATED)</span><input bind:value={agentProfileDraft.skillNamesText} placeholder="research, source-review" /><small>Only enabled, reviewed skills can be activated during a task. Skill names must match installed package IDs.</small></label>
+              </div>
+              {#if agentProfileError}<p class="skills-error" role="alert">{agentProfileError}</p>{/if}
+              <div class="skill-preview-actions"><button class="primary-action" disabled={agentProfileBusy} onclick={() => void saveAgentProfileDraft()}>{agentProfileBusy ? 'Saving…' : 'Save profile'}</button><button class="subtle-button" disabled={agentProfileBusy} onclick={() => { agentProfileFormOpen = false; agentProfileError = ''; }}>Cancel</button></div>
+            </div>
+          {/if}
+          <div class="section-toolbar"><span>SAVED AGENT PROFILES <b>{agentProfiles.length.toString().padStart(2, '0')}</b></span><button class="subtle-button" disabled={!backendAvailable || agentProfilesLoading} onclick={() => void loadAgentProfiles()}>{agentProfilesLoading ? 'Refreshing…' : 'Refresh profiles'}</button></div>
+          {#if agentProfileError && !agentProfileFormOpen}<p class="skills-error" role="alert">{agentProfileError}</p>{/if}
+          {#if agentProfilesLoading}
+            <div class="empty-state">Loading saved agent profiles…</div>
+          {:else if !backendAvailable}
+            <div class="empty-state">Connect to the desktop backend to manage persistent agent profiles.</div>
+          {:else if agentProfiles.length === 0}
+            <div class="empty-state">No saved agent profiles yet. Create one to define a reusable agent role and model preference.</div>
+          {:else}
+            <div class="agent-grid">
+              {#each agentProfiles as agent}
+                <article class="agent-card">
+                  <div class="agent-card-top"><span class="agent-icon mint"><Bot size={20} /></span><button class="icon-button" aria-label="Edit agent profile" disabled={agentProfileBusy} onclick={() => openAgentProfileForm(agent)}><MoreHorizontal size={18} /></button></div>
+                  <span class="agent-role">{agent.id}</span><h3>{agent.name}</h3><p>{agent.description || 'No description provided.'}</p>
+                  <div class="tag-row"><span>{agent.providerId || 'No provider'}</span><span>{agent.modelId || 'No model'}</span><span>{agent.skillNames?.length ?? 0} skills</span></div>
+                  <div class="agent-card-footer"><span><span class="status-dot"></span> Saved locally</span><button disabled={agentProfileBusy} onclick={() => openAgentProfileForm(agent)}>Edit profile <ArrowRight size={14} /></button></div>
+                  <div class="agent-card-footer"><small>Updated {new Date(agent.updatedAt).toLocaleString()}</small><button class="danger-action" disabled={agentProfileBusy} onclick={() => void removeAgentProfile(agent)}>Delete</button></div>
+                </article>
+              {/each}
+            </div>
+          {/if}
           <div class="skills-manager">
             <div class="skills-manager-heading">
               <div><span class="panel-kicker">AGENT SKILLS</span><h2>Installed skills</h2><p>Global skills are available by default. Agent-local skills are isolated to their assigned agent. Skill instructions and scripts are not executed by this manager.</p></div>
