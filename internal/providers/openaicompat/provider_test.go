@@ -143,8 +143,8 @@ func TestGenerateStreamAcceptsProviderThatReturnsOneShotJSON(t *testing.T) {
 		Messages:[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},
 	}, func(chunk string) { chunks = append(chunks,chunk) })
 	if err != nil { t.Fatalf("GenerateStream() error = %v",err) }
-	if response.Text != "Complete response" || len(chunks) != 1 || chunks[0] != response.Text {
-		t.Fatalf("chunks = %#v, response = %#v",chunks,response)
+	if response.Text != "Complete response" || len(chunks) != 0 {
+		t.Fatalf("one-shot response should not emit stream chunks: chunks = %#v, response = %#v",chunks,response)
 	}
 }
 
