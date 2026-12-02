@@ -143,7 +143,9 @@ The execution-policy and usage-ledger foundation is persisted and exposed in Set
 - The Usage & Activity page reads the local ledger only and displays request, token, image, and recent-operation records. Opening the dashboard performs no provider request.
 - Settings updates use a serialized read-modify-write operation so appearance and policy changes do not overwrite one another.
 
-This is deliberately limited to the model-test operation. A general chat/task execution runtime, project/task policy overrides, cancellation, and automatic cost estimation are not implemented yet. The UI does not expose a hard currency ceiling because current adapters cannot provide reliable preflight cost estimates; unknown costs remain approval-gated. The usage dashboard therefore reflects only operations currently written to the ledger, not all future chat, agent, or tool activity. Do not interpret this milestone as full task orchestration.
+The current text-chat vertical slice is also connected to the same policy and usage ledger. Conversations are persisted locally in SQLite, and each chat request is assigned an ID so the user can cancel an active generation. Cancellation propagates through the request context to the provider adapter; adapters that honor HTTP request contexts stop the local request. This cannot guarantee that a remote provider stops processing or billing. A cancelled request is not saved as a completed conversation exchange; its estimated usage remains recorded when the request had already been dispatched, because actual partial usage may be unknown.
+
+Streaming, automatic routing/fallback, project/task policy overrides, agent/tool execution, and automatic cost estimation are not implemented yet. The UI does not expose a hard currency ceiling because current adapters cannot provide reliable preflight cost estimates; unknown costs remain approval-gated. The usage dashboard reflects only operations currently written to the ledger, not all future agent or tool activity. Do not interpret this milestone as full task orchestration.
 
 ## Acceptance criteria
 
