@@ -13,6 +13,7 @@ import (
 
 	"github.com/xBukoPie/Agent-Hub/internal/config"
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
@@ -291,7 +292,7 @@ func TestGenerateChatWithToolsReservesAndRecordsActualUsage(t *testing.T) {
 			t.Fatalf("tool request = %#v", request)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"tool_utility_calculator","arguments":"{\\"expression\\":\\"6 * 7\\"}"}}]}}],"usage":{"prompt_tokens":17,"completion_tokens":6}}`))
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"tool_utility_calculator","arguments":"{\"expression\":\"6 * 7\"}"}}]}}],"usage":{"prompt_tokens":17,"completion_tokens":6}}`))
 	}))
 	defer server.Close()
 
