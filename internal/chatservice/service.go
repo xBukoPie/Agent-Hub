@@ -141,7 +141,7 @@ func (s *Service) DeleteConversation(id string) error {
 // SendMessage performs one explicit text-generation turn. The provider service
 // independently enforces execution policy, consent, and usage ceilings.
 func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, content string, consent bool) (SendMessageResult, error) {
-	return s.sendMessage(requestID, conversationID, providerID, modelID, content, nil, consent, "", "")
+	return s.sendMessage(requestID, conversationID, providerID, modelID, content, nil, nil, consent, "", "")
 }
 
 // SendMessageAuto retries an Auto-routed request against the exact model shown
@@ -151,21 +151,37 @@ func (s *Service) SendMessageAuto(requestID, conversationID, pinnedProviderID, p
 	if strings.TrimSpace(pinnedProviderID) == "" || strings.TrimSpace(pinnedModelID) == "" {
 		return SendMessageResult{}, errors.New("a pinned provider and model are required for approved automatic routing")
 	}
-	return s.sendMessage(requestID, conversationID, "", "", content, nil, consent, pinnedProviderID, pinnedModelID)
+	return s.sendMessage(requestID, conversationID, "", "", content, nil, nil, consent, pinnedProviderID, pinnedModelID)
 }
 
 // SendMessageWithAttachments sends a user turn with locally selected image files.
 func (s *Service) SendMessageWithAttachments(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, consent bool) (SendMessageResult, error) {
-	return s.sendMessage(requestID, conversationID, providerID, modelID, content, attachments, consent, "", "")
+	return s.sendMessage(requestID, conversationID, providerID, modelID, content, attachments, nil, consent, "", "")
 }
 
 // SendMessageAutoWithAttachments routes image-bearing history only to candidates
 // whose catalogs explicitly declare image-understanding input support.
 func (s *Service) SendMessageAutoWithAttachments(requestID, conversationID, pinnedProviderID, pinnedModelID, content string, attachments []conversationstore.Attachment, consent bool) (SendMessageResult, error) {
-	return s.sendMessage(requestID, conversationID, "", "", content, attachments, consent, pinnedProviderID, pinnedModelID)
+	return s.sendMessage(requestID, conversationID, "", "", content, attachments, nil, consent, pinnedProviderID, pinnedModelID)
 }
 
-func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, consent bool, pinnedProviderID, pinnedModelID string) (SendMessageResult, error) {
+// SendMessageWithMediaAssets sends references to locally stored audio assets.
+// The bytes are loaded only for this explicit request and remain outside SQLite.
+func (s *Service) SendMessageWithMediaAssets(requestID, conversationID, providerID, modelID, content string, mediaAssets []conversationstore.MediaAssetReference, consent bool) (SendMessageResult, error) {
+	return s.sendMessage(requestID, conversationID, providerID, modelID, content, nil, mediaAssets, consent, "", "")
+}
+
+// SendMessageAutoWithMediaAssets sends media through the automatic routing path.
+func (s *Service) SendMessageAutoWithMediaAssets(requestID, conversationID, pinnedProviderID, pinnedModelID, content string, mediaAssets []conversationstore.MediaAssetReference, consent bool) (SendMessageResult, error) {
+	return s.sendMessage(requestID, conversationID, "", "", content, nil, mediaAssets, consent, pinnedProviderID, pinnedModelID)
+}
+
+// SendMessageWithAttachmentsAndMediaAssets supports image and audio files together.
+func (s *Service) SendMessageWithAttachmentsAndMediaAssets(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, mediaAssets []conversationstore.MediaAssetReference, consent bool) (SendMessageResult, error) {
+	return s.sendMessage(requestID, conversationID, providerID, modelID, content, attachments, mediaAssets, consent, "", "")
+}
+
+func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, mediaAssets []conversationstore.MediaAssetReference, consent bool, pinnedProviderID, pinnedModelID string) (SendMessageResult, error) {
 	requestID = strings.TrimSpace(requestID)
 	if requestID == "" || len(requestID) > 128 {
 		return SendMessageResult{}, errors.New("a valid request ID is required")
@@ -187,7 +203,7 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 	}()
 
 	content = strings.TrimSpace(content)
-	if content == "" && len(attachments) == 0 { return SendMessageResult{}, errors.New("message cannot be empty") }
+	if content == "" && len(attachments) == 0 && len(mediaAssets) == 0 { return SendMessageResult{}, errors.New("message cannot be empty") }
 	if len(content) > 1_000_000 { return SendMessageResult{}, errors.New("message exceeds the 1 MB limit") }
 	if err := validateImageAttachments(attachments); err != nil { return SendMessageResult{}, err }
 	autoRoute := strings.TrimSpace(providerID) == "" && strings.TrimSpace(modelID) == ""
@@ -205,10 +221,23 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 		history = make([]modelgateway.Message, 0, len(conversation.Messages)+1)
 		for _, message := range conversation.Messages {
 			if message.Role != "user" && message.Role != "assistant" { continue }
-			history = append(history, modelgateway.Message{Role:modelgateway.MessageRole(message.Role),Content:message.Content,Attachments:toGatewayAttachments(message.Attachments)})
+			audioAttachments, err := s.toGatewayAudioAttachments(message.MediaAssets)
+			if err != nil { return SendMessageResult{}, err }
+			history = append(history, modelgateway.Message{
+				Role:modelgateway.MessageRole(message.Role),
+				Content:message.Content,
+				Attachments:toGatewayAttachments(message.Attachments),
+				AudioAttachments:audioAttachments,
+			})
 		}
 	}
-	history = append(history, modelgateway.Message{Role:modelgateway.RoleUser,Content:content,Attachments:toGatewayAttachments(attachments)})
+	audioAttachments, err := s.toGatewayAudioAttachments(mediaAssets)
+	if err != nil { return SendMessageResult{}, err }
+	history = append(history, modelgateway.Message{
+		Role:modelgateway.RoleUser, Content:content,
+		Attachments:toGatewayAttachments(attachments),
+		AudioAttachments:audioAttachments,
+	})
 	requiresImageInput := false
 	for _, message := range history {
 		if len(message.Attachments) > 0 { requiresImageInput = true; break }
@@ -230,7 +259,7 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 		},nil
 	}
 	providerID, modelID = generation.ProviderID, generation.ModelID
-	saved, err := s.store.SaveExchangeWithAttachments(conversationID,providerID,modelID,content,generation.Text,attachments,generation.InputTokens,generation.OutputTokens,time.Now().UTC())
+	saved, err := s.store.SaveExchangeWithMediaAssets(conversationID,providerID,modelID,content,generation.Text,attachments,mediaAssets,generation.InputTokens,generation.OutputTokens,time.Now().UTC())
 	if err != nil {
 		return SendMessageResult{},fmt.Errorf("the model responded, but the conversation could not be saved locally: %w",err)
 	}
@@ -260,6 +289,34 @@ func validateImageAttachments(attachments []conversationstore.Attachment) error 
 		if total > 10*1024*1024 { return errors.New("combined image size must be 10 MB or smaller") }
 	}
 	return nil
+}
+
+func (s *Service) toGatewayAudioAttachments(references []conversationstore.MediaAssetReference) ([]modelgateway.AudioAttachment, error) {
+	if len(references) == 0 { return nil, nil }
+	if s == nil || s.mediaAssets == nil {
+		return nil, errors.New("media asset store is unavailable")
+	}
+	result := make([]modelgateway.AudioAttachment, 0, len(references))
+	for _, reference := range references {
+		if reference.Kind != "audio" {
+			return nil, errors.New("video attachments are not supported in chat generation yet")
+		}
+		mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(reference.MIMEType))
+		if err != nil || !strings.HasPrefix(strings.ToLower(mediaType), "audio/") {
+			return nil, errors.New("audio asset reference has an invalid MIME type")
+		}
+		asset, data, err := s.mediaAssets.Read(reference.ID)
+		if err != nil { return nil, fmt.Errorf("read audio asset %q: %w", reference.Name, err) }
+		if asset.Kind != "audio" || asset.MIMEType != strings.ToLower(mediaType) ||
+			asset.SizeBytes != reference.SizeBytes || asset.SHA256 != reference.SHA256 ||
+			asset.OriginalName != reference.Name || len(data) == 0 {
+			return nil, errors.New("audio asset metadata does not match the conversation reference")
+		}
+		result = append(result, modelgateway.AudioAttachment{
+			Name:asset.OriginalName, MIMEType:asset.MIMEType, Data:data,
+		})
+	}
+	return result, nil
 }
 
 func toGatewayAttachments(attachments []conversationstore.Attachment) []modelgateway.ImageAttachment {
