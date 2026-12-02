@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -118,6 +118,9 @@
     maxTokens: 0
   };
   let policySaving = false;
+  let routingPreference: RoutingPreference = 'balance';
+  let routingPreferenceSaving = false;
+  let conversationRoutingPreferenceSaving = false;
   let usageWindow: 'lifetime' | 'daily' | 'monthly' = 'monthly';
   let usageOverview: UsageOverview | null = null;
   let usageLoading = false;
@@ -208,11 +211,12 @@
 
   async function loadBackendState() {
     try {
-      const [health, appearance, policy] = await Promise.all([getHealth(), getAppearance(), getExecutionPolicy()]);
+      const [health, appearance, policy, routePreference] = await Promise.all([getHealth(), getAppearance(), getExecutionPolicy(), getRoutingPreference()]);
       if (health.status !== 'ok') throw new Error('Backend health check failed');
 
       backendAvailable = true;
       backendStatus = 'Backend ready';
+      routingPreference = routePreference || 'balance';
       compactMode = appearance.compactMode;
       showHints = appearance.showHints;
       reduceMotion = appearance.reduceMotion;
@@ -1060,6 +1064,29 @@
     }
   }
 
+  async function saveRoutingPreference() {
+    if (!backendAvailable || routingPreferenceSaving) return;
+    routingPreferenceSaving = true;
+    try {
+      routingPreference = await updateRoutingPreference(routingPreference);
+      showNotice('Default routing preference saved.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not save routing preference.');
+    } finally { routingPreferenceSaving = false; }
+  }
+
+  async function updateConversationRoutingPreference(value: RoutingPreference | '') {
+    if (!activeConversationId || !backendAvailable || chatBusy || conversationRoutingPreferenceSaving) return;
+    conversationRoutingPreferenceSaving = true;
+    try {
+      activeConversation = await setConversationRoutingPreference(activeConversationId, value);
+      conversations = conversations.map((item) => item.id === activeConversationId ? { ...item, routingPreference: value || undefined } : item);
+      showNotice(value ? 'Conversation routing preference saved.' : 'Conversation now inherits the global routing preference.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not update conversation routing preference.');
+    } finally { conversationRoutingPreferenceSaving = false; }
+  }
+
   async function saveExecutionPolicy() {
     if (!backendAvailable || policySaving) return;
     policySaving = true;
@@ -1476,6 +1503,9 @@
                 <label><span>MODEL</span><select bind:value={selectedModelId} disabled={!selectedProviderModels.length || chatBusy}>
                   <option value="">Select model</option>
                   {#each selectedProviderModels as model}<option value={model.ref.id}>{model.name}</option>{/each}
+                </select></label>
+                <label><span>ROUTING</span><select value={activeConversation?.routingPreference ?? ''} disabled={!activeConversationId || chatBusy || conversationRoutingPreferenceSaving} onchange={(event) => void updateConversationRoutingPreference(event.currentTarget.value as RoutingPreference | '')}>
+                  <option value="">Inherit global · {routingPreference}</option><option value="balance">Balance</option><option value="reliability">Reliability</option><option value="intelligence">Intelligence</option><option value="speed">Speed</option>
                 </select></label>
                 <button class="subtle-button" disabled={!activeConversationId || chatBusy} onclick={() => void removeActiveConversation()}>Delete</button>
               </div>
@@ -2061,6 +2091,7 @@
           <div class="settings-layout">
             <div class="settings-nav">
               <button class="selected" onclick={() => document.getElementById('appearance-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><SlidersHorizontal size={16} /> Appearance</button>
+              <button onclick={() => document.getElementById('routing-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><Sparkles size={16} /> Model routing</button>
               <button onclick={() => document.getElementById('execution-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><ShieldCheck size={16} /> Execution</button>
               <button onclick={() => { navigate('activity'); void loadUsageOverview(usageWindow); }}><Activity size={16} /> Usage</button>
               <button onclick={() => document.getElementById('application-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><Settings size={16} /> Application</button>
@@ -2070,6 +2101,12 @@
                 <label class="setting-row"><span><strong>Compact layout</strong><small>Reduce spacing across cards and navigation.</small></span><input type="checkbox" checked={compactMode} onchange={(event) => updatePreference('compactMode', event.currentTarget.checked)} /></label>
                 <label class="setting-row"><span><strong>Show interface hints</strong><small>Display helper text and explanatory labels.</small></span><input type="checkbox" checked={showHints} onchange={(event) => updatePreference('showHints', event.currentTarget.checked)} /></label>
                 <label class="setting-row"><span><strong>Reduce motion</strong><small>Use simpler transitions throughout the interface.</small></span><input type="checkbox" checked={reduceMotion} onchange={(event) => updatePreference('reduceMotion', event.currentTarget.checked)} /></label>
+              </div>
+              <div class="settings-section" id="routing-settings">
+                <span class="panel-kicker">MODEL SELECTION</span><h2>Default routing preference</h2>
+                <p>Choose how Agent Hub should rank compatible models when automatic model selection is enabled. Compatibility, provider availability, and usage policies always take priority.</p>
+                <label class="policy-field"><span><strong>Ranking preference</strong><small>New conversations inherit this setting unless they have an override.</small></span><select bind:value={routingPreference} disabled={routingPreferenceSaving}><option value="balance">Balance</option><option value="reliability">Reliability</option><option value="intelligence">Intelligence</option><option value="speed">Speed</option></select></label>
+                <div class="policy-actions"><span>Stored locally as your global default.</span><button class="primary-action" disabled={!backendAvailable || routingPreferenceSaving} onclick={() => void saveRoutingPreference()}>{routingPreferenceSaving ? 'Saving…' : 'Save routing preference'}</button></div>
               </div>
               <div class="settings-section" id="execution-settings">
                 <span class="panel-kicker">EXECUTION & SAFETY</span><h2>Global execution policy</h2>
