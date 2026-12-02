@@ -688,6 +688,13 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 			return result
 		}
 		inputBytes += len(message.Content)
+		for _, call := range message.ToolCalls {
+			if len(call.ID) > 128 || len(call.Function.Name) > 128 || len(call.Function.Arguments) > 32*1024 {
+				result.Message = "A prior tool call exceeds the supported identifier or argument limit."
+				return result
+			}
+			inputBytes += len(call.ID) + len(call.Function.Name) + len(call.Function.Arguments)
+		}
 		if inputBytes > 1_000_000 {
 			result.Message = "Conversation context exceeds the 1 MB request limit."
 			return result
