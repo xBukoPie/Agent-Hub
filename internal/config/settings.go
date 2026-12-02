@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 )
 
-const CurrentSchemaVersion = 1
+const CurrentSchemaVersion = 2
 
 // Appearance stores user-facing preferences that can be persisted independently
 // from provider credentials and other future secrets.
@@ -21,7 +23,8 @@ type Appearance struct {
 // Settings is the versioned, non-secret application configuration.
 type Settings struct {
 	SchemaVersion int        `json:"schemaVersion"`
-	Appearance    Appearance `json:"appearance"`
+	Appearance       Appearance             `json:"appearance"`
+	ExecutionPolicy  executionpolicy.Policy  `json:"executionPolicy"`
 }
 
 func DefaultSettings() Settings {
@@ -32,6 +35,7 @@ func DefaultSettings() Settings {
 			ShowHints: true,
 			ReduceMotion: false,
 		},
+		ExecutionPolicy: executionpolicy.Default(),
 	}
 }
 
@@ -73,6 +77,13 @@ func (s *Store) Load() (Settings, error) {
 	}
 	if settings.SchemaVersion == 0 {
 		settings.SchemaVersion = CurrentSchemaVersion
+	}
+	// Older settings files predate execution policy persistence.
+	if settings.ExecutionPolicy.Mode == "" {
+		settings.ExecutionPolicy = executionpolicy.Default()
+	}
+	if err := settings.ExecutionPolicy.Validate(); err != nil {
+		return Settings{}, fmt.Errorf("validate execution policy: %w", err)
 	}
 	if settings.SchemaVersion > CurrentSchemaVersion {
 		return Settings{}, fmt.Errorf("settings schema version %d is newer than supported version %d", settings.SchemaVersion, CurrentSchemaVersion)
