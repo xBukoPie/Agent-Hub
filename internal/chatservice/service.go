@@ -146,7 +146,6 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 	if len(content) > 1_000_000 { return SendMessageResult{}, errors.New("message exceeds the 1 MB limit") }
 	if err := validateImageAttachments(attachments); err != nil { return SendMessageResult{}, err }
 	autoRoute := strings.TrimSpace(providerID) == "" && strings.TrimSpace(modelID) == ""
-	if len(attachments) > 0 && autoRoute { return SendMessageResult{Status:"blocked", Message:"Image messages currently require a manually selected model with declared image-understanding support."}, nil }
 	if (strings.TrimSpace(providerID) == "") != (strings.TrimSpace(modelID) == "") {
 		return SendMessageResult{}, errors.New("select both a provider and model, or choose automatic routing")
 	}
@@ -164,12 +163,17 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 			history = append(history, modelgateway.Message{Role:modelgateway.MessageRole(message.Role),Content:message.Content,Attachments:toGatewayAttachments(message.Attachments)})
 		}
 	}
-	if len(attachments) > 0 {
-		if !s.modelSupportsImageInput(providerID, modelID) {
-			return SendMessageResult{Status:"blocked", Message:"The selected model has no explicit image-understanding capability declaration. Choose a model that declares image input support."}, nil
-		}
-	}
 	history = append(history, modelgateway.Message{Role:modelgateway.RoleUser,Content:content,Attachments:toGatewayAttachments(attachments)})
+	requiresImageInput := false
+	for _, message := range history {
+		if len(message.Attachments) > 0 { requiresImageInput = true; break }
+	}
+	if requiresImageInput && autoRoute {
+		return SendMessageResult{Status:"blocked", Message:"This conversation contains images. Choose a manually selected model with declared image-understanding support; Auto routing does not yet filter image-capable models."}, nil
+	}
+	if requiresImageInput && !s.modelSupportsImageInput(providerID, modelID) {
+		return SendMessageResult{Status:"blocked", Message:"The selected model has no explicit image-understanding capability declaration. Choose a model that declares image input support."}, nil
+	}
 	var generation providerservice.ChatGenerationResult
 	stream := func(chunk string) { s.emitStreamChunk(requestID, chunk) }
 	if autoRoute {
