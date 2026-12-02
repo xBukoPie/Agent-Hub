@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -141,6 +141,9 @@
   let skillResourcesLoading = false;
   let selectedSkillResource: SkillResourceContent | null = null;
   let skillResourcesError = '';
+  let skillImportPath = '';
+  let skillImportScope: 'global' | 'agent' = 'global';
+  let skillImportBusy = false;
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -464,6 +467,26 @@
       skillError = error instanceof Error ? error.message : 'Could not load installed skills.';
     } finally {
       skillsLoading = false;
+    }
+  }
+
+  async function importLocalSkill() {
+    if (!backendAvailable || skillImportBusy || !skillImportPath.trim()) return;
+    if (skillImportScope === 'agent' && !skillAgentId.trim()) {
+      skillError = 'Enter a valid Agent ID before installing an agent-local skill.';
+      return;
+    }
+    skillImportBusy = true;
+    skillError = '';
+    try {
+      const installed = await installSkillFromDirectory(skillImportPath.trim(), skillImportScope, skillImportScope === 'agent' ? skillAgentId.trim() : '');
+      skillImportPath = '';
+      await loadSkillData();
+      showNotice('Installed ' + installed.metadata.name + '. Review its instructions before enabling agent use.');
+    } catch (error) {
+      skillError = error instanceof Error ? error.message : 'Could not install local skill package.';
+    } finally {
+      skillImportBusy = false;
     }
   }
 
@@ -1182,7 +1205,16 @@
               <label for="skills-agent-id">Agent ID</label>
               <input id="skills-agent-id" bind:value={skillAgentId} maxlength="128" placeholder="e.g. agent-a" />
               <button class="subtle-button" disabled={!backendAvailable || skillsLoading || !skillAgentId.trim()} onclick={() => void loadSkillData()}>{skillsLoading ? 'Loading…' : 'Load assignments'}</button>
+            </div>            <div class="skills-agent-picker skill-import-row">
+              <label for="skill-import-path">Local skill folder</label>
+              <input id="skill-import-path" bind:value={skillImportPath} placeholder="Paste folder path containing SKILL.md" />
+              <select aria-label="Installation scope" bind:value={skillImportScope}>
+                <option value="global">Global</option>
+                <option value="agent">Agent-local</option>
+              </select>
+              <button class="subtle-button" disabled={!backendAvailable || skillImportBusy || !skillImportPath.trim() || skillsLoading} onclick={() => void importLocalSkill()}>{skillImportBusy ? 'Installing…' : 'Install folder'}</button>
             </div>
+            <p class="skills-manager-footnote">Import copies the selected folder into the Agent Hub managed skill storage. The source is left unchanged. New packages remain unreviewed; scripts are copied as inert files and are never run.</p>
             {#if skillError}<p class="skills-error" role="alert">{skillError}</p>{/if}
             {#if skillsLoading}
               <div class="empty-state">Loading installed skill metadata…</div>
