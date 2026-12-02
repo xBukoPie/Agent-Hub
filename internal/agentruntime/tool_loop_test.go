@@ -60,7 +60,9 @@ func TestRunTaskExecutesGrantedNativeToolAndContinuesModelTurn(t *testing.T) {
 		}
 		return providerservice.ChatToolGenerationResult{Status: "generated", Text: "The result is 42."}
 	})
-	result, err := runtime.RunTask(validInput())
+	input := validInput()
+	input.Consent = true // This test's fake provider requires explicit generation consent.
+	result, err := runtime.RunTask(input)
 	if err != nil { t.Fatal(err) }
 	if result.Status != "generated" || result.Output != "The result is 42." || generationCalls != 2 {
 		t.Fatalf("task result = %#v; generation calls = %d", result, generationCalls)
