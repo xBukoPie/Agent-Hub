@@ -125,4 +125,16 @@ func TestSendMessageAutoWithAttachmentsSelectsDeclaredVisionModel(t *testing.T) 
 		t.Fatalf("image attachment was not persisted: %#v", result.Conversation.Messages)
 	}
 	if chatRequests != 1 { t.Fatalf("chat requests = %d, want 1", chatRequests) }
+
+	// A later text-only turn in the same conversation must still require a
+	// vision-capable model because the earlier image remains in its history.
+	followup, err := service.SendMessage("vision-followup", result.Conversation.ID, "", "", "What about the background?", true)
+	if err != nil { t.Fatal(err) }
+	if followup.Status != "generated" || followup.SelectedModelID != "b-vision" {
+		t.Fatalf("image-bearing conversation follow-up selected an incompatible model: %#v", followup)
+	}
+	if !strings.Contains(requestBody, "\\"image_url\\"") || !strings.Contains(requestBody, attachments[0].DataURL) {
+		t.Fatalf("follow-up request omitted the prior image attachment: %s", requestBody)
+	}
+	if chatRequests != 2 { t.Fatalf("chat requests after follow-up = %d, want 2", chatRequests) }
 }
