@@ -471,6 +471,12 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 		result.Message = "Request cancelled before it was sent."
 		return result
 	}
+	policy = s.GetExecutionPolicy()
+	windowStart, windowEnd, _, windowErr = usageWindowBounds(string(policy.BudgetWindow), now)
+	if windowErr != nil {
+		result.Message = "Could not resolve current usage budget window: " + safeError(windowErr)
+		return result
+	}
 	decision, err := s.ledger.ReserveEstimate(policy, windowStart, windowEnd, estimate, consent)
 	if err != nil {
 		result.Message = "Could not evaluate and reserve execution usage: " + safeError(err)
@@ -706,6 +712,13 @@ func (s *Service) TestProviderModel(providerID, modelID string, consent bool) Mo
 	if !consent {
 		result.Status = "approval_required"
 		result.Message = "This test sends a generation request and may consume quota or incur charges. Explicit user confirmation is required."
+		return result
+	}
+	policy = s.GetExecutionPolicy()
+	windowStart, windowEnd, _, windowErr = usageWindowBounds(string(policy.BudgetWindow), now)
+	if windowErr != nil {
+		result.Status = "error"
+		result.Message = "Could not resolve current usage budget window: " + safeError(windowErr)
 		return result
 	}
 	decision, err = s.ledger.ReserveEstimate(policy, windowStart, windowEnd, estimate, true)
