@@ -244,7 +244,7 @@ func (p *Provider) GenerateWithTools(ctx context.Context, request modelgateway.G
 	}
 	messages := make([]chatMessage, 0, len(request.Messages))
 	for _, message := range request.Messages {
-		item := chatMessage{Role: string(message.Role), Content: message.Content, Name: message.Name, ToolCallID: message.ToolCallID}
+		item := chatMessage{Role: string(message.Role), Content: providerMessageContent(message), Name: message.Name, ToolCallID: message.ToolCallID}
 		for _, call := range message.ToolCalls {
 			item.ToolCalls = append(item.ToolCalls, chatToolCall{
 				ID: call.ID, Type: call.Type,
@@ -302,7 +302,7 @@ func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRe
 
 	messages := make([]chatMessage, 0, len(request.Messages))
 	for _, message := range request.Messages {
-		messages = append(messages, chatMessage{Role: string(message.Role), Content: message.Content})
+		messages = append(messages, chatMessage{Role: string(message.Role), Content: providerMessageContent(message)})
 	}
 	payload := chatCompletionRequest{
 		Model: request.Model.ID,
@@ -347,7 +347,7 @@ func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.Gene
 	}
 	messages := make([]chatMessage, 0, len(request.Messages))
 	for _, message := range request.Messages {
-		messages = append(messages, chatMessage{Role: string(message.Role), Content: message.Content})
+		messages = append(messages, chatMessage{Role: string(message.Role), Content: providerMessageContent(message)})
 	}
 	payload := chatCompletionRequest{
 		Model: request.Model.ID, Messages: messages,
@@ -421,7 +421,7 @@ func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.Gene
 		if data == "[DONE]" { return nil }
 		var event struct {
 			Choices []struct {
-				Delta struct { Content string `json:"content"` } `json:"delta"`
+				Delta struct { Content any `json:"content"` } `json:"delta"`
 			} `json:"choices"`
 			Usage *struct {
 				PromptTokens int `json:"prompt_tokens"`
@@ -579,6 +579,35 @@ func decodeHTTPError(status int, headers http.Header, data []byte) error {
 		Code: payload.Error.Code,
 		RetryAfter: headers.Get("Retry-After"),
 	}
+}
+
+type chatContentPart struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitempty"`
+	ImageURL *chatImageURL `json:"image_url,omitempty"`
+}
+
+type chatImageURL struct {
+	URL string `json:"url"`
+}
+
+// providerMessageContent preserves the string form for text-only turns and
+// uses the OpenAI-compatible content-parts form when images are attached.
+func providerMessageContent(message modelgateway.Message) any {
+	if len(message.Attachments) == 0 {
+		return message.Content
+	}
+	parts := make([]chatContentPart, 0, len(message.Attachments)+1)
+	if strings.TrimSpace(message.Content) != "" {
+		parts = append(parts, chatContentPart{Type:"text", Text:message.Content})
+	}
+	for _, attachment := range message.Attachments {
+		parts = append(parts, chatContentPart{
+			Type:"image_url",
+			ImageURL:&chatImageURL{URL:attachment.DataURL},
+		})
+	}
+	return parts
 }
 
 type chatMessage struct {
