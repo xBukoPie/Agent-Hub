@@ -537,7 +537,7 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 				ID: fallbackEstimateID, OccurredAt: fallbackNow,
 				ProviderID: providerID, ModelID: modelID,
 				Operation: "chat-stream-fallback", Source: usageledger.SourceEstimate,
-				Requests: 1, ExternalProvider: external, ExternalData: external,
+				Requests: 1, ExternalProvider: external, ExternalData: external, Cost: estimatedCost,
 			}
 			fallbackPolicy := s.GetExecutionPolicy()
 			fallbackStart, fallbackEnd, _, fallbackWindowErr := usageWindowBounds(string(fallbackPolicy.BudgetWindow), fallbackNow)
@@ -574,7 +574,7 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		response, err = adapter.Generate(ctx, request)
 	}
 	if err != nil {
-		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), modelgateway.TokenUsage{})
+		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), modelgateway.TokenUsage{}, estimatedCost)
 		result.Text = partial.String()
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 			result.Status = "cancelled"
@@ -586,11 +586,11 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 	}
 	if response.Text == "" { response.Text = partial.String() }
 	if strings.TrimSpace(response.Text) == "" {
-		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), response.Usage)
+		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), response.Usage, estimatedCost)
 		result.Message = "The provider returned an empty response."
 		return result
 	}
-	recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeSuccess, time.Since(generationStartedAt), response.Usage)
+	recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeSuccess, time.Since(generationStartedAt), response.Usage, estimatedCost)
 	result.Status = "generated"
 	result.Message = "Generation completed."
 	result.Text = response.Text
