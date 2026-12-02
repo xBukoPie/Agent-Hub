@@ -154,6 +154,30 @@ func (s *Service) ListInstalledSkills() ([]skills.InstalledSkill, error) {
 	return result, nil
 }
 
+// GetAgentSkillAssignments returns the stored overrides for one agent.
+// Missing assignment documents produce the default (all enabled) state.
+func (s *Service) GetAgentSkillAssignments(agentID string) (skills.AgentAssignments, error) {
+	if err := skills.ValidateAgentID(agentID); err != nil {
+		return skills.AgentAssignments{}, err
+	}
+	s.mu.RLock()
+	ready := s.ready
+	s.mu.RUnlock()
+	if !ready {
+		return skills.AgentAssignments{}, errors.New("skill service is not ready")
+	}
+	all, err := s.store.LoadAssignments()
+	if err != nil {
+		return skills.AgentAssignments{}, err
+	}
+	for _, assignment := range all {
+		if assignment.AgentID == agentID {
+			return assignment, nil
+		}
+	}
+	return skills.AgentAssignments{AgentID: agentID}, nil
+}
+
 // GetAgentSkills returns the effective metadata for an agent. It does not load
 // SKILL.md instruction bodies or execute any package content.
 func (s *Service) GetAgentSkills(agentID string) ([]skills.InstalledSkill, error) {
