@@ -224,10 +224,18 @@ func (l *Ledger) Evaluate(policy executionpolicy.Policy, start, end time.Time, p
 		block("token-budget-exceeded")
 	}
 	if policy.MaxEstimatedCost != nil && proposed.Cost != nil {
+		for unit := range projected.Costs {
+			if unit != policy.MaxEstimatedCost.Unit {
+				return Decision{}, ErrIncompatibleCostUnit
+			}
+		}
 		current := projected.Costs[policy.MaxEstimatedCost.Unit]
 		if current > policy.MaxEstimatedCost.Amount {
 			block("cost-budget-exceeded")
 		}
+	}
+	if decision.ApprovalRequired {
+		decision.Allowed = false
 	}
 	return decision, nil
 }
