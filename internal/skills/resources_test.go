@@ -1,0 +1,77 @@
+package skills
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestListAndReadSkillResources(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("---\nname: sample\ndescription: A sample skill.\n---\nInstructions."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "references"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "references", "guide.md"), []byte("Reference text."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resources, err := ListSkillResources(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resources) != 1 || resources[0].Path != "references/guide.md" || !resources[0].IsText {
+		t.Fatalf("unexpected resources: %#v", resources)
+	}
+	data, err := ReadSkillResource(root, "references/guide.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data.Bytes) != "Reference text." || data.Path != resources[0].Path || !data.IsText {
+		t.Fatalf("unexpected resource data: %#v", data)
+	}
+}
+
+func TestReadSkillResourceRejectsTraversalAndSkillInstructions(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("instructions"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range []string{"../secret.txt", "SKILL.md", filepath.ToSlash(outside), "references/../secret.txt", "references\\secret.txt"} {
+		if _, err := ReadSkillResource(root, candidate); err == nil {
+			t.Errorf("expected unsafe path %q to be rejected", candidate)
+		}
+	}
+}
+
+func TestReadSkillResourceRejectsSymlinkAndOversizedFile(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linked.txt")); err == nil {
+		if _, err := ReadSkillResource(root, "linked.txt"); err == nil {
+			t.Fatal("expected symbolic link to be rejected")
+		}
+	}
+
+	large := filepath.Join(root, "large.bin")
+	file, err := os.Create(large)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate(maxSkillResourceSize + 1); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	_ = file.Close()
+	if _, err := ReadSkillResource(root, "large.bin"); err == nil {
+		t.Fatal("expected oversized resource to be rejected")
+	}
+}
