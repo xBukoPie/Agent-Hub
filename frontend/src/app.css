@@ -1247,3 +1247,62 @@ html, body, #app {
   .agent-profile-fields { grid-template-columns: minmax(0, 1fr); }
   .agent-profile-fields label.wide { grid-column: auto; }
 }
+
+
+.agent-task-controls {
+  display: grid;
+  gap: 12px;
+}
+.agent-task-controls label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.agent-task-controls label > span {
+  color: var(--muted, #899391);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .09em;
+}
+.agent-task-controls select,
+.agent-task-controls textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border, rgba(255,255,255,.12));
+  border-radius: 9px;
+  color: inherit;
+  background: var(--surface-raised, rgba(0,0,0,.16));
+  font: inherit;
+}
+.agent-task-controls textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.agent-task-controls select:focus,
+.agent-task-controls textarea:focus {
+  outline: 2px solid var(--accent, #8bd5bd);
+  outline-offset: 1px;
+}
+.agent-task-output {
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-task-result {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.agent-task-result .section-toolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-task-result .section-toolbar small {
+  color: var(--muted, #899391);
+}
+@media (max-width: 760px) {
+  .agent-task-launcher { padding: 16px; }
+}
