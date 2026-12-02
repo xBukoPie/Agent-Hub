@@ -2,9 +2,11 @@ package chatservice
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -60,6 +62,67 @@ func TestSendMessageSupportsAutomaticRoutingAndPersistsSelectedModel(t *testing.
 	}
 	if len(result.Conversation.Messages) != 2 || result.Conversation.Messages[1].Content != "routed response" {
 		t.Fatalf("saved automatic conversation = %#v", result.Conversation)
+	}
+	if chatRequests != 1 { t.Fatalf("chat requests = %d, want 1", chatRequests) }
+}
+
+
+func TestSendMessageAutoWithAttachmentsSelectsDeclaredVisionModel(t *testing.T) {
+	chatRequests := 0
+	var requestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[
+				{"id":"a-text-only","context_length":32768,"architecture":{"input_modalities":["text"]}},
+				{"id":"b-vision","context_length":32768,"architecture":{"input_modalities":["text","image"]}}
+			]}`))
+		case "/v1/chat/completions":
+			chatRequests++
+			body, err := io.ReadAll(r.Body)
+			if err != nil { t.Errorf("read chat request: %v", err) }
+			requestBody = string(body)
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"vision response\"}}]}\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := providerservice.NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")),
+		testCredentials{}, nil, usageledger.New(), executionpolicy.Default(),
+	)
+	if err := provider.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := provider.SaveProvider(providerservice.SaveProviderInput{ID:"auto-vision",Name:"Auto Vision",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+
+	store, err := conversationstore.Open(filepath.Join(t.TempDir(), "conversations.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	service := New(store, provider)
+	attachments := []conversationstore.Attachment{{
+		Name:"sample.png", MIMEType:"image/png", DataURL:"data:image/png;base64,aGVsbG8=",
+	}}
+	preflight, err := service.SendMessageAutoWithAttachments("vision-preflight", "", "", "", "Describe this.", attachments, false)
+	if err != nil { t.Fatal(err) }
+	if preflight.Status != "approval_required" || preflight.SelectedProviderID != "auto-vision" || preflight.SelectedModelID != "b-vision" {
+		t.Fatalf("image-aware automatic preflight = %#v", preflight)
+	}
+	if chatRequests != 0 { t.Fatalf("sent %d image requests before approval", chatRequests) }
+
+	result, err := service.SendMessageAutoWithAttachments("vision-approved", "", preflight.SelectedProviderID, preflight.SelectedModelID, "Describe this.", attachments, true)
+	if err != nil { t.Fatal(err) }
+	if result.Status != "generated" || result.SelectedModelID != "b-vision" {
+		t.Fatalf("image-aware automatic generation = %#v", result)
+	}
+	if !strings.Contains(requestBody, "\"image_url\"") || !strings.Contains(requestBody, attachments[0].DataURL) {
+		t.Fatalf("selected vision model did not receive the image content part: %s", requestBody)
+	}
+	if len(result.Conversation.Messages) != 2 || len(result.Conversation.Messages[0].Attachments) != 1 {
+		t.Fatalf("image attachment was not persisted: %#v", result.Conversation.Messages)
 	}
 	if chatRequests != 1 { t.Fatalf("chat requests = %d, want 1", chatRequests) }
 }
