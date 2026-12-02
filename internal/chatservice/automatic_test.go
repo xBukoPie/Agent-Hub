@@ -133,7 +133,7 @@ func TestSendMessageAutoWithAttachmentsSelectsDeclaredVisionModel(t *testing.T) 
 	if followup.Status != "generated" || followup.SelectedModelID != "b-vision" {
 		t.Fatalf("image-bearing conversation follow-up selected an incompatible model: %#v", followup)
 	}
-	if !strings.Contains(requestBody, "\\"image_url\\"") || !strings.Contains(requestBody, attachments[0].DataURL) {
+	if !strings.Contains(requestBody, "\"image_url\"") || !strings.Contains(requestBody, attachments[0].DataURL) {
 		t.Fatalf("follow-up request omitted the prior image attachment: %s", requestBody)
 	}
 	if chatRequests != 2 { t.Fatalf("chat requests after follow-up = %d, want 2", chatRequests) }
