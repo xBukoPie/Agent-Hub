@@ -80,6 +80,15 @@ export type InstalledSkill = {
   trust: SkillTrust;
   installedAt: string;
 };
+export type SkillPreview = {
+  metadata: InstalledSkill['metadata'];
+  scope: SkillScope;
+  agentId?: string;
+  trust: SkillTrust;
+  instructions: string;
+  checksum: string;
+};
+
 export type AgentSkillAssignments = {
   agentId: string;
   globalEnabled?: Record<string, boolean>;
@@ -110,6 +119,18 @@ export async function setGlobalSkillEnabled(agentId: string, skillName: string, 
 
 export async function setAgentSkillEnabled(agentId: string, skillName: string, enabled: boolean): Promise<AgentSkillAssignments> {
   return await Call.ByName(`${skillService}.SetAgentSkillEnabled`, agentId, skillName, enabled) as AgentSkillAssignments;
+}
+
+export async function previewSkillInstructions(agentId: string, scope: SkillScope, skillName: string): Promise<SkillPreview> {
+  return await Call.ByName(`${skillService}.PreviewSkillInstructions`, agentId, scope, skillName) as SkillPreview;
+}
+
+export async function markSkillReviewed(agentId: string, scope: SkillScope, skillName: string, checksum: string): Promise<InstalledSkill> {
+  return await Call.ByName(`${skillService}.MarkSkillReviewed`, agentId, scope, skillName, checksum) as InstalledSkill;
+}
+
+export async function loadSkillInstructions(agentId: string, scope: SkillScope, skillName: string): Promise<SkillPreview> {
+  return await Call.ByName(`${skillService}.LoadSkillInstructions`, agentId, scope, skillName) as SkillPreview;
 }
 
 const service = 'github.com/xBukoPie/Agent-Hub/internal/appservice.Service';
