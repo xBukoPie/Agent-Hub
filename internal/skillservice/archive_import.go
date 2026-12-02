@@ -50,7 +50,19 @@ func (s *Service) ImportSkillFromZIP(archivePath string, scope skills.Scope, age
 	if err != nil {
 		return skills.InstalledSkill{}, err
 	}
-	item, err := s.installSkillFromDirectory(packageRoot, scope, agentID, "zip")
+	metadata, _, _, err := skills.LoadSkillPackage(packageRoot, "")
+	if err != nil {
+		return skills.InstalledSkill{}, fmt.Errorf("validate ZIP skill package: %w", err)
+	}
+	normalizedParent, err := os.MkdirTemp("", "agent-hub-skill-normalized-*")
+	if err != nil { return skills.InstalledSkill{}, err }
+	defer os.RemoveAll(normalizedParent)
+	normalizedRoot := filepath.Join(normalizedParent, metadata.Name)
+	if err := os.Mkdir(normalizedRoot, 0o700); err != nil { return skills.InstalledSkill{}, err }
+	if err := copySkillDirectory(packageRoot, normalizedRoot); err != nil {
+		return skills.InstalledSkill{}, fmt.Errorf("stage normalized ZIP package: %w", err)
+	}
+	item, err := s.installSkillFromDirectory(normalizedRoot, scope, agentID, "zip")
 	if err != nil {
 		return skills.InstalledSkill{}, err
 	}
