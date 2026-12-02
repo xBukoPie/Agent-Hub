@@ -22,8 +22,8 @@ func (s *ProfileService) ServiceStartup(_ context.Context, _ application.Service
 	if s == nil || s.store == nil {
 		return errors.New("agent profile storage is unavailable")
 	}
-	_, err := s.store.List()
-	return err
+	_, _ = s.store.List()
+	return nil
 }
 
 func (s *ProfileService) ListAgentProfiles() ([]AgentProfile, error) {
