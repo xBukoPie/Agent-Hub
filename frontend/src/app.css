@@ -1586,3 +1586,93 @@ html, body, #app {
   border-radius: 9px;
   background: var(--surface-raised);
 }
+
+
+/* Audio attachments in chat */
+.composer-audio-list {
+  display: grid;
+  gap: 9px;
+  padding: 11px 12px 0;
+}
+.composer-audio-item {
+  display: grid;
+  gap: 8px;
+  width: min(420px, 100%);
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.composer-audio-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+.composer-audio-heading > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-audio-heading > small {
+  color: var(--text-muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+.composer-audio-heading > button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.composer-audio-heading > button:hover {
+  color: var(--text-primary);
+  background: var(--surface);
+}
+.composer-audio-item audio,
+.chat-message-audio-item audio {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 34px;
+}
+.chat-message-audio {
+  display: grid;
+  gap: 9px;
+  max-width: min(440px, 100%);
+  margin: 0 0 10px;
+}
+.chat-message-audio-item {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.chat-message-audio-item > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-message-audio-item > small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
