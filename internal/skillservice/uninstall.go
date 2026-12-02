@@ -61,10 +61,9 @@ func (s *Service) UninstallSkill(agentID string, scope skills.Scope, skillName s
 	if err != nil {
 		return fmt.Errorf("load skill assignments before uninstall: %w", err)
 	}
-	cleanedAssignments := make([]skills.AgentAssignments, len(assignments))
-	copy(cleanedAssignments, assignments)
+	cleanedAssignments := cloneSkillAssignments(assignments)
 	for i := range cleanedAssignments {
-		if scope == skills.ScopeGlobal || cleanedAssignments[i].AgentID == item.AgentID {
+		if scope == skills.ScopeGlobal {
 			delete(cleanedAssignments[i].GlobalEnabled, skillName)
 		}
 		if scope == skills.ScopeAgent && cleanedAssignments[i].AgentID == item.AgentID {
@@ -166,4 +165,24 @@ func quarantineManagedDirectory(parent, target string) (string, error) {
 		return "", err
 	}
 	return temp, nil
+}
+
+func cloneSkillAssignments(source []skills.AgentAssignments) []skills.AgentAssignments {
+	cloned := make([]skills.AgentAssignments, len(source))
+	for i, assignment := range source {
+		cloned[i].AgentID = assignment.AgentID
+		if assignment.GlobalEnabled != nil {
+			cloned[i].GlobalEnabled = make(map[string]bool, len(assignment.GlobalEnabled))
+			for name, enabled := range assignment.GlobalEnabled {
+				cloned[i].GlobalEnabled[name] = enabled
+			}
+		}
+		if assignment.LocalEnabled != nil {
+			cloned[i].LocalEnabled = make(map[string]bool, len(assignment.LocalEnabled))
+			for name, enabled := range assignment.LocalEnabled {
+				cloned[i].LocalEnabled[name] = enabled
+			}
+		}
+	}
+	return cloned
 }
