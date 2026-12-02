@@ -80,6 +80,7 @@ func main() {
 		os.Exit(1)
 	}
 	var app *application.App
+	agentProfileService := agentruntime.NewProfileService(agentruntime.NewProfileStore(agentruntime.DefaultProfileStorePath(settingsPath)))
 	agentRuntimeService := agentruntime.New(skillService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) providerservice.ChatGenerationResult {
 		return providerservice.GenerateChatStream(providerService, ctx, providerID, modelID, messages, consent, onChunk)
 	}, func(name string, data any) {
@@ -103,6 +104,7 @@ func main() {
 			application.NewService(providerService),
 			application.NewService(chatService),
 			application.NewService(agentRuntimeService),
+			application.NewService(agentProfileService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
