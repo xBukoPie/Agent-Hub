@@ -2,7 +2,6 @@ package skillservice
 
 import (
 	"archive/zip"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -61,7 +60,7 @@ func (s *Service) ImportSkillFromZIP(archivePath string, scope skills.Scope, age
 // ImportSkillFromGitHub imports a public GitHub repository archive. Private
 // repositories are intentionally unsupported until Agent Hub's own GitHub
 // authorization and repository-scope controls are integrated.
-func (s *Service) ImportSkillFromGitHub(ctx context.Context, repositoryURL, ref string, scope skills.Scope, agentID string) (skills.InstalledSkill, error) {
+func (s *Service) ImportSkillFromGitHub(repositoryURL, ref string, scope skills.Scope, agentID string) (skills.InstalledSkill, error) {
 	owner, repository, err := parsePublicGitHubRepository(repositoryURL)
 	if err != nil {
 		return skills.InstalledSkill{}, err
@@ -74,7 +73,7 @@ func (s *Service) ImportSkillFromGitHub(ctx context.Context, repositoryURL, ref 
 		return skills.InstalledSkill{}, errors.New("invalid GitHub ref")
 	}
 	archiveURL := "https://codeload.github.com/" + owner + "/" + repository + "/zip/" + url.PathEscape(ref)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, archiveURL, nil)
+	request, err := http.NewRequest(http.MethodGet, archiveURL, nil)
 	if err != nil {
 		return skills.InstalledSkill{}, err
 	}
@@ -139,7 +138,7 @@ func parsePublicGitHubRepository(raw string) (string, string, error) {
 	}
 	for _, part := range parts {
 		decoded, decodeErr := url.PathUnescape(part)
-		if decodeErr != nil || decoded == "" || decoded == "." || decoded == ".." || strings.ContainsAny(decoded, "/\\") {
+		if decodeErr != nil || !validGitHubPathSegment(decoded) {
 			return "", "", errors.New("invalid GitHub repository URL")
 		}
 	}
@@ -237,4 +236,13 @@ func extractSkillArchive(reader *zip.Reader, destination string) (string, error)
 		return "", fmt.Errorf("%w: ZIP does not contain SKILL.md", skills.ErrInvalidSkillFile)
 	}
 	return root, nil
+}
+
+func validGitHubPathSegment(value string) bool {
+	if value == "" || value == "." || value == ".." { return false }
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' { continue }
+		return false
+	}
+	return true
 }
