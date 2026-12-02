@@ -14,7 +14,6 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
 	"github.com/xBukoPie/Agent-Hub/internal/provideradapter"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
-	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
 type fallbackTestFactory struct {
