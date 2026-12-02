@@ -126,6 +126,7 @@ func (s *Service) StageSkillUpdate(agentID string, scope skills.Scope, skillName
 	if proposedChecksum == currentChecksum {
 		if item.PendingUpdate != nil {
 			stageRoot := s.skillUpdateStageRoot(item)
+			if err := verifyRealDirectoryPath(s.root, filepath.Dir(stageRoot)); err != nil { return SkillUpdatePreview{}, err }
 			item.PendingUpdate = nil
 			registry.Skills[index] = item
 			if err := s.store.SaveRegistry(registry); err != nil {
