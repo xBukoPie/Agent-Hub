@@ -47,6 +47,41 @@ func TestGenerateChatStreamForwardsProviderChunks(t *testing.T) {
 	}
 }
 
+
+func TestGenerateChatFallsBackWhenStreamingIsExplicitlyUnsupported(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if requests == 1 {
+			w.Header().Set("Content-Type","application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_,_ = w.Write([]byte(`{"error":{"message":"streaming is not supported"}}`))
+			return
+		}
+		w.Header().Set("Content-Type","application/json")
+		_,_ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"content":"ordinary response"}}]}`))
+	}))
+	defer server.Close()
+
+	service := NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(),"providers.json")),
+		memoryCredentials{},nil,usageledger.New(),executionpolicy.Default(),
+	)
+	if err := service.ServiceStartup(context.Background(),application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _,err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+
+	var chunks []string
+	result := service.GenerateChatStream(context.Background(),"test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},true,func(chunk string) {
+		chunks = append(chunks,chunk)
+	})
+	if result.Status != "generated" || result.Text != "ordinary response" {
+		t.Fatalf("result = %#v",result)
+	}
+	if requests != 2 || len(chunks) != 1 || chunks[0] != result.Text {
+		t.Fatalf("requests = %d, chunks = %#v",requests,chunks)
+	}
+}
+
 func TestGenerateChatRequiresApprovalBeforeSendingUnknownCostRequest(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
