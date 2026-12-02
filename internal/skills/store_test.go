@@ -122,11 +122,23 @@ func TestStoreRejectsMalformedAndFutureDocuments(t *testing.T) {
 	if _, err := store.LoadRegistry(); !errors.Is(err, ErrInvalidRegistry) {
 		t.Fatalf("expected unsupported registry version error, got %v", err)
 	}
+	if err := os.WriteFile(store.RegistryPath(), []byte(`{"skills":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.LoadRegistry(); !errors.Is(err, ErrInvalidRegistry) {
+		t.Fatalf("expected missing registry schema version error, got %v", err)
+	}
 	if err := os.WriteFile(store.AssignmentsPath(), []byte(`{"schemaVersion":1,"assignments":[],"unexpected":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.LoadAssignments(); err == nil {
 		t.Fatal("expected unknown assignments field to be rejected")
+	}
+	if err := os.WriteFile(store.AssignmentsPath(), []byte(`{"assignments":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.LoadAssignments(); !errors.Is(err, ErrInvalidAssignments) {
+		t.Fatalf("expected missing assignments schema version error, got %v", err)
 	}
 }
 
