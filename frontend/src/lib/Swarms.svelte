@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus, Save, Play, RefreshCw, Trash2, X, ChevronDown, ChevronRight, ShieldCheck, Clock3, CheckCircle2, AlertCircle, PauseCircle, Bot, GitBranch, ArrowUp, ArrowDown, FileText } from '@lucide/svelte';
+  import { Plus, Save, Play, RefreshCw, Trash2, X, ChevronDown, ChevronRight, ShieldCheck, Clock3, CheckCircle2, AlertCircle, PauseCircle, Bot, GitBranch, ArrowUp, ArrowDown, FileText, Sparkles } from '@lucide/svelte';
   import {
-    listAgentProfiles, listSwarmDefinitions, saveSwarmDefinition, deleteSwarmDefinition,
+    listAgentProfiles, listSwarmDefinitions, saveSwarmDefinition, deleteSwarmDefinition, generateSwarmPlan,
     listSwarmRuns, startSwarmRun, continueSwarmRun, cancelSwarmRun, getTaskHistory,
     getSwarmPendingToolApproval, approveToolTask, rejectToolTask,
-    type AgentProfile, type SwarmDefinition, type SwarmTask, type SwarmRun, type PendingToolApproval, type TaskHistoryRecord
+    type AgentProfile, type SwarmDefinition, type SwarmTask, type SwarmRun, type PendingToolApproval, type TaskHistoryRecord, type SwarmPlanResult
   } from './backend';
 
   let profiles: AgentProfile[] = [];
@@ -26,6 +26,13 @@
   let taskDetailOpenId = '';
   let expandedRunId = '';
   let showEditor = false;
+  let showPlanner = false;
+  let planningGoal = '';
+  let planningMemberIds: string[] = [];
+  let planningCoordinatorId = '';
+  let planningBusy = false;
+  let planningResult: SwarmPlanResult | null = null;
+  let planningError = '';
   let polling: ReturnType<typeof setInterval> | undefined;
 
   function emptyDefinition(): SwarmDefinition {
@@ -39,6 +46,8 @@
   $: selectedDefinition = definitions.find((item) => item.id === selectedDefinitionId) ?? null;
   $: selectedRun = runs.find((item) => item.id === selectedRunId) ?? null;
   $: eligibleProfiles = profiles.filter((profile) => draft.memberIds.includes(profile.id));
+  $: planningCoordinators = profiles.filter((profile) => planningMemberIds.includes(profile.id) && !!profile.providerId?.trim() && !!profile.modelId?.trim());
+  $: selectedPlanningCoordinator = profiles.find((profile) => profile.id === planningCoordinatorId) ?? null;
 
   onMount(() => {
     void refreshAll();
@@ -90,6 +99,66 @@
     } catch {
       pendingApproval = null;
       pendingApprovalTaskId = '';
+    }
+  }
+
+  function openPlanner() {
+    planningGoal = '';
+    planningMemberIds = [];
+    planningCoordinatorId = '';
+    planningResult = null;
+    planningError = '';
+    planningBusy = false;
+    showPlanner = true;
+  }
+
+  function togglePlanningMember(agentId: string, checked: boolean) {
+    if (checked && planningMemberIds.length < 6) {
+      planningMemberIds = [...planningMemberIds, agentId];
+    } else {
+      planningMemberIds = planningMemberIds.filter((id) => id !== agentId);
+    }
+    if (!planningMemberIds.includes(planningCoordinatorId)) {
+      const nextCoordinator = profiles.find((profile) =>
+        planningMemberIds.includes(profile.id) && !!profile.providerId?.trim() && !!profile.modelId?.trim()
+      );
+      planningCoordinatorId = nextCoordinator?.id ?? '';
+    }
+  }
+
+  async function requestGeneratedPlan(consent = false) {
+    if (!planningGoal.trim() || planningMemberIds.length === 0 || !planningCoordinatorId || planningBusy) return;
+    planningBusy = true;
+    planningError = '';
+    planningResult = null;
+    try {
+      const result = await generateSwarmPlan(
+        planningGoal.trim(),
+        [...planningMemberIds],
+        planningCoordinatorId,
+        consent
+      );
+      planningResult = result;
+      if (result.status === 'approval_required') return;
+      if (result.status !== 'generated' || !result.plan) {
+        planningError = result.message || 'The coordinator could not generate a valid plan.';
+        return;
+      }
+      draft = {
+        id: makeId('swarm'),
+        name: result.plan.name,
+        description: result.plan.description || planningGoal.trim(),
+        memberIds: [...planningMemberIds],
+        tasks: result.plan.tasks.map((task) => ({ ...task, dependsOn: [...(task.dependsOn ?? [])] }))
+      };
+      editing = false;
+      showPlanner = false;
+      showEditor = true;
+      notice = 'AI plan generated. Review and edit every task before saving.';
+    } catch (cause) {
+      planningError = cause instanceof Error ? cause.message : 'Could not generate a swarm plan.';
+    } finally {
+      planningBusy = false;
     }
   }
 
@@ -266,6 +335,7 @@
   <div class="swarm-page-heading">
     <div><span class="swarm-eyebrow">COLLABORATIVE EXECUTION</span><h1>Swarm workspace</h1><p>Build reusable teams from saved agents, define task dependencies, and monitor controlled sequential runs.</p></div>
     <div class="swarm-heading-actions">
+      <button class="swarm-button secondary" disabled={loading || profiles.length === 0} onclick={openPlanner}><Sparkles size={15}/> Generate with AI</button>
       <button class="swarm-button secondary" disabled={loading} onclick={() => void refreshAll()}><RefreshCw size={15}/> Refresh</button>
       <button class="swarm-button primary" disabled={loading || profiles.length === 0} onclick={startNewDefinition}><Plus size={16}/> New swarm</button>
     </div>
@@ -387,6 +457,59 @@
     {/if}
   {/if}
 
+  {#if showPlanner}
+    <div class="swarm-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget && !planningBusy) showPlanner = false; }}>
+      <dialog open class="swarm-editor-modal swarm-planner-modal" aria-modal="true" aria-labelledby="swarm-planner-title">
+        <header>
+          <div><span class="swarm-eyebrow">COORDINATOR PLANNING</span><h2 id="swarm-planner-title">Generate a task graph</h2><p>Describe the outcome. The coordinator will propose tasks for the agents you select.</p></div>
+          <button class="swarm-icon-button" title="Close planner" aria-label="Close planner" disabled={planningBusy} onclick={() => showPlanner = false}><X size={17}/></button>
+        </header>
+        <div class="swarm-editor-body">
+          <label class="swarm-field"><span>GOAL / DESIRED OUTCOME</span><textarea bind:value={planningGoal} rows="4" maxlength="8192" placeholder="Example: Research a game concept, define its core loop, and prepare a concise development plan."></textarea></label>
+          <div class="swarm-field">
+            <span>TEAM MEMBERS · SELECT 1–6 SAVED AGENTS</span>
+            <div class="swarm-agent-picker">
+              {#each profiles as profile}
+                <label>
+                  <input type="checkbox" checked={planningMemberIds.includes(profile.id)} disabled={planningBusy || (!planningMemberIds.includes(profile.id) && planningMemberIds.length >= 6)} onchange={(event) => togglePlanningMember(profile.id, event.currentTarget.checked)}/>
+                  <span><strong>{profile.name}</strong><small>{profile.description || profile.id}</small></span>
+                </label>
+              {/each}
+            </div>
+          </div>
+          <label class="swarm-field">
+            <span>COORDINATOR AGENT</span>
+            <select bind:value={planningCoordinatorId} disabled={planningBusy || planningCoordinators.length === 0}>
+              <option value="">Select a configured coordinator</option>
+              {#each planningCoordinators as profile}
+                <option value={profile.id}>{profile.name} · {profile.providerId}/{profile.modelId}</option>
+              {/each}
+            </select>
+            {#if planningMemberIds.length > 0 && planningCoordinators.length === 0}
+              <small class="swarm-planner-help">None of the selected agents has both a provider and model configured. Configure one in Agents, then select it as coordinator.</small>
+            {/if}
+          </label>
+          <p class="swarm-boundary-note"><ShieldCheck size={15}/> The selected coordinator receives your goal and team roster through its configured provider/model. Planning may consume quota or incur charges. Existing pricing, usage, and provider-consent policies still apply.</p>
+          {#if planningResult?.status === 'approval_required'}
+            <div class="swarm-planner-consent">
+              <span class="swarm-eyebrow">PROVIDER CONSENT REQUIRED</span>
+              <strong>{planningResult.providerId || selectedPlanningCoordinator?.providerId} / {planningResult.modelId || selectedPlanningCoordinator?.modelId}</strong>
+              <p>{planningResult.message || 'The provider requires explicit approval before the coordinator can generate a plan.'}</p>
+              <button class="swarm-button primary" disabled={planningBusy} onclick={() => void requestGeneratedPlan(true)}>{planningBusy ? 'Requesting…' : 'Approve provider use & generate plan'}</button>
+            </div>
+          {:else if planningResult?.status === 'generated'}
+            <div class="swarm-notice">{planningResult.message}</div>
+          {/if}
+          {#if planningError}<div class="swarm-alert" role="alert">{planningError}</div>{/if}
+        </div>
+        <footer>
+          <button class="swarm-button secondary" disabled={planningBusy} onclick={() => showPlanner = false}>Cancel</button>
+          <button class="swarm-button primary" disabled={planningBusy || !planningGoal.trim() || planningMemberIds.length === 0 || !planningCoordinatorId} onclick={() => void requestGeneratedPlan(false)}>{planningBusy ? 'Generating…' : 'Generate task plan'}</button>
+        </footer>
+      </dialog>
+    </div>
+  {/if}
+
   {#if showEditor}
     <div class="swarm-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) showEditor = false; }}>
       <dialog open class="swarm-editor-modal" aria-modal="true" aria-labelledby="swarm-editor-title">
@@ -479,7 +602,7 @@
   .swarm-boundary-note{display:flex;gap:8px;align-items:flex-start;margin:0;padding:12px 15px;border-top:1px solid #29352e;color:#9eae9f;font-size:9px;line-height:1.5}.swarm-boundary-note :global(svg){flex:none;color:#9fc18b}
   .swarm-modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:#050908bd}
   .swarm-editor-modal{position:relative;margin:0;padding:0;color:inherit;display:flex;flex-direction:column;width:min(760px,100%);max-height:min(92vh,900px);border:1px solid #3a4940;border-radius:12px;background:#111916;box-shadow:0 24px 80px #0009}
-  .swarm-editor-modal>header p{margin:5px 0 0;color:#87948b;font-size:10px}.swarm-editor-body{overflow:auto;padding:15px;display:flex;flex-direction:column;gap:14px}.swarm-editor-modal>footer{display:flex;justify-content:flex-end;gap:8px;padding:13px 15px;border-top:1px solid #303b35}
+  .swarm-editor-modal>header p{margin:5px 0 0;color:#87948b;font-size:10px}.swarm-editor-body{overflow:auto;padding:15px;display:flex;flex-direction:column;gap:14px}.swarm-editor-modal>footer{display:flex;justify-content:flex-end;gap:8px;padding:13px 15px;border-top:1px solid #303b35}.swarm-planner-modal{width:min(680px,100%)}.swarm-planner-help{color:#e3c18a;font-size:9px;line-height:1.5}.swarm-planner-consent{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid #655238;border-radius:8px;background:#241f17}.swarm-planner-consent strong{font-size:11px;color:#e8ddc7}.swarm-planner-consent p{margin:0;color:#c5bda9;font-size:10px;line-height:1.5}
   .swarm-field{display:flex;flex-direction:column;gap:6px;min-width:0}.swarm-field>span{font:8px var(--mono,monospace);letter-spacing:.7px;color:#8c9b90}.swarm-field input,.swarm-field textarea,.swarm-field select{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #344239;border-radius:7px;background:#0d1411;color:#e2ebe3;font:inherit;font-size:11px;outline:none}.swarm-field input:focus,.swarm-field textarea:focus,.swarm-field select:focus{border-color:#91b77b;box-shadow:0 0 0 2px #91b77b24}.swarm-field textarea{resize:vertical;line-height:1.5}
   .swarm-agent-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.swarm-agent-picker label{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid #2e3b33;border-radius:7px;background:#151d19;min-width:0}.swarm-agent-picker label span{display:flex;flex-direction:column;gap:3px;min-width:0}.swarm-agent-picker strong{font-size:10px}.swarm-agent-picker small{font-size:8px;color:#89968d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.swarm-agent-picker input,.swarm-dependency-picker input{accent-color:#a6c98c}
   .swarm-task-editor-heading{display:flex;align-items:center;justify-content:space-between}.swarm-task-editor-heading h3{margin:4px 0 0;font-size:14px}.swarm-task-editor{display:flex;flex-direction:column;gap:11px;padding:12px;border:1px solid #354239;border-radius:9px;background:#151d19}.swarm-task-editor>header{display:flex;justify-content:space-between;align-items:center}.swarm-task-editor>header strong{font-size:11px;color:#b9d1ad}
