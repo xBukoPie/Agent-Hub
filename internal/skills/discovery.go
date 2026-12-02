@@ -3,6 +3,7 @@ package skills
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -165,7 +166,7 @@ func readRegularFileWithoutSymlink(path string) ([]byte, error) {
 	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
 		return nil, fmt.Errorf("%w: file changed while opening: %s", ErrUnsafeSkillPath, path)
 	}
-	data, err := os.ReadFile(path)
+	data, err := io.ReadAll(io.LimitReader(file, maxSkillFileSize+1))
 	if err != nil {
 		return nil, err
 	}
