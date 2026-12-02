@@ -24,6 +24,7 @@ type pendingToolTask struct {
 	totalCalls int
 	seenCallIDs map[string]struct{}
 	result toolLoopResult
+	skills []SkillActivation
 	busy bool
 }
 
@@ -290,11 +291,16 @@ func (s *Service) finishPendingToolTask(taskID string, state *pendingToolTask, s
 }
 
 func (s *Service) taskResultFromLoop(state *pendingToolTask, result toolLoopResult) TaskResult {
+	if result.Status != "approval_required" {
+		s.mu.Lock()
+		delete(s.pendingToolTasks, state.input.TaskID)
+		s.mu.Unlock()
+	}
 	return TaskResult{
 		TaskID: state.input.TaskID, AgentID: state.input.AgentID, AgentName: state.input.AgentName,
 		ProviderID: state.input.ProviderID, ModelID: state.input.ModelID,
 		Status: result.Status, Message: result.Message, Output: result.Output, PartialOutput: result.PartialOutput,
-		Skills: []SkillActivation{}, InputTokens: result.InputTokens, OutputTokens: result.OutputTokens,
+		Skills: append([]SkillActivation(nil), state.skills...), InputTokens: result.InputTokens, OutputTokens: result.OutputTokens,
 		StartedAt: time.Now().UTC(), FinishedAt: time.Now().UTC(), ToolExecutions: result.ToolExecutions,
 	}
 }
