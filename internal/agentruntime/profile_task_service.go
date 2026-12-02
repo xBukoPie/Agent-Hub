@@ -21,20 +21,20 @@ type ProfileTaskInput struct {
 	Consent bool `json:"consent"`
 }
 
-// ProfileTaskService is the only task-launch path exposed to the UI. It
-// resolves the profile on the backend so callers cannot substitute agent
-// instructions or skill assignments in the request.
+// ProfileTaskService resolves saved profile configuration and persists the
+// lifecycle and result of each task before returning it to the frontend.
 type ProfileTaskService struct {
 	profiles *ProfileStore
 	runtime *Service
+	history *TaskHistoryStore
 }
 
-func NewProfileTaskService(profiles *ProfileStore, runtime *Service) *ProfileTaskService {
-	return &ProfileTaskService{profiles: profiles, runtime: runtime}
+func NewProfileTaskService(profiles *ProfileStore, runtime *Service, history *TaskHistoryStore) *ProfileTaskService {
+	return &ProfileTaskService{profiles: profiles, runtime: runtime, history: history}
 }
 
 func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult, error) {
-	if s == nil || s.profiles == nil || s.runtime == nil {
+	if s == nil || s.profiles == nil || s.runtime == nil || s.history == nil {
 		return TaskResult{}, errors.New("profile task service is unavailable")
 	}
 	agentID := strings.TrimSpace(input.AgentID)
@@ -56,17 +56,42 @@ func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult,
 	if providerID == "" || modelID == "" {
 		return TaskResult{}, ErrProfileModelRequired
 	}
-	return s.runtime.RunTask(RunTaskInput{
-		TaskID: input.TaskID,
+	runInput := RunTaskInput{
+		TaskID: strings.TrimSpace(input.TaskID),
 		AgentID: profile.ID,
 		AgentName: profile.Name,
 		AgentInstructions: profile.Instructions,
 		ProviderID: providerID,
 		ModelID: modelID,
-		Task: input.Task,
+		Task: strings.TrimSpace(input.Task),
 		SkillNames: append([]string(nil), profile.SkillNames...),
 		Consent: input.Consent,
-	})
+	}
+	if err := validateInput(runInput); err != nil {
+		return TaskResult{}, err
+	}
+	record := TaskHistorySummary{
+		TaskID: runInput.TaskID,
+		AgentID: profile.ID,
+		AgentName: profile.Name,
+		ProviderID: providerID,
+		ModelID: modelID,
+		Task: runInput.Task,
+	}
+	if err := s.history.StartOrResume(record, input.Consent); err != nil {
+		return TaskResult{}, err
+	}
+	result, runErr := s.runtime.RunTask(runInput)
+	if finishErr := s.history.Finish(runInput.TaskID, result, runErr); finishErr != nil {
+		if runErr != nil {
+			return result, errors.Join(runErr, errors.New("task history could not be finalized: "+finishErr.Error()))
+		}
+		return result, errors.New("task execution returned, but its history could not be finalized: " + finishErr.Error())
+	}
+	if runErr != nil {
+		return result, runErr
+	}
+	return result, nil
 }
 
 func (s *ProfileTaskService) CancelProfileTask(taskID string) bool {
