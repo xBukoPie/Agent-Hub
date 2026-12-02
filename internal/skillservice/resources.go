@@ -32,7 +32,17 @@ func (s *Service) ListSkillResources(agentID string, scope skills.Scope, skillNa
 	if err != nil {
 		return nil, err
 	}
-	return skills.ListSkillResources(item.Root)
+	resources, err := skills.ListSkillResources(item.Root)
+	if err != nil {
+		if verifyErr := s.verifyResourcePackage(agentID, scope, skillName, item); verifyErr != nil {
+			return nil, verifyErr
+		}
+		return nil, err
+	}
+	if err := s.verifyResourcePackage(agentID, scope, skillName, item); err != nil {
+		return nil, err
+	}
+	return resources, nil
 }
 
 // ReadSkillResource returns one explicitly requested resource from an enabled,
@@ -50,17 +60,15 @@ func (s *Service) ReadSkillResource(agentID string, scope skills.Scope, skillNam
 	}
 	resource, err := skills.ReadSkillResource(item.Root, relativePath)
 	if err != nil {
+		if verifyErr := s.verifyResourcePackage(agentID, scope, skillName, item); verifyErr != nil {
+			return SkillResourceContent{}, verifyErr
+		}
 		return SkillResourceContent{}, err
 	}
-
 	// Re-hash after reading to avoid returning a file that changed during the
 	// resource read. Any detected change invalidates the prior review.
-	metadata, _, checksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
-	if err != nil {
-		return SkillResourceContent{}, s.invalidateResourceTrust(agentID, scope, skillName, err)
-	}
-	if checksum != item.Checksum || !reflect.DeepEqual(metadata, item.Metadata) {
-		return SkillResourceContent{}, s.invalidateResourceTrust(agentID, scope, skillName, ErrSkillPackageChanged)
+	if err := s.verifyResourcePackage(agentID, scope, skillName, item); err != nil {
+		return SkillResourceContent{}, err
 	}
 
 	content := string(resource.Bytes)
@@ -89,14 +97,21 @@ func (s *Service) verifiedSkillForResource(agentID string, scope skills.Scope, s
 	if err := s.ensureAssigned(agentID, item); err != nil {
 		return skills.InstalledSkill{}, -1, skills.Registry{}, err
 	}
-	metadata, _, checksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
-	if err != nil {
-		return skills.InstalledSkill{}, -1, skills.Registry{}, s.invalidateResourceTrust(agentID, scope, skillName, err)
-	}
-	if checksum != item.Checksum || !reflect.DeepEqual(metadata, item.Metadata) {
-		return skills.InstalledSkill{}, -1, skills.Registry{}, s.invalidateResourceTrust(agentID, scope, skillName, ErrSkillPackageChanged)
+	if err := s.verifyResourcePackage(agentID, scope, skillName, item); err != nil {
+		return skills.InstalledSkill{}, -1, skills.Registry{}, err
 	}
 	return item, index, registry, nil
+}
+
+func (s *Service) verifyResourcePackage(agentID string, scope skills.Scope, skillName string, item skills.InstalledSkill) error {
+	metadata, _, checksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
+	if err != nil {
+		return s.invalidateResourceTrust(agentID, scope, skillName, err)
+	}
+	if checksum != item.Checksum || !reflect.DeepEqual(metadata, item.Metadata) {
+		return s.invalidateResourceTrust(agentID, scope, skillName, ErrSkillPackageChanged)
+	}
+	return nil
 }
 
 func (s *Service) invalidateResourceTrust(agentID string, scope skills.Scope, skillName string, cause error) error {
