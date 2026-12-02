@@ -16,6 +16,7 @@ import (
 const maxTaskHistoryRecords = 1000
 
 var ErrTaskHistoryNotFound = errors.New("agent task history record not found")
+var ErrTaskAlreadyExists = errors.New("agent task ID already exists and cannot be reused")
 
 type TaskHistoryEvent struct {
 	ID int64 `json:"id"`
