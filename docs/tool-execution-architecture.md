@@ -17,7 +17,7 @@ Each registered tool has:
 - An optional approval requirement and explicit cost estimate.
 - A bounded timeout from 1 ms to 120 seconds.
 
-Registration rejects duplicate IDs, invalid metadata, invalid schemas, missing validators/handlers, and invalid cost estimates. Runtime input rejects unknown fields, malformed JSON, trailing JSON values, and payloads larger than 1 MiB. The typed validation callback remains responsible for required fields and domain-specific constraints; the advertised JSON schema is not treated as a substitute for runtime validation.
+Registration rejects duplicate IDs, invalid metadata, invalid schemas, missing validators/handlers, and invalid cost estimates. Runtime input rejects non-object JSON, unknown fields, malformed JSON, trailing JSON values, and payloads larger than 1 MiB. The typed validation callback remains responsible for required fields and domain-specific constraints; the advertised JSON schema is not treated as a substitute for runtime validation. Tool registration is compiled application code only; skills and model output cannot add handlers. Handlers are not sandboxed in this increment, and the declared timeout is validated metadata rather than an enforced runtime deadline until the invocation path exists.
 
 ## Per-agent permissions
 
