@@ -643,6 +643,154 @@ func providerUsesExternalService(provider providerconfig.Provider) bool {
 	return true
 }
 
+// ChatToolGenerationResult represents one provider turn that may contain
+// text or native function calls. Each turn is independently usage-accounted.
+type ChatToolGenerationResult struct {
+	Status string `json:"status"`
+	Message string `json:"message"`
+	Text string `json:"text,omitempty"`
+	ToolCalls []modelgateway.ToolCall `json:"toolCalls,omitempty"`
+	InputTokens int `json:"inputTokens,omitempty"`
+	OutputTokens int `json:"outputTokens,omitempty"`
+}
+
+// GenerateChatWithTools uses only adapters that explicitly implement the
+// optional native tool-calling contract. It never falls back to text-only
+// generation after a tool-capability mismatch.
+func (s *Service) GenerateChatWithTools(parent context.Context, providerID, modelID string, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool) ChatToolGenerationResult {
+	result := ChatToolGenerationResult{Status: "error", ToolCalls: []modelgateway.ToolCall{}}
+	if s == nil || s.ledger == nil {
+		result.Message = "Provider usage service is unavailable."
+		return result
+	}
+	if parent == nil { parent = context.Background() }
+	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
+	defer cancel()
+	if strings.TrimSpace(modelID) == "" || len(messages) == 0 {
+		result.Message = "A model and at least one message are required."
+		return result
+	}
+	if len(messages) > 101 || len(tools) == 0 || len(tools) > 16 {
+		result.Message = "Tool-enabled requests exceed the supported message or tool count."
+		return result
+	}
+	inputBytes := 0
+	for _, message := range messages {
+		if len(message.Content) > 1_000_000 || len(message.ToolCalls) > 16 {
+			result.Message = "A message exceeds the supported size or tool-call count."
+			return result
+		}
+		inputBytes += len(message.Content)
+		if inputBytes > 1_000_000 {
+			result.Message = "Conversation context exceeds the 1 MB request limit."
+			return result
+		}
+	}
+	toolBytes := 0
+	for _, tool := range tools {
+		if tool.Type != "function" || strings.TrimSpace(tool.Function.Name) == "" || len(tool.Function.Parameters) == 0 {
+			result.Message = "A tool definition is invalid."
+			return result
+		}
+		toolBytes += len(tool.Function.Parameters) + len(tool.Function.Description) + len(tool.Function.Name)
+		if toolBytes > 128*1024 {
+			result.Message = "Tool definitions exceed the 128 KiB request limit."
+			return result
+		}
+	}
+	provider, ok := s.get(providerID)
+	if !ok { result.Status = "not_found"; result.Message = "Provider not found."; return result }
+	if !provider.Enabled { result.Status = "blocked"; result.Message = "The selected provider is disabled."; return result }
+	adapter, err := s.adapter(provider)
+	if err != nil { result.Message = safeError(err); return result }
+	toolProvider, ok := adapter.(modelgateway.ToolCallingProvider)
+	if !ok {
+		result.Status = "unsupported"
+		result.Message = "The selected provider adapter does not support native tool calling."
+		return result
+	}
+	select {
+	case s.executionGate <- struct{}{}:
+		defer func(){ <-s.executionGate }()
+	case <-ctx.Done():
+		result.Status = "cancelled"; result.Message = "Request cancelled before it was sent."; return result
+	}
+	inputEstimate := (inputBytes + toolBytes + 3) / 4
+	if inputEstimate < 1 { inputEstimate = 1 }
+	const maxOutputTokens = 1024
+	estimateID, err := usageRecordID()
+	if err != nil { result.Message = "Could not create a usage record ID."; return result }
+	now := time.Now().UTC()
+	external := providerUsesExternalService(provider)
+	estimate := usageledger.Record{
+		ID: estimateID, OccurredAt: now, ProviderID: providerID, ModelID: modelID,
+		Operation: "agent-tool-chat", Source: usageledger.SourceEstimate, Requests: 1,
+		InputTokens: int64(inputEstimate), OutputTokens: maxOutputTokens,
+		ExternalProvider: external, ExternalData: external,
+	}
+	policy := s.GetExecutionPolicy()
+	start, end, _, err := usageWindowBounds(string(policy.BudgetWindow), now)
+	if err != nil { result.Message = "Could not resolve usage budget window: " + safeError(err); return result }
+	policy = s.GetExecutionPolicy()
+	start, end, _, err = usageWindowBounds(string(policy.BudgetWindow), now)
+	if err != nil { result.Message = "Could not resolve current usage budget window: " + safeError(err); return result }
+	reservation, err := s.ledger.ReserveEstimate(policy, start, end, estimate, consent)
+	if err != nil { result.Message = "Could not reserve estimated usage: " + safeError(err); return result }
+	if reservation.Blocked {
+		result.Status = "blocked"; result.Message = "Execution policy blocked this request: " + strings.Join(reservation.Reasons, ", "); return result
+	}
+	if reservation.ApprovalRequired && !consent {
+		result.Status = "approval_required"; result.Message = "This provider request requires user approval before it is sent."; return result
+	}
+	if ctx.Err() != nil {
+		if releaseErr := recordUnsentUsageReservation(s.ledger, estimateID, providerID, modelID, "agent-tool-chat", external); releaseErr != nil && s.logger != nil {
+			s.logger.Error("failed to release cancelled tool-chat reservation", "provider_id", providerID, "error", releaseErr)
+		}
+		result.Status = "cancelled"; result.Message = "Request cancelled before it was sent."; return result
+	}
+	maxTokens := maxOutputTokens
+	response, err := toolProvider.GenerateWithTools(ctx, modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID: modelgateway.ProviderID(providerID), ID: modelID},
+		Messages: messages, MaxOutputTokens: &maxTokens, Tools: tools, ToolChoice: "auto",
+	})
+	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+			result.Status = "cancelled"; result.Message = "Request cancelled. The provider may already have processed it."; return result
+		}
+		result.Message = safeError(err); return result
+	}
+	if len(response.ToolCalls) > 8 {
+		result.Message = "The model returned more than the 8-call per-turn limit."; return result
+	}
+	if strings.TrimSpace(response.Text) == "" && len(response.ToolCalls) == 0 {
+		result.Message = "The provider returned neither text nor tool calls."; return result
+	}
+	if response.Usage.InputTokens > 0 || response.Usage.OutputTokens > 0 {
+		actualID, idErr := usageRecordID()
+		if idErr == nil {
+			actual := usageledger.Record{
+				ID: actualID, SupersedesID: estimateID, OccurredAt: time.Now().UTC(),
+				ProviderID: providerID, ModelID: modelID, Operation: "agent-tool-chat",
+				Source: usageledger.SourceActual, Requests: 1,
+				InputTokens: int64(response.Usage.InputTokens), OutputTokens: int64(response.Usage.OutputTokens),
+				ExternalProvider: external, ExternalData: external,
+			}
+			if appendErr := s.ledger.Append(actual); appendErr != nil && s.logger != nil {
+				s.logger.Error("failed to record actual tool-chat usage", "provider_id", providerID, "model_id", modelID, "error", appendErr)
+			}
+		} else if s.logger != nil {
+			s.logger.Error("failed to create actual tool-chat usage record ID", "provider_id", providerID, "error", idErr)
+		}
+	}
+	result.Status = "generated"
+	result.Message = "Tool-enabled generation completed."
+	result.Text = response.Text
+	result.ToolCalls = response.ToolCalls
+	result.InputTokens = response.Usage.InputTokens
+	result.OutputTokens = response.Usage.OutputTokens
+	return result
+}
+
 // TestProviderModel performs one small, explicit generation request. The
 // consent argument must be true after the user has been told this request may
 // consume quota or incur charges. Policy and budget checks are repeated here
