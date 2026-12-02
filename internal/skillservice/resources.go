@@ -79,7 +79,7 @@ func (s *Service) ReadSkillResource(agentID string, scope skills.Scope, skillNam
 	}
 	return SkillResourceContent{
 		Path: resource.Path, Content: content, Encoding: encoding,
-		MediaType: resource.MediaType, Checksum: checksum,
+		MediaType: resource.MediaType, Checksum: item.Checksum,
 	}, nil
 }
 
