@@ -25,8 +25,8 @@ type skillFrontmatter struct {
 	AllowedTools  yaml.Node         `yaml:"allowed-tools"`
 }
 
-// ParseSkillFile parses a portable SKILL.md file. It reads metadata only;
-// the returned body is inert instruction text and is never executed.
+// ParseSkillFile parses a portable SKILL.md file and returns its instruction
+// body as inert text. Callers decide when to load that body; it is never executed.
 func ParseSkillFile(data []byte, directoryName string) (Metadata, string, error) {
 	if len(data) > maxSkillFileSize {
 		return Metadata{}, "", fmt.Errorf("%w: file exceeds %d bytes", ErrInvalidSkillFile, maxSkillFileSize)
