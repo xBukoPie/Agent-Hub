@@ -305,3 +305,20 @@ func TestSendMessageApprovalAndLocalRestore(t *testing.T) {
 	}
 	_ = store.Close()
 }
+
+
+func TestValidateImageAttachments(t *testing.T) {
+	valid := []conversationstore.Attachment{{
+		Name:"sample.png", MIMEType:"image/png", DataURL:"data:image/png;base64,aGVsbG8=",
+	}}
+	if err := validateImageAttachments(valid); err != nil { t.Fatalf("valid attachment rejected: %v", err) }
+	invalidMIME := []conversationstore.Attachment{{Name:"vector.svg", MIMEType:"image/svg+xml", DataURL:"data:image/svg+xml;base64,PHN2Zz4="}}
+	if err := validateImageAttachments(invalidMIME); err == nil { t.Fatal("expected SVG attachment to be rejected") }
+	invalidData := []conversationstore.Attachment{{Name:"bad.png", MIMEType:"image/png", DataURL:"data:image/png;base64,not-base64!"}}
+	if err := validateImageAttachments(invalidData); err == nil { t.Fatal("expected malformed data URL to be rejected") }
+	tooMany := make([]conversationstore.Attachment, 5)
+	for i := range tooMany { tooMany[i] = valid[0] }
+	if err := validateImageAttachments(tooMany); err == nil { t.Fatal("expected more than four images to be rejected") }
+	tooLarge := []conversationstore.Attachment{{Name:"large.png", MIMEType:"image/png", DataURL:"data:image/png;base64," + strings.Repeat("A", 7*1024*1024)}}
+	if err := validateImageAttachments(tooLarge); err == nil { t.Fatal("expected oversized image to be rejected") }
+}
