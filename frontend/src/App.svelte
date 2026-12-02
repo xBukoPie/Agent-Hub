@@ -8,6 +8,7 @@
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
+  import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
   import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
@@ -136,6 +137,10 @@
   let loadedSkillInstructions: SkillInstructions | null = null;
   let skillPreviewError = '';
   let skillActionBusy = '';
+  let skillResources: SkillResource[] = [];
+  let skillResourcesLoading = false;
+  let selectedSkillResource: SkillResourceContent | null = null;
+  let skillResourcesError = '';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -504,6 +509,9 @@
     skillActionBusy = key;
     skillPreviewError = '';
     loadedSkillInstructions = null;
+    skillResources = [];
+    selectedSkillResource = null;
+    skillResourcesError = '';
     try {
       skillPreview = await previewSkillInstructions(skillAgentId.trim(), skill.scope, skill.metadata.name);
     } catch (error) {
@@ -542,6 +550,9 @@
     skillPreviewError = '';
     try {
       loadedSkillInstructions = await loadSkillInstructions(skillAgentId.trim(), skillPreview.scope, skillPreview.metadata.name);
+      skillResources = [];
+      selectedSkillResource = null;
+      skillResourcesError = '';
       showNotice('Reviewed skill instructions loaded and package integrity verified.');
     } catch (error) {
       skillPreviewError = error instanceof Error ? error.message : 'Could not verify and load skill instructions.';
@@ -552,6 +563,39 @@
         installedSkills = await refreshSkills();
       } catch {
         // Keep the current list; the backend error remains visible above.
+      }
+    } finally {
+      skillActionBusy = '';
+    }
+  }
+
+  async function loadSkillResources() {
+    if (!skillPreview || !loadedSkillInstructions || !backendAvailable || skillResourcesLoading) return;
+    skillResourcesLoading = true;
+    skillResourcesError = '';
+    selectedSkillResource = null;
+    try {
+      skillResources = await listSkillResources(skillAgentId.trim(), skillPreview.scope, skillPreview.metadata.name);
+    } catch (error) {
+      skillResourcesError = error instanceof Error ? error.message : 'Could not list skill resources.';
+    } finally {
+      skillResourcesLoading = false;
+    }
+  }
+
+  async function openSkillResource(resource: SkillResource) {
+    if (!skillPreview || !loadedSkillInstructions || !backendAvailable || skillActionBusy) return;
+    skillActionBusy = 'resource:' + resource.path;
+    skillResourcesError = '';
+    selectedSkillResource = null;
+    try {
+      selectedSkillResource = await readSkillResource(skillAgentId.trim(), skillPreview.scope, skillPreview.metadata.name, resource.path);
+    } catch (error) {
+      skillResourcesError = error instanceof Error ? error.message : 'Could not read skill resource.';
+      if (skillResourcesError.toLowerCase().includes('changed')) {
+        skillPreview = { ...skillPreview, trust: 'unreviewed' };
+        loadedSkillInstructions = null;
+        skillResources = [];
       }
     } finally {
       skillActionBusy = '';
@@ -1132,7 +1176,7 @@
               <div class="skill-preview-panel">
                 <div class="skill-preview-heading">
                   <div><span class="panel-kicker">SKILL INSTRUCTION PREVIEW</span><h3>{skillPreview.metadata.name}</h3><p>{skillPreview.metadata.description}</p></div>
-                  <button class="subtle-button" disabled={!!skillActionBusy} onclick={() => { skillPreview = null; loadedSkillInstructions = null; skillPreviewError = ''; }}>Close preview</button>
+                  <button class="subtle-button" disabled={!!skillActionBusy} onclick={() => { skillPreview = null; loadedSkillInstructions = null; skillPreviewError = ''; skillResources = []; selectedSkillResource = null; skillResourcesError = ''; }}>Close preview</button>
                 </div>
                 <div class="skill-preview-meta"><span>{skillPreview.scope === 'global' ? 'GLOBAL PACKAGE' : 'AGENT-LOCAL PACKAGE'}</span><span>TRUST: {skillPreview.trust.toUpperCase()}</span><span>SHA-256: {skillPreview.checksum.slice(0, 16)}…</span></div>
                 <pre class="skill-instructions">{skillPreview.instructions || '(This skill has no instruction body.)'}</pre>
@@ -1142,8 +1186,38 @@
                   {:else if skillPreview.trust === 'reviewed'}
                     <button class="primary-action" disabled={!!skillActionBusy || !canLoadPreviewedSkill()} onclick={() => void verifyAndLoadSkill()}>{skillActionBusy ? 'Verifying…' : 'Verify & load reviewed instructions'}</button>
                   {/if}
-                  {#if loadedSkillInstructions}<span class="skill-loaded-status"><Check size={14} /> Package integrity verified. Instructions are loaded for inspection; no agent runtime has executed them.</span>{/if}
+                  {#if loadedSkillInstructions}<span class="skill-loaded-status"><Check size={14} /> Package integrity verified. Instructions are loaded for inspection; no agent runtime has executed them.</span>
+                    <button class="subtle-button" disabled={skillResourcesLoading || !!skillActionBusy} onclick={() => void loadSkillResources()}>{skillResourcesLoading ? 'Loading resources…' : 'Browse supporting resources'}</button>
+                  {/if}
                 </div>
+                {#if loadedSkillInstructions}
+                  <div class="skill-resources-panel">
+                    <div class="section-toolbar"><span>SUPPORTING FILES · {skillResources.length}</span></div>
+                    {#if skillResourcesError}<p class="skills-error" role="alert">{skillResourcesError}</p>{/if}
+                    {#if skillResources.length}
+                      <div class="skill-resource-list">
+                        {#each skillResources as resource}
+                          <button class="skill-resource-item" disabled={!!skillActionBusy} onclick={() => void openSkillResource(resource)}>
+                            <span><strong>{resource.path}</strong><small>{resource.mediaType} · {resource.size.toLocaleString()} bytes</small></span>
+                            <span>{skillActionBusy === 'resource:' + resource.path ? 'Reading…' : 'Open'}</span>
+                          </button>
+                        {/each}
+                      </div>
+                    {:else if !skillResourcesLoading && !skillResourcesError}
+                      <p class="skills-manager-footnote">No supporting files are included in this package.</p>
+                    {/if}
+                    {#if selectedSkillResource}
+                      <div class="skill-resource-preview">
+                        <div class="section-toolbar"><span>{selectedSkillResource.path}</span><span>{selectedSkillResource.mediaType}</span></div>
+                        {#if selectedSkillResource.encoding === 'utf-8'}
+                          <pre class="skill-instructions">{selectedSkillResource.content}</pre>
+                        {:else}
+                          <p class="skills-manager-footnote">Binary resource loaded as base64 ({selectedSkillResource.content.length.toLocaleString()} encoded characters). It was not executed or rendered.</p>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
               </div>
             {/if}
             {#if skillPreviewError}<p class="skills-error" role="alert">{skillPreviewError}</p>{/if}
