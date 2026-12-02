@@ -1,5 +1,7 @@
 import { Call, Events } from '@wailsio/runtime';
 
+export type RoutingPreference = 'reliability' | 'intelligence' | 'speed' | 'balance';
+
 export type Appearance = {
   compactMode: boolean;
   showHints: boolean;
@@ -210,6 +212,14 @@ export async function getAppearance(): Promise<Appearance> {
   return await Call.ByName(`${service}.GetAppearance`) as Appearance;
 }
 
+export async function getRoutingPreference(): Promise<RoutingPreference> {
+  return await Call.ByName(`${service}.GetRoutingPreference`) as RoutingPreference;
+}
+
+export async function updateRoutingPreference(preference: RoutingPreference): Promise<RoutingPreference> {
+  return await Call.ByName(`${service}.UpdateRoutingPreference`, preference) as RoutingPreference;
+}
+
 export async function updateAppearance(appearance: Appearance): Promise<Appearance> {
   return await Call.ByName(`${service}.UpdateAppearance`, appearance) as Appearance;
 }
@@ -354,6 +364,7 @@ export type ConversationSummary = {
   updatedAt: string;
   providerId?: string;
   modelId?: string;
+  routingPreference?: RoutingPreference;
 };
 
 export type Conversation = ConversationSummary & {
@@ -375,6 +386,10 @@ export async function listConversations(): Promise<ConversationSummary[]> {
 
 export async function getConversation(id: string): Promise<Conversation> {
   return await Call.ByName(`${chatService}.GetConversation`, id) as Conversation;
+}
+
+export async function setConversationRoutingPreference(id: string, preference: RoutingPreference | ''): Promise<Conversation> {
+  return await Call.ByName(`${chatService}.SetRoutingPreference`, id, preference) as Conversation;
 }
 
 export async function deleteConversation(id: string): Promise<void> {
