@@ -486,6 +486,14 @@ export async function cancelProfileTask(taskId: string): Promise<boolean> {
   return await Call.ByName(`${agentProfileTaskService}.CancelProfileTask`, taskId) as boolean;
 }
 
+export async function approveToolTask(taskId: string): Promise<AgentTaskResult> {
+  return await Call.ByName(`${agentProfileTaskService}.ApproveToolTask`, taskId) as AgentTaskResult;
+}
+
+export async function rejectToolTask(taskId: string): Promise<AgentTaskResult> {
+  return await Call.ByName(`${agentProfileTaskService}.RejectToolTask`, taskId) as AgentTaskResult;
+}
+
 
 export type TaskHistoryEvent = {
   id: number;
