@@ -933,5 +933,5 @@ export async function listSwarmRuns(limit = 50): Promise<SwarmRun[]> {
 }
 
 export async function getPendingToolApproval(taskId: string): Promise<{ pending: boolean; approval: PendingToolApproval }> {
-  return await Call.ByName(`${agentProfileTaskService}.GetPendingToolApproval`, taskId) as { pending: boolean; approval: PendingToolApproval };
+  return await Call.ByName(`${swarmService}.GetSwarmPendingToolApproval`, taskId) as { pending: boolean; approval?: PendingToolApproval };
 }

@@ -33,6 +33,7 @@ type ProfileTaskRunner interface {
 	RunProfileTask(agentruntime.ProfileTaskInput) (agentruntime.TaskResult, error)
 	CancelProfileTask(string) bool
 	HasPendingToolApproval(string) bool
+	GetPendingToolApproval(string) (agentruntime.PendingToolApproval, bool)
 }
 
 type TaskHistoryReader interface {
@@ -240,6 +241,36 @@ func (s *Service) CancelSwarmRun(runID string) (Run, error) {
 		s.tasks.CancelProfileTask(childID)
 	}
 	return s.runs.Get(runID)
+}
+
+
+type SwarmPendingToolApproval struct {
+	Pending bool `json:"pending"`
+	Approval *agentruntime.PendingToolApproval `json:"approval,omitempty"`
+}
+
+// GetSwarmPendingToolApproval exposes only the pending tool-call details for
+// the current approval-waiting child. Backend continuation tokens remain private.
+func (s *Service) GetSwarmPendingToolApproval(runID string) (SwarmPendingToolApproval, error) {
+	if s == nil || s.runs == nil || s.tasks == nil {
+		return SwarmPendingToolApproval{}, errors.New("swarm approval service is unavailable")
+	}
+	run, err := s.runs.Get(strings.TrimSpace(runID))
+	if err != nil {
+		return SwarmPendingToolApproval{}, err
+	}
+	if run.Status != "approval_required" {
+		return SwarmPendingToolApproval{}, nil
+	}
+	node := findRunNode(&run, run.CurrentNodeID)
+	if node == nil || node.ChildTaskID == "" {
+		return SwarmPendingToolApproval{}, nil
+	}
+	approval, pending := s.tasks.GetPendingToolApproval(node.ChildTaskID)
+	if !pending {
+		return SwarmPendingToolApproval{}, nil
+	}
+	return SwarmPendingToolApproval{Pending: true, Approval: &approval}, nil
 }
 
 func (s *Service) GetSwarmRun(runID string) (Run, error) {

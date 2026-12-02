@@ -4,7 +4,7 @@
   import {
     listAgentProfiles, listSwarmDefinitions, saveSwarmDefinition, deleteSwarmDefinition,
     listSwarmRuns, startSwarmRun, getSwarmRun, continueSwarmRun, cancelSwarmRun,
-    getPendingToolApproval, approveToolTask, rejectToolTask,
+    getSwarmPendingToolApproval, approveToolTask, rejectToolTask,
     type AgentProfile, type SwarmDefinition, type SwarmTask, type SwarmRun, type PendingToolApproval
   } from './backend';
 
@@ -82,7 +82,7 @@
       return;
     }
     try {
-      const result = await getPendingToolApproval(node.childTaskId);
+      const result = await getSwarmPendingToolApproval(run.id);
       pendingApproval = result.pending ? result.approval : null;
       pendingApprovalTaskId = result.pending ? node.childTaskId : '';
     } catch {
@@ -367,7 +367,7 @@
             <article class="swarm-task-editor">
               <header><strong>Task {index + 1}</strong><button class="swarm-icon-button danger" title="Remove task" disabled={draft.tasks.length <= 1} onclick={() => removeTask(task.id)}><Trash2 size={14}/></button></header>
               <label class="swarm-field"><span>TASK TITLE</span><input value={task.title} maxlength="160" placeholder="Short task name" oninput={(event) => updateTask(task.id, { title: event.currentTarget.value })}/></label>
-              <label class="swarm-field"><span>ASSIGNED AGENT</span><select value={task.agentId} onChange={(event) => updateTask(task.id, { agentId: event.currentTarget.value })}><option value="">Select a team member</option>{#each eligibleProfiles as profile}<option value={profile.id}>{profile.name}</option>{/each}</select></label>
+              <label class="swarm-field"><span>ASSIGNED AGENT</span><select value={task.agentId} onchange={(event) => updateTask(task.id, { agentId: event.currentTarget.value })}><option value="">Select a team member</option>{#each eligibleProfiles as profile}<option value={profile.id}>{profile.name}</option>{/each}</select></label>
               <label class="swarm-field"><span>INSTRUCTIONS / TASK PROMPT</span><textarea rows="3" value={task.prompt} maxlength="32768" placeholder="Describe the work this agent should perform." oninput={(event) => updateTask(task.id, { prompt: event.currentTarget.value })}></textarea></label>
               <div class="swarm-field"><span>DEPENDS ON</span><div class="swarm-dependency-picker">
                 {#each draft.tasks.filter((candidate) => candidate.id !== task.id) as candidate}
@@ -433,7 +433,7 @@
   .swarm-modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:#050908bd}
   .swarm-editor-modal{display:flex;flex-direction:column;width:min(760px,100%);max-height:min(92vh,900px);border:1px solid #3a4940;border-radius:12px;background:#111916;box-shadow:0 24px 80px #0009}
   .swarm-editor-modal>header p{margin:5px 0 0;color:#87948b;font-size:10px}.swarm-editor-body{overflow:auto;padding:15px;display:flex;flex-direction:column;gap:14px}.swarm-editor-modal>footer{display:flex;justify-content:flex-end;gap:8px;padding:13px 15px;border-top:1px solid #303b35}
-  .swarm-field{display:flex;flex-direction:column;gap:6px;min-width:0}.swarm-field>span{font:8px var(--mono,monospace);letter-spacing:.7px;color:#8c9b90}.swarm-field input,.swarm-field textarea,.swarm-field select{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #344239;border-radius:7px;background:#0d1411;color:#e2ebe3;font:11px inherit;outline:none}.swarm-field input:focus,.swarm-field textarea:focus,.swarm-field select:focus{border-color:#91b77b;box-shadow:0 0 0 2px #91b77b24}.swarm-field textarea{resize:vertical;line-height:1.5}
+  .swarm-field{display:flex;flex-direction:column;gap:6px;min-width:0}.swarm-field>span{font:8px var(--mono,monospace);letter-spacing:.7px;color:#8c9b90}.swarm-field input,.swarm-field textarea,.swarm-field select{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #344239;border-radius:7px;background:#0d1411;color:#e2ebe3;font:inherit;font-size:11px;outline:none}.swarm-field input:focus,.swarm-field textarea:focus,.swarm-field select:focus{border-color:#91b77b;box-shadow:0 0 0 2px #91b77b24}.swarm-field textarea{resize:vertical;line-height:1.5}
   .swarm-agent-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.swarm-agent-picker label{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid #2e3b33;border-radius:7px;background:#151d19;min-width:0}.swarm-agent-picker label span{display:flex;flex-direction:column;gap:3px;min-width:0}.swarm-agent-picker strong{font-size:10px}.swarm-agent-picker small{font-size:8px;color:#89968d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.swarm-agent-picker input,.swarm-dependency-picker input{accent-color:#a6c98c}
   .swarm-task-editor-heading{display:flex;align-items:center;justify-content:space-between}.swarm-task-editor-heading h3{margin:4px 0 0;font-size:14px}.swarm-task-editor{display:flex;flex-direction:column;gap:11px;padding:12px;border:1px solid #354239;border-radius:9px;background:#151d19}.swarm-task-editor>header{display:flex;justify-content:space-between;align-items:center}.swarm-task-editor>header strong{font-size:11px;color:#b9d1ad}
   .swarm-dependency-picker{display:flex;flex-wrap:wrap;gap:9px}.swarm-dependency-picker label{display:flex;align-items:center;gap:5px;color:#c0cbc1;font-size:9px}.swarm-dependency-picker small{color:#849188;font-size:9px}.swarm-inline-warning{margin:0;color:#e3c18a;font-size:10px}
