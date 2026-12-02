@@ -40,6 +40,7 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 			ReduceMotion: true,
 		},
 		ExecutionPolicy: executionpolicy.Default(),
+		RoutingPreference: modelrouter.PreferenceBalance,
 	}
 
 	if err := store.Save(want); err != nil {

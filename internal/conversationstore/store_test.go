@@ -1,6 +1,7 @@
 package conversationstore
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -56,4 +57,27 @@ func TestConversationRoutingPreferenceOverridePersistsAndClears(t *testing.T) {
 	cleared, err := store.SetRoutingPreference(saved.ID, "")
 	if err != nil { t.Fatal(err) }
 	if cleared.RoutingPreference != "" { t.Fatalf("cleared override = %q", cleared.RoutingPreference) }
+}
+
+func TestOpenMigratesLegacyConversationTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`CREATE TABLE conversations (
+		id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL, provider_id TEXT NOT NULL DEFAULT '',
+		model_id TEXT NOT NULL DEFAULT ''
+	)`)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`INSERT INTO conversations(id,title,created_at,updated_at,provider_id,model_id)
+		VALUES('legacy','Legacy','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','','')`)
+	if err != nil { t.Fatal(err) }
+	if err := db.Close(); err != nil { t.Fatal(err) }
+
+	store, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	got, err := store.Get("legacy")
+	if err != nil { t.Fatal(err) }
+	if got.RoutingPreference != "" { t.Fatalf("legacy override = %q, want inherited default", got.RoutingPreference) }
 }

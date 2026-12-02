@@ -128,6 +128,7 @@ func ensureRoutingPreferenceColumn(db *sql.DB) error {
 		if name == "routing_preference" { found = true }
 	}
 	if err := rows.Err(); err != nil { return err }
+	if err := rows.Close(); err != nil { return err }
 	if !found {
 		_, err = db.Exec("ALTER TABLE conversations ADD COLUMN routing_preference TEXT NOT NULL DEFAULT ''")
 	}

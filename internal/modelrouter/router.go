@@ -111,12 +111,17 @@ func score(preference Preference, evidence Evidence) float64 {
 		return speed
 	default:
 		total, count := 0.0, 0
-		for _, value := range []struct{ raw *float64; score float64 }{
-			{evidence.Reliability, reliability},
-			{evidence.Intelligence, intelligence},
-			{evidence.LatencyMillis, speed},
-		} {
-			if value.raw != nil { total += value.score; count++ }
+		if evidence.Reliability != nil && *evidence.Reliability >= 0 && *evidence.Reliability <= 1 {
+			total += reliability
+			count++
+		}
+		if evidence.Intelligence != nil && *evidence.Intelligence >= 0 && *evidence.Intelligence <= 100 {
+			total += intelligence
+			count++
+		}
+		if evidence.LatencyMillis != nil && *evidence.LatencyMillis > 0 {
+			total += speed
+			count++
 		}
 		if count == 0 { return 0 }
 		return total / float64(count)
