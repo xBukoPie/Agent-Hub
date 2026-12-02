@@ -2,6 +2,8 @@ package providerservice
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,9 +17,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/provideradapter"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
 type CredentialChecker interface { Get(context.Context,string)(string,error); Delete(context.Context,string) error }
@@ -63,11 +67,14 @@ type ModelTestResult struct {
 
 type Service struct {
 	mu sync.RWMutex
+	executionMu sync.Mutex
 	store *providerconfig.Store
 	credentials CredentialChecker
 	logger *slog.Logger
 	providers map[string]providerconfig.Provider
 	adapters *provideradapter.Registry
+	ledger *usageledger.Ledger
+	policy executionpolicy.Policy
 }
 
 func New(store *providerconfig.Store, credentialStore CredentialChecker, logger *slog.Logger) *Service {
@@ -87,7 +94,24 @@ func NewWithRegistry(store *providerconfig.Store, credentialStore CredentialChec
 	if adapters == nil {
 		adapters = provideradapter.NewRegistry()
 	}
-	return &Service{store:store,credentials:credentialStore,logger:logger,providers:map[string]providerconfig.Provider{},adapters:adapters}
+	return &Service{
+		store: store, credentials: credentialStore, logger: logger,
+		providers: map[string]providerconfig.Provider{}, adapters: adapters,
+		ledger: usageledger.New(), policy: executionpolicy.Default(),
+	}
+}
+
+// NewWithUsageLedger wires a persistent ledger into provider execution.
+// The service owns the supplied ledger and closes it during shutdown.
+func NewWithUsageLedger(store *providerconfig.Store, credentialStore CredentialChecker, logger *slog.Logger, ledger *usageledger.Ledger, policy executionpolicy.Policy) *Service {
+	service := New(store, credentialStore, logger)
+	if ledger != nil {
+		service.ledger = ledger
+	}
+	if err := policy.Validate(); err == nil {
+		service.policy = policy
+	}
+	return service
 }
 
 func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
@@ -100,7 +124,12 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 	return nil
 }
 
-func (s *Service) ServiceShutdown() error { return nil }
+func (s *Service) ServiceShutdown() error {
+	if s.ledger != nil {
+		return s.ledger.Close()
+	}
+	return nil
+}
 
 func (s *Service) ListProviders() ([]ProviderInfo,error) {
 	s.mu.RLock()
@@ -211,9 +240,11 @@ func (s *Service) ListProviderModels(providerID string) ([]modelgateway.Model,er
 	return s.discoverModels(context.Background(),adapter)
 }
 
-// TestProviderModel performs one small, explicit generation request. Callers
-// must make the possible provider usage/cost clear before invoking this method.
-func (s *Service) TestProviderModel(providerID, modelID string) ModelTestResult {
+// TestProviderModel performs one small, explicit generation request. The
+// consent argument must be true after the user has been told this request may
+// consume quota or incur charges. Policy and budget checks are repeated here
+// so callers cannot bypass them by invoking the backend directly.
+func (s *Service) TestProviderModel(providerID, modelID string, consent bool) ModelTestResult {
 	result := ModelTestResult{
 		ProviderID: providerID,
 		ModelID: strings.TrimSpace(modelID),
@@ -241,6 +272,44 @@ func (s *Service) TestProviderModel(providerID, modelID string) ModelTestResult 
 		result.Message = safeError(err)
 		return result
 	}
+
+	s.executionMu.Lock()
+	defer s.executionMu.Unlock()
+
+	estimateID, err := usageRecordID()
+	if err != nil {
+		result.Status = "error"
+		result.Message = "Could not create a usage record ID."
+		return result
+	}
+	now := time.Now().UTC()
+	estimate := usageledger.Record{
+		ID: estimateID, OccurredAt: now, ProviderID: providerID, ModelID: result.ModelID,
+		Operation: "model-test", Source: usageledger.SourceEstimate,
+		Requests: 1, InputTokens: 16, OutputTokens: 8, ExternalProvider: true,
+	}
+	decision, err := s.ledger.Evaluate(s.policy, time.Time{}, time.Time{}, estimate)
+	if err != nil {
+		result.Status = "error"
+		result.Message = "Could not evaluate execution policy: " + safeError(err)
+		return result
+	}
+	if decision.Blocked {
+		result.Status = "blocked"
+		result.Message = "The execution policy blocked this test: " + strings.Join(decision.Reasons, ", ")
+		return result
+	}
+	if decision.ApprovalRequired && !consent {
+		result.Status = "approval_required"
+		result.Message = "This test sends a generation request with unknown cost. Explicit user confirmation is required."
+		return result
+	}
+	if err := s.ledger.Append(estimate); err != nil {
+		result.Status = "error"
+		result.Message = "Could not record estimated usage; request was not sent: " + safeError(err)
+		return result
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	maxTokens := 8
@@ -250,6 +319,23 @@ func (s *Service) TestProviderModel(providerID, modelID string) ModelTestResult 
 		MaxOutputTokens: &maxTokens,
 	})
 	result.TestedAt = time.Now().UTC().Format(time.RFC3339)
+	actualID, idErr := usageRecordID()
+	if idErr == nil {
+		actual := usageledger.Record{
+			ID: actualID, SupersedesID: estimateID, OccurredAt: time.Now().UTC(),
+			ProviderID: providerID, ModelID: result.ModelID, Operation: "model-test",
+			Source: usageledger.SourceActual, Requests: 1, ExternalProvider: true,
+		}
+		if err == nil {
+			actual.InputTokens = int64(response.Usage.InputTokens)
+			actual.OutputTokens = int64(response.Usage.OutputTokens)
+		}
+		if appendErr := s.ledger.Append(actual); appendErr != nil && s.logger != nil {
+			s.logger.Error("failed to record actual model test usage", "provider_id", providerID, "model_id", result.ModelID, "error", appendErr)
+		}
+	} else if s.logger != nil {
+		s.logger.Error("failed to create actual usage record ID", "provider_id", providerID, "error", idErr)
+	}
 	if err != nil {
 		result.Status, result.Message = classifyModelTestError(err)
 		if result.Status == "unavailable" {
@@ -263,6 +349,14 @@ func (s *Service) TestProviderModel(providerID, modelID string) ModelTestResult 
 	result.InputTokens = response.Usage.InputTokens
 	result.OutputTokens = response.Usage.OutputTokens
 	return result
+}
+
+func usageRecordID() (string, error) {
+	var value [16]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(value[:]), nil
 }
 
 func classifyModelTestError(err error) (string, string) {
