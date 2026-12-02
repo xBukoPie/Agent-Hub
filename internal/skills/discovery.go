@@ -3,7 +3,8 @@ package skills
 import (
 	"errors"
 	"fmt"
-	"io"
+	"bufio"
+	"bytes"
 	"os"
 	"path/filepath"
 	"sort"
@@ -175,9 +176,6 @@ func readSkillMetadataFile(path, directoryName string) (Metadata, error) {
 			break
 		}
 		if readErr != nil && readErr != bufio.ErrBufferFull {
-			if readErr == os.ErrClosed {
-				return Metadata{}, readErr
-			}
 			return Metadata{}, fmt.Errorf("%w: incomplete YAML frontmatter", ErrInvalidSkillFile)
 		}
 	}
