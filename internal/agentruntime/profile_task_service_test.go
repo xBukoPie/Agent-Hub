@@ -140,3 +140,53 @@ func TestProfileTaskServiceUsesOnlySavedSkillAssignments(t *testing.T) {
 		t.Fatalf("expected no skills from the empty saved assignment, got %#v", skillSource.names)
 	}
 }
+
+func TestProfileTaskServiceRecordsApprovalRetryAndSurvivesProfileDeletion(t *testing.T) {
+	profiles := NewProfileStore(filepath.Join(t.TempDir(), "agents.json"))
+	_, err := profiles.Save(AgentProfile{ID: "approver", Name: "Approval Agent", ProviderID: "provider", ModelID: "model"})
+	if err != nil { t.Fatal(err) }
+	calls := 0
+	runtime := New(&fakeSkills{}, func(_ context.Context, _ string, _ string, _ []modelgateway.Message, consent bool, _ func(string)) providerservice.ChatGenerationResult {
+		calls++
+		if !consent { return providerservice.ChatGenerationResult{Status: "approval_required", Message: "approval needed"} }
+		return providerservice.ChatGenerationResult{Status: "generated", Text: "approved output"}
+	}, nil)
+	service, history := newProfileTaskTestService(t, profiles, runtime)
+	request := ProfileTaskInput{TaskID: "approval-retry", AgentID: "approver", Task: "Perform the task."}
+	first, err := service.RunProfileTask(request)
+	if err != nil { t.Fatal(err) }
+	if first.Status != "approval_required" { t.Fatalf("expected approval requirement, got %#v", first) }
+	request.Consent = true
+	second, err := service.RunProfileTask(request)
+	if err != nil { t.Fatal(err) }
+	if second.Status != "generated" || calls != 2 { t.Fatalf("approved retry did not execute once: result=%#v calls=%d", second, calls) }
+	if err := profiles.Delete("approver"); err != nil { t.Fatal(err) }
+	saved, err := history.Get("approval-retry")
+	if err != nil { t.Fatal(err) }
+	if saved.AgentName != "Approval Agent" || saved.Status != "completed" || saved.Output != "approved output" {
+		t.Fatalf("history should remain independent of the deleted profile: %#v", saved)
+	}
+	want := []string{"running", "approval_required", "running", "completed"}
+	if len(saved.Events) != len(want) { t.Fatalf("unexpected lifecycle event count: %#v", saved.Events) }
+	for i, status := range want {
+		if saved.Events[i].Status != status { t.Fatalf("event %d: expected %s, got %s", i, status, saved.Events[i].Status) }
+	}
+}
+
+func TestProfileTaskServicePersistsRuntimePreparationFailure(t *testing.T) {
+	profiles := NewProfileStore(filepath.Join(t.TempDir(), "agents.json"))
+	_, err := profiles.Save(AgentProfile{ID: "failed-agent", Name: "Failing Agent", ProviderID: "provider", ModelID: "model"})
+	if err != nil { t.Fatal(err) }
+	runtime := New(&fakeSkills{err: errors.New("skill checksum mismatch")}, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		t.Fatal("provider must not run after skill preparation fails")
+		return providerservice.ChatGenerationResult{}
+	}, nil)
+	service, history := newProfileTaskTestService(t, profiles, runtime)
+	_, err = service.RunProfileTask(ProfileTaskInput{TaskID: "preparation-failure", AgentID: "failed-agent", Task: "Run."})
+	if err == nil { t.Fatal("expected skill preparation failure") }
+	saved, historyErr := history.Get("preparation-failure")
+	if historyErr != nil { t.Fatal(historyErr) }
+	if saved.Status != "failed" || !strings.Contains(saved.Message, "skill checksum mismatch") {
+		t.Fatalf("runtime failure was not recorded: %#v", saved)
+	}
+}
