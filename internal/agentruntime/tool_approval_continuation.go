@@ -25,6 +25,7 @@ type pendingToolTask struct {
 	seenCallIDs map[string]struct{}
 	result toolLoopResult
 	skills []SkillActivation
+	startedAt time.Time
 	busy bool
 }
 
@@ -200,6 +201,7 @@ func (s *Service) executeContinuationCalls(ctx context.Context, state *pendingTo
 				remainingCalls: append([]modelgateway.ToolCall(nil), calls[index+1:]...),
 				round: state.round, totalCalls: state.totalCalls,
 				seenCallIDs: cloneCallIDs(state.seenCallIDs), result: cloneToolLoopResult(state.result),
+				skills: append([]SkillActivation(nil), state.skills...), startedAt: state.startedAt,
 			}
 			if execution.ApprovalToken == "" || !s.replacePendingToolTask(state.input.TaskID, next) {
 				state.result.Status = "failed"
@@ -305,12 +307,14 @@ func (s *Service) taskResultFromLoop(state *pendingToolTask, result toolLoopResu
 		delete(s.pendingToolTasks, state.input.TaskID)
 	}
 	s.mu.Unlock()
+	started := state.startedAt
+	if started.IsZero() { started = time.Now().UTC() }
 	return TaskResult{
 		TaskID: state.input.TaskID, AgentID: state.input.AgentID, AgentName: state.input.AgentName,
 		ProviderID: state.input.ProviderID, ModelID: state.input.ModelID,
 		Status: result.Status, Message: result.Message, Output: result.Output, PartialOutput: result.PartialOutput,
 		Skills: append([]SkillActivation(nil), state.skills...), InputTokens: result.InputTokens, OutputTokens: result.OutputTokens,
-		StartedAt: time.Now().UTC(), FinishedAt: time.Now().UTC(), ToolExecutions: result.ToolExecutions, PendingToolApproval: approval,
+		StartedAt: started, FinishedAt: time.Now().UTC(), ToolExecutions: result.ToolExecutions, PendingToolApproval: approval,
 	}
 }
 
