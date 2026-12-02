@@ -45,9 +45,3 @@ func (s *TaskHistoryService) DeleteTaskHistory(taskID string) error {
 	return s.store.Delete(taskID)
 }
 
-func (s *TaskHistoryService) ServiceShutdown() error {
-	if s == nil || s.store == nil {
-		return nil
-	}
-	return s.store.Close()
-}
