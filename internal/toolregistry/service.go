@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -25,6 +26,14 @@ type Service struct {
 	ledger      *usageledger.Ledger
 	audit       *AuditStore
 	policy      PolicyProvider
+
+	mu        sync.Mutex
+	approvals map[string]approvalChallenge
+	jobs      map[string]*executionJob
+	jobOrder  []string
+	wg        sync.WaitGroup
+	closed    bool
+	emit      func(string, any)
 }
 
 func NewService(registry *Registry, permissions *PermissionStore, ledger *usageledger.Ledger, audit *AuditStore, policy PolicyProvider) *Service {
@@ -35,14 +44,46 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 	if s == nil || s.registry == nil || s.permissions == nil || s.ledger == nil || s.audit == nil || s.policy == nil {
 		return errors.New("tool authorization service dependencies are unavailable")
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("tool service is already shut down")
+	}
+	if s.approvals == nil {
+		s.approvals = make(map[string]approvalChallenge)
+	}
+	if s.jobs == nil {
+		s.jobs = make(map[string]*executionJob)
+	}
 	return nil
 }
 
 func (s *Service) ServiceShutdown() error {
-	if s == nil || s.audit == nil {
+	if s == nil {
 		return nil
 	}
-	return s.audit.Close()
+	s.mu.Lock()
+	s.closed = true
+	for _, job := range s.jobs {
+		if !job.finished && job.cancel != nil {
+			job.cancel()
+		}
+	}
+	s.mu.Unlock()
+	s.wg.Wait()
+	if s.audit != nil {
+		return s.audit.Close()
+	}
+	return nil
+}
+
+func (s *Service) SetEventEmitter(emit func(string, any)) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.emit = emit
+	s.mu.Unlock()
 }
 
 func (s *Service) ListTools() []Definition {
