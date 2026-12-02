@@ -121,3 +121,16 @@ func TestResolveEffectiveSkillsExcludesBlockedPackages(t *testing.T) {
 		t.Fatalf("blocked skill must not be effective, got %#v", got)
 	}
 }
+
+func TestValidateAgentID(t *testing.T) {
+	for _, value := range []string{"agent-a", "Agent_02", "agent.3", "a"} {
+		if err := ValidateAgentID(value); err != nil {
+			t.Errorf("valid agent ID %q rejected: %v", value, err)
+		}
+	}
+	for _, value := range []string{"", ".", "..", "../agent", "agent/a", " agent", "agent ", "agent\\name", "agent\nname"} {
+		if err := ValidateAgentID(value); err == nil {
+			t.Errorf("invalid agent ID %q accepted", value)
+		}
+	}
+}
