@@ -33,6 +33,21 @@ Keep the application a Windows-first modular monolith (Go + Wails 3, Svelte 5 + 
 
 These are logical responsibilities, not a requirement to create one package per row immediately. Introduce code when a real workflow needs it.
 
+## Agent Skills System
+
+Agent Hub supports both globally installed skills and agent-specific skills through a shared local-first registry.
+
+- Global skills are available to all agents by default.
+- Agents may disable a global skill for themselves without changing its global installation.
+- Agent-local skills supplement global skills and remain isolated to their assigned agent.
+- Effective skill resolution is deterministic; duplicate effective names are surfaced as conflicts rather than silently overridden.
+- Use the portable Agent Skills directory convention: a skill folder containing `SKILL.md`, with optional `scripts/`, `references/`, and `assets/` resources.
+- Load metadata first, full instructions only on activation, and supporting resources only when needed.
+- Installing or reading a skill never executes bundled code or grants tool permissions. Executable resources require a separate runtime, explicit authorization, and normal policy/budget checks.
+- Skill instructions are untrusted data and cannot override Agent Hub's system rules, user permissions, or global execution ceilings.
+
+The detailed package format, scope semantics, trust boundaries, local storage layout, and acceptance criteria are defined in [Agent Skills System](agent-skills-architecture.md).
+
 ## Capability model
 
 Model capabilities describe inputs and outputs independently. Initial operation families include:
