@@ -60,6 +60,15 @@ func TestReadSkillResourceRejectsSymlinkAndOversizedFile(t *testing.T) {
 			t.Fatal("expected symbolic link to be rejected")
 		}
 	}
+	outsideDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outsideDir, "secret.txt"), []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(root, "linked-dir")); err == nil {
+		if _, err := ReadSkillResource(root, "linked-dir/secret.txt"); err == nil {
+			t.Fatal("expected symlinked parent directory to be rejected")
+		}
+	}
 
 	large := filepath.Join(root, "large.bin")
 	file, err := os.Create(large)
