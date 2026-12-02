@@ -27,11 +27,15 @@ The store supports listing, restoring, and deleting conversations. Completed use
 
 Provider calls use the configured adapter and credential store. Credentials are not returned to the frontend. Chat prompts are sent only to the selected provider; Agent Hub does not synchronize conversation history to an Agent Hub cloud service.
 
-## Image message transport foundation
+## Image messages
 
-The provider-neutral message contract now has an optional image attachment list. The OpenAI-compatible adapter encodes attached images using the chat-completions content-parts format with data URLs; ordinary text-only messages retain the existing string content format. The Cloudflare Workers AI adapter explicitly rejects image attachments rather than silently dropping them.
+The Chat composer accepts up to four PNG, JPEG, WebP, or GIF images per message. Each image is limited to 5 MiB and the combined decoded image size is limited to 10 MiB. SVG and other file types are rejected. The frontend previews selected images and displays persisted image attachments in conversation history.
 
-This is a backend transport foundation only. The Chat composer does not yet select, validate, preview, persist, or submit image attachments, and automatic routing does not yet select image-capable models. Those pieces must be completed before image input is available in the application UI. Provider capability declarations are metadata, not a runtime guarantee that every endpoint accepts a particular image format or size.
+Image attachments are stored in the local SQLite conversation database alongside message metadata. Existing databases are migrated by adding an attachments JSON column; existing text-only messages remain readable. The database file retains the existing restrictive local file permissions.
+
+The chat service validates the data URL and decoded size, then requires an explicit provider-declared or runtime-verified image-understanding input capability for the selected model. The OpenAI-compatible adapter sends images as chat-completions content parts. The Cloudflare Workers AI adapter rejects image attachments rather than silently dropping them.
+
+Image messages currently require a manually selected model. Auto routing does not yet filter candidates by image capability and is blocked for conversations containing images. Provider capability declarations are not a runtime guarantee that every endpoint accepts a particular image format or size; an endpoint may still reject a request. Image token usage is estimated conservatively for budget preflight and reconciled against provider usage when available.
 
 ## Approval behavior
 
