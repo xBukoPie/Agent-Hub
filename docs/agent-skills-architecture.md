@@ -52,7 +52,7 @@ Use three stages:
 2. **Activation:** Load the full SKILL.md instructions only when the planner/agent selects the skill.
 3. **Resources:** Load individual references/assets on demand. Do not eagerly load every file into model context.
 
-The current backend implements YAML frontmatter parsing, metadata-only discovery, versioned registry/assignment persistence, and a Wails skill service. The service discovers packages at startup and on explicit refresh, exposes installed metadata, resolves effective skills for a selected agent, and persists per-agent enable/disable overrides. Discovery reads only the frontmatter (capped at 64 KiB), rejects encountered symbolic links, and marks packages unreviewed. Blocked trust decisions persist; reviewed trust is not retained until the full package can be checksum-verified. Registry metadata and assignments are stored separately under the user config directory using restrictive file permissions and atomic replacement. Full instruction activation, resource loading, and installation workflows remain future increments.
+The current backend implements YAML frontmatter parsing, metadata-only discovery, versioned registry/assignment persistence, and a Wails skill service. The service discovers packages at startup and on explicit refresh, exposes installed metadata, resolves effective skills for a selected agent, and persists per-agent enable/disable overrides. Discovery reads only the frontmatter (capped at 64 KiB), rejects encountered symbolic links, and marks new packages unreviewed. The explicit instruction-preview operation reads the complete package without executing it, rejects symlinks and non-regular files, and caps packages at 512 files / 20 MiB. It returns SKILL.md instructions plus a deterministic SHA-256 checksum covering every package file. A user can mark the exact previewed checksum as reviewed. Reviewed state persists across startup only when a checksum is recorded; activation re-hashes the package and resets trust to unreviewed if content or metadata changed. Activation also requires the skill to be enabled for the requesting agent. Blocked trust decisions persist. Registry metadata and assignments are stored separately under the user config directory using restrictive file permissions and atomic replacement. Resource loading beyond the package integrity scan, installation/import/export, and agent-runtime context injection remain future increments.
 
 The skill description is routing metadata, not proof that a skill is suitable. The planner must compare its declared task relevance with the actual task.
 
@@ -106,8 +106,8 @@ A later execution engine may expose explicitly registered skill resources as ope
 
 1. Define and test skill identity, metadata, installation scope, and assignment resolution. **Implemented.**
 2. Add safe local discovery and metadata-only loading. **Implemented; local test execution is pending.**
-3. Add full instruction/resource loading with path and size protections.
-4. Add install/import/export and provenance/checksum handling.
+3. Add safe instruction preview, checksum-backed trust review, and verified instruction loading. **Implemented; local build/test verification is pending.**
+4. Add resource loading, install/import/export, and provenance management.
 5. Add agent profile persistence and skill assignment UI.
 6. Connect skill discovery/activation to task planning.
 7. Add separately permissioned executable-skill support only after the tool sandbox and approval flow exist.
@@ -127,6 +127,8 @@ A later execution engine may expose explicitly registered skill resources as ope
 - Agent-local skills are isolated to their assigned agent.
 - Effective skill resolution is deterministic and reports name conflicts.
 - Metadata discovery does not load full instruction bodies.
+- Instruction preview never executes package files and is bounded by package file-count and size limits.
+- Reviewed instructions are activated only after a fresh package checksum matches the reviewed checksum.
 - Skill loading cannot escape the installed package root.
 - No installation, discovery, or activation step executes bundled code.
 - Skill instructions cannot bypass global execution policy or tool permissions.
