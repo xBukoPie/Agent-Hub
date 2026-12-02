@@ -102,10 +102,9 @@ func TestSendMessageEmitsProviderStreamEvents(t *testing.T) {
 
 	store,err := conversationstore.Open(filepath.Join(t.TempDir(),"conversations.db"))
 	if err != nil { t.Fatal(err) }
-	service := New(store,provider)
 	var eventNames []string
 	var eventChunks []string
-	service.SetStreamEmitter(func(name string, data any) {
+	service := New(store,provider,func(name string, data any) {
 		eventNames = append(eventNames,name)
 		payload,ok := data.(map[string]string)
 		if !ok { t.Errorf("event payload type = %T",data); return }
