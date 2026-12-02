@@ -104,7 +104,8 @@ func TestInstallSkillRejectsUnsafeOrInvalidSources(t *testing.T) {
 	if _, err := service.InstallSkillFromDirectory(valid, skills.ScopeGlobal, "agent-a"); err == nil {
 		t.Fatal("global installation must not accept an agent ID")
 	}
-	if _, err := service.InstallSkillFromDirectory(storeRoot, skills.ScopeGlobal, ""); err == nil {
+	insideStoreSource := makeImportFixture(t, storeRoot, "inside-store")
+	if _, err := service.InstallSkillFromDirectory(insideStoreSource, skills.ScopeGlobal, ""); err == nil {
 		t.Fatal("managed skill store must not be accepted as an import source")
 	}
 	if _, err := service.InstallSkillFromDirectory(filepath.Join(sourceRoot, "missing"), skills.ScopeGlobal, ""); err == nil {
