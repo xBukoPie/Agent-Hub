@@ -61,6 +61,9 @@ func Register[I any, O any](
 	if registry == nil {
 		return errors.New("tool registry is unavailable")
 	}
+	if validate == nil {
+		return errors.New("typed tool input validator is required")
+	}
 	if handler == nil {
 		return errors.New("tool handler is required")
 	}
