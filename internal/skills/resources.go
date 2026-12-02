@@ -138,7 +138,7 @@ func ReadSkillResource(root, relativePath string) (ResourceData, error) {
 		return ResourceData{}, err
 	}
 	defer packageRoot.Close()
-	openedRoot, err := packageRoot.Stat()
+	openedRoot, err := packageRoot.Stat(".")
 	if err != nil {
 		return ResourceData{}, err
 	}
