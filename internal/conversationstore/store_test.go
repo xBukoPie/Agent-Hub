@@ -117,3 +117,86 @@ func TestStorePersistsImageAttachments(t *testing.T) {
 		t.Fatalf("reloaded image attachments = %#v", loaded.Messages)
 	}
 }
+
+
+func TestStorePersistsMediaAssetReferencesWithoutEmbeddingBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "conversations.db")
+	store, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	createdAt := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	asset := MediaAssetReference{
+		ID: "0123456789abcdef0123456789abcdef",
+		Name: "meeting-recording.mp3",
+		MIMEType: "audio/mpeg",
+		Kind: "audio",
+		SizeBytes: 4096,
+		SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		CreatedAt: createdAt,
+	}
+	saved, err := store.SaveExchangeWithMediaAssets("", "provider-a", "audio-model", "Summarize this recording.", "A summary.", nil, []MediaAssetReference{asset}, 10, 20, createdAt)
+	if err != nil { t.Fatal(err) }
+	if len(saved.Messages) != 2 || len(saved.Messages[0].MediaAssets) != 1 {
+		t.Fatalf("saved media references = %#v", saved.Messages)
+	}
+	got := saved.Messages[0].MediaAssets[0]
+	if got != asset { t.Fatalf("saved media reference = %#v, want %#v", got, asset) }
+	if len(saved.Messages[0].Attachments) != 0 {
+		t.Fatalf("media reference unexpectedly changed image attachments: %#v", saved.Messages[0].Attachments)
+	}
+	id := saved.ID
+	if err := store.Close(); err != nil { t.Fatal(err) }
+
+	reopened, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	loaded, err := reopened.Get(id)
+	if err != nil { t.Fatal(err) }
+	if len(loaded.Messages[0].MediaAssets) != 1 || loaded.Messages[0].MediaAssets[0] != asset {
+		t.Fatalf("reloaded media references = %#v, want %#v", loaded.Messages[0].MediaAssets, asset)
+	}
+}
+
+func TestStoreMigratesLegacyMessagesAndPreservesImageAttachments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-images.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`CREATE TABLE conversations (
+		id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL, provider_id TEXT NOT NULL DEFAULT '',
+		model_id TEXT NOT NULL DEFAULT ''
+	)`)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`INSERT INTO conversations(id,title,created_at,updated_at)
+		VALUES('legacy-image','Legacy image','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`CREATE TABLE messages (
+		id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+		role TEXT NOT NULL CHECK(role IN ('user','assistant','system')),
+		content TEXT NOT NULL, created_at TEXT NOT NULL,
+		provider_id TEXT NOT NULL DEFAULT '', model_id TEXT NOT NULL DEFAULT '',
+		input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+		attachments_json TEXT NOT NULL DEFAULT '[]',
+		FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+	)`)
+	if err != nil { t.Fatal(err) }
+	imageJSON := `[{"name":"old.png","mimeType":"image/png","dataUrl":"data:image/png;base64,aGVsbG8="}]`
+	_, err = db.Exec(`INSERT INTO messages(id,conversation_id,role,content,created_at,attachments_json)
+		VALUES('legacy-user','legacy-image','user','Look at this','2026-01-01T00:00:00Z',?)`, imageJSON)
+	if err != nil { t.Fatal(err) }
+	if err := db.Close(); err != nil { t.Fatal(err) }
+
+	store, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	loaded, err := store.Get("legacy-image")
+	if err != nil { t.Fatal(err) }
+	if len(loaded.Messages) != 1 || len(loaded.Messages[0].Attachments) != 1 {
+		t.Fatalf("legacy image attachments lost during migration: %#v", loaded.Messages)
+	}
+	if loaded.Messages[0].Attachments[0].DataURL != "data:image/png;base64,aGVsbG8=" {
+		t.Fatalf("legacy image data changed: %#v", loaded.Messages[0].Attachments[0])
+	}
+	if len(loaded.Messages[0].MediaAssets) != 0 {
+		t.Fatalf("legacy message unexpectedly has media references: %#v", loaded.Messages[0].MediaAssets)
+	}
+}
