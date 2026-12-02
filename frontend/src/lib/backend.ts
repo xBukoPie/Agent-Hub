@@ -218,7 +218,7 @@ export type Conversation = ConversationSummary & {
 };
 
 export type SendMessageResult = {
-  status: 'generated' | 'approval_required' | 'blocked' | 'error' | 'not_found';
+  status: 'generated' | 'approval_required' | 'blocked' | 'error' | 'not_found' | 'cancelled';
   message: string;
   conversation: Conversation;
 };
@@ -238,6 +238,7 @@ export async function deleteConversation(id: string): Promise<void> {
 }
 
 export async function sendChatMessage(
+  requestId: string,
   conversationId: string,
   providerId: string,
   modelId: string,
@@ -246,10 +247,15 @@ export async function sendChatMessage(
 ): Promise<SendMessageResult> {
   return await Call.ByName(
     `${chatService}.SendMessage`,
+    requestId,
     conversationId,
     providerId,
     modelId,
     content,
     consent
   ) as SendMessageResult;
+}
+
+export async function cancelChatMessage(requestId: string): Promise<boolean> {
+  return await Call.ByName(`${chatService}.CancelMessage`, requestId) as boolean;
 }
