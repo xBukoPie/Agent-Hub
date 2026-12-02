@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -104,6 +105,34 @@ func TestDeleteMediaAssetRemovesLocalAsset(t *testing.T) {
 	}
 	if _, _, err := service.ReadMediaAsset(reference.ID); err == nil {
 		t.Fatal("expected deleted media asset to be unavailable")
+	}
+}
+
+func TestDeleteMediaAssetRejectsAssetsReferencedBySavedConversation(t *testing.T) {
+	root := t.TempDir()
+	assetStore, err := mediaasset.Open(filepath.Join(root, "media-assets"), 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversationDB, err := conversationstore.Open(filepath.Join(root, "conversations.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conversationDB.Close()
+	service := New(conversationDB, nil)
+	service.SetMediaAssetStore(assetStore)
+	reference, err := service.ImportMediaAsset("voice.mp3", "audio/mpeg", "audio", []byte{0xff, 0xfb, 0x90, 0x64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conversationDB.SaveExchangeWithMediaAssets("", "provider", "model", "Summarize this audio", "Summary", nil, []conversationstore.MediaAssetReference{reference}, 0, 0, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteMediaAsset(reference.ID); err == nil {
+		t.Fatal("expected deletion of a conversation-referenced asset to be rejected")
+	}
+	if _, _, err := service.ReadMediaAsset(reference.ID); err != nil {
+		t.Fatalf("referenced media asset was deleted: %v", err)
 	}
 }
 
