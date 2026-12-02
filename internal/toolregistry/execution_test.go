@@ -174,6 +174,31 @@ func TestStartToolCallRechecksPermissionAfterApproval(t *testing.T) {
 	}
 }
 
+func TestStartToolCallRechecksGlobalPolicyAfterApproval(t *testing.T) {
+	calls := 0
+	currentPolicy := executionpolicy.Default()
+	service, _, _, _ := newExecutionTestService(t, executionTestDefinition(RiskWrite, 1000),
+		func(_ context.Context, input echoInput) (echoInput, error) {
+			calls++
+			return input, nil
+		}, func() executionpolicy.Policy { return currentPolicy })
+	pending, err := service.StartToolCall("agent-a", "text.echo", `{"text":"hello"}`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.Status != "approval_required" {
+		t.Fatalf("expected approval challenge: %#v", pending)
+	}
+	currentPolicy.Mode = executionpolicy.ModeManual
+	result, err := service.StartToolCall("agent-a", "text.echo", `{"text":"hello"}`, pending.ApprovalToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "blocked" || calls != 0 {
+		t.Fatalf("manual policy must block the approved invocation: result=%#v calls=%d", result, calls)
+	}
+}
+
 func TestCancelToolExecutionCancelsHandlerContext(t *testing.T) {
 	service, _, _, events := newExecutionTestService(t, executionTestDefinition(RiskReadOnly, 5000),
 		func(ctx context.Context, _ echoInput) (echoInput, error) {
