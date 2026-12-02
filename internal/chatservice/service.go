@@ -2,6 +2,7 @@ package chatservice
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -95,7 +96,7 @@ func (s *Service) DeleteConversation(id string) error {
 // SendMessage performs one explicit text-generation turn. The provider service
 // independently enforces execution policy, consent, and usage ceilings.
 func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, content string, consent bool) (SendMessageResult, error) {
-	return s.sendMessage(requestID, conversationID, providerID, modelID, content, consent, "", "")
+	return s.sendMessage(requestID, conversationID, providerID, modelID, content, nil, consent, "", "")
 }
 
 // SendMessageAuto retries an Auto-routed request against the exact model shown
@@ -105,10 +106,21 @@ func (s *Service) SendMessageAuto(requestID, conversationID, pinnedProviderID, p
 	if strings.TrimSpace(pinnedProviderID) == "" || strings.TrimSpace(pinnedModelID) == "" {
 		return SendMessageResult{}, errors.New("a pinned provider and model are required for approved automatic routing")
 	}
-	return s.sendMessage(requestID, conversationID, "", "", content, consent, pinnedProviderID, pinnedModelID)
+	return s.sendMessage(requestID, conversationID, "", "", content, nil, consent, pinnedProviderID, pinnedModelID)
 }
 
-func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, content string, consent bool, pinnedProviderID, pinnedModelID string) (SendMessageResult, error) {
+// SendMessageWithAttachments sends a user turn with locally selected image files.
+func (s *Service) SendMessageWithAttachments(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, consent bool) (SendMessageResult, error) {
+	return s.sendMessage(requestID, conversationID, providerID, modelID, content, attachments, consent, "", "")
+}
+
+// SendMessageAutoWithAttachments is intentionally rejected until automatic routing
+// can filter and pin candidates by declared image-understanding capability.
+func (s *Service) SendMessageAutoWithAttachments(requestID, conversationID, pinnedProviderID, pinnedModelID, content string, attachments []conversationstore.Attachment, consent bool) (SendMessageResult, error) {
+	return SendMessageResult{Status:"blocked", Message:"Image messages currently require a manually selected model with declared image-understanding support."}, nil
+}
+
+func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, consent bool, pinnedProviderID, pinnedModelID string) (SendMessageResult, error) {
 	requestID = strings.TrimSpace(requestID)
 	if requestID == "" || len(requestID) > 128 {
 		return SendMessageResult{}, errors.New("a valid request ID is required")
@@ -130,9 +142,11 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 	}()
 
 	content = strings.TrimSpace(content)
-	if content == "" { return SendMessageResult{}, errors.New("message cannot be empty") }
+	if content == "" && len(attachments) == 0 { return SendMessageResult{}, errors.New("message cannot be empty") }
 	if len(content) > 1_000_000 { return SendMessageResult{}, errors.New("message exceeds the 1 MB limit") }
+	if err := validateImageAttachments(attachments); err != nil { return SendMessageResult{}, err }
 	autoRoute := strings.TrimSpace(providerID) == "" && strings.TrimSpace(modelID) == ""
+	if len(attachments) > 0 && autoRoute { return SendMessageResult{Status:"blocked", Message:"Image messages currently require a manually selected model with declared image-understanding support."}, nil }
 	if (strings.TrimSpace(providerID) == "") != (strings.TrimSpace(modelID) == "") {
 		return SendMessageResult{}, errors.New("select both a provider and model, or choose automatic routing")
 	}
@@ -147,10 +161,15 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 		history = make([]modelgateway.Message, 0, len(conversation.Messages)+1)
 		for _, message := range conversation.Messages {
 			if message.Role != "user" && message.Role != "assistant" { continue }
-			history = append(history, modelgateway.Message{Role:modelgateway.MessageRole(message.Role),Content:message.Content})
+			history = append(history, modelgateway.Message{Role:modelgateway.MessageRole(message.Role),Content:message.Content,Attachments:toGatewayAttachments(message.Attachments)})
 		}
 	}
-	history = append(history, modelgateway.Message{Role:modelgateway.RoleUser,Content:content})
+	if len(attachments) > 0 {
+		if !s.modelSupportsImageInput(providerID, modelID) {
+			return SendMessageResult{Status:"blocked", Message:"The selected model has no explicit image-understanding capability declaration. Choose a model that declares image input support."}, nil
+		}
+	}
+	history = append(history, modelgateway.Message{Role:modelgateway.RoleUser,Content:content,Attachments:toGatewayAttachments(attachments)})
 	var generation providerservice.ChatGenerationResult
 	stream := func(chunk string) { s.emitStreamChunk(requestID, chunk) }
 	if autoRoute {
@@ -165,7 +184,7 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 		},nil
 	}
 	providerID, modelID = generation.ProviderID, generation.ModelID
-	saved, err := s.store.SaveExchange(conversationID,providerID,modelID,content,generation.Text,generation.InputTokens,generation.OutputTokens,time.Now().UTC())
+	saved, err := s.store.SaveExchangeWithAttachments(conversationID,providerID,modelID,content,generation.Text,attachments,generation.InputTokens,generation.OutputTokens,time.Now().UTC())
 	if err != nil {
 		return SendMessageResult{},fmt.Errorf("the model responded, but the conversation could not be saved locally: %w",err)
 	}
@@ -179,6 +198,52 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 }
 
  
+func validateImageAttachments(attachments []conversationstore.Attachment) error {
+	if len(attachments) > 4 { return errors.New("attach no more than 4 images per message") }
+	total := 0
+	for _, attachment := range attachments {
+		mimeType := strings.ToLower(strings.TrimSpace(attachment.MIMEType))
+		if mimeType != "image/png" && mimeType != "image/jpeg" && mimeType != "image/webp" && mimeType != "image/gif" {
+			return errors.New("only PNG, JPEG, WebP, and GIF images are supported")
+		}
+		prefix := "data:" + mimeType + ";base64,"
+		if !strings.HasPrefix(attachment.DataURL, prefix) { return errors.New("image attachment data is invalid") }
+		decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(attachment.DataURL, prefix))
+		if err != nil || len(decoded) == 0 { return errors.New("image attachment data is invalid") }
+		if len(decoded) > 5*1024*1024 { return errors.New("each image must be 5 MB or smaller") }
+		total += len(decoded)
+		if total > 10*1024*1024 { return errors.New("combined image size must be 10 MB or smaller") }
+	}
+	return nil
+}
+
+func toGatewayAttachments(attachments []conversationstore.Attachment) []modelgateway.ImageAttachment {
+	if len(attachments) == 0 { return nil }
+	result := make([]modelgateway.ImageAttachment, 0, len(attachments))
+	for _, attachment := range attachments {
+		result = append(result, modelgateway.ImageAttachment{Name:attachment.Name, MIMEType:attachment.MIMEType, DataURL:attachment.DataURL})
+	}
+	return result
+}
+
+func (s *Service) modelSupportsImageInput(providerID, modelID string) bool {
+	models, err := s.providers.ListProviderModels(providerID)
+	if err != nil { return false }
+	for _, model := range models {
+		if model.Ref.ID != modelID { continue }
+		for _, detail := range model.CapabilityDetails {
+			if detail.Operation == modelgateway.OperationImageUnderstanding &&
+				detail.Direction == modelgateway.CapabilityInput &&
+				detail.Modality == modelgateway.ModalityImage &&
+				(detail.Verification == modelgateway.CapabilityDeclared || detail.Verification == modelgateway.CapabilityVerified) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+
 // SetRoutingPreference updates a conversation override. Passing an empty
 // preference restores the global default for that conversation.
 func (s *Service) SetRoutingPreference(conversationID string, preference string) (conversationstore.Conversation, error) {
