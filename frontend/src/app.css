@@ -1421,3 +1421,8 @@ html, body, #app {
   .task-history-row > .danger-action { flex: 0 0 auto; }
   .task-history-prompt { white-space: normal; }
 }
+
+.task-history-load-more {
+  width: 100%;
+  justify-content: center;
+}
