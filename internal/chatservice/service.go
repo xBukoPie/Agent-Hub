@@ -119,6 +119,15 @@ func (s *Service) DeleteMediaAsset(id string) error {
 	if s == nil || s.mediaAssets == nil {
 		return errors.New("media asset store is unavailable")
 	}
+	if s.store != nil {
+		referenced, err := s.store.HasMediaAssetReference(id)
+		if err != nil {
+			return err
+		}
+		if referenced {
+			return errors.New("media asset is still referenced by a saved conversation")
+		}
+	}
 	return s.mediaAssets.Delete(id)
 }
 
