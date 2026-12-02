@@ -1,0 +1,144 @@
+package skillservice
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/skills"
+)
+
+func writeSkill(t *testing.T, root, scope, agentID, name, description string) {
+	t.Helper()
+	packageRoot := filepath.Join(root, scope)
+	if agentID != "" {
+		packageRoot = filepath.Join(packageRoot, agentID)
+	}
+	packageRoot = filepath.Join(packageRoot, name)
+	if err := os.MkdirAll(packageRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "---\nname: " + name + "\ndescription: " + description + "\n---\nInstructions remain unloaded.\n"
+	if err := os.WriteFile(filepath.Join(packageRoot, "SKILL.md"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startTestService(t *testing.T, root string) *Service {
+	t.Helper()
+	service := New(root, nil)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
+func TestServiceDiscoversAndPersistsSkills(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, root, "global", "", "research", "Research information.")
+	writeSkill(t, root, "agents", "agent-a", "game-dev", "Build game features.")
+
+	service := startTestService(t, root)
+	got, err := service.ListInstalledSkills()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Scope != skills.ScopeGlobal || got[1].Scope != skills.ScopeAgent {
+		t.Fatalf("unexpected discovered skills: %#v", got)
+	}
+	registry, err := skills.NewStore(root).LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(registry.Skills) != 2 {
+		t.Fatalf("expected registry persistence, got %#v", registry)
+	}
+}
+
+func TestServiceAgentSkillAssignments(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, root, "global", "", "research", "Research information.")
+	writeSkill(t, root, "global", "", "writing", "Write clearly.")
+	writeSkill(t, root, "agents", "agent-a", "game-dev", "Build game features.")
+
+	service := startTestService(t, root)
+	if _, err := service.SetGlobalSkillEnabled("agent-a", "writing", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetAgentSkillEnabled("agent-a", "game-dev", false); err != nil {
+		t.Fatal(err)
+	}
+	effective, err := service.GetAgentSkills("agent-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(effective) != 1 || effective[0].Metadata.Name != "research" {
+		t.Fatalf("unexpected effective skills: %#v", effective)
+	}
+}
+
+func TestServiceRejectsAssignmentToMissingOrBlockedSkill(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, root, "global", "", "research", "Research information.")
+	service := startTestService(t, root)
+	if _, err := service.SetGlobalSkillEnabled("agent-a", "missing", false); err == nil {
+		t.Fatal("expected missing skill to be rejected")
+	}
+	if _, err := service.SetAgentSkillEnabled("agent-a", "research", false); err == nil {
+		t.Fatal("expected wrong-scope skill to be rejected")
+	}
+}
+
+func TestServicePreservesTrustOnlyWhenMetadataIsUnchanged(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, root, "global", "", "research", "Research information.")
+	service := startTestService(t, root)
+	registryStore := skills.NewStore(root)
+	registry, err := registryStore.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry.Skills[0].Trust = skills.TrustReviewed
+	if err := registryStore.SaveRegistry(registry); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reconstructing the service discovers the same package and retains review state.
+	service = startTestService(t, root)
+	got, err := service.ListInstalledSkills()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Trust != skills.TrustReviewed {
+		t.Fatalf("expected unchanged package trust state to persist, got %q", got[0].Trust)
+	}
+
+	// Changed metadata invalidates the previous review state.
+	writeSkill(t, root, "global", "", "research", "Updated description.")
+	service = startTestService(t, root)
+	got, err = service.ListInstalledSkills()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Trust != skills.TrustUnreviewed {
+		t.Fatalf("expected changed package to return to unreviewed, got %q", got[0].Trust)
+	}
+}
+
+func TestServiceStartupFailsClosedOnUnsafeSkillTree(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "global"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "global", "linked-skill")
+	if err := os.Symlink(filepath.Dir(root), link); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	service := New(root, nil)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err == nil {
+		t.Fatal("expected unsafe symlink package to stop startup")
+	}
+}
