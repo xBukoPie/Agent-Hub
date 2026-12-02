@@ -1,0 +1,143 @@
+# Multimodal Orchestration Architecture
+
+## Status and product principle
+
+This is the proposed foundation for the next implementation milestone. Agent Hub is a multimodal AI workspace, not a chat client. Chat is one entry point. The application should understand a requested outcome, plan the required work, select suitable models and tools, coordinate execution, and manage resulting artifacts.
+
+Default behavior is intelligent orchestration with three execution policies:
+
+- **Automatic** — plan and execute within configured permissions, budgets, and usage limits.
+- **Approval-based** — plan automatically, but pause at configured gates such as sensitive external data transfer, new permissions, uncertain or potentially billable operations, and configured usage thresholds.
+- **Manual** — the user selects models, tools, and execution steps.
+
+The global policy is the default. Project/task overrides may make execution more restrictive, but cannot silently weaken global security or spending ceilings.
+
+Keep the application a Windows-first modular monolith (Go + Wails 3, Svelte 5 + TypeScript). Use interfaces and package boundaries inside the process; do not introduce microservices without a concrete need.
+
+## Logical modules
+
+| Module | Responsibility |
+|---|---|
+| Provider Adapters | Provider-specific authentication, catalog, API mapping, and error semantics |
+| Model Registry | Provider-scoped model identity and discovered metadata |
+| Capability Registry | Sourced input/output capabilities and verification state |
+| Task Planner | Convert a user outcome into a dependency-aware task graph |
+| Intelligent Router | Rank eligible models/tools against task requirements and policy |
+| Execution Engine | Run, cancel, and report task operations |
+| Agent Runtime / Swarm Engine | Apply agent instructions, tool access, delegation, and collaboration |
+| Usage and Cost Manager | Estimate, authorize, account for, and limit resource consumption |
+| Account and Entitlement Manager | Track authentication, entitlements, and usage availability independently |
+| Asset Manager | Persist generated and intermediate artifacts with provenance |
+| Integration Manager | MCP, CLI, GitHub, local applications, and external tools |
+| Policy Manager | Resolve global, project, and task-level execution permissions |
+
+These are logical responsibilities, not a requirement to create one package per row immediately. Introduce code when a real workflow needs it.
+
+## Capability model
+
+Model capabilities describe inputs and outputs independently. Initial operation families include:
+
+- Text input/output
+- Image input/output, editing, inpainting, and transformation
+- Audio input/output, transcription, speech generation, and audio understanding
+- Video input/output, understanding, and transformation
+- 3D asset input/output, mesh generation, texture generation, rigging, and animation
+- Tool/function calling and structured output
+- Embeddings and reranking
+
+Do not collapse distinct operations into broad flags. Audio input does not imply transcription; image input does not imply image generation; mesh generation does not imply rigging.
+
+Each capability record carries provenance (provider catalog/API, provider documentation, adapter declaration, user configuration, or runtime observation), verification state (unknown, declared, verified, unsupported, stale), and last-observed time when available. A catalog entry is not proof that a model is currently callable. A successful connection check is not proof that every model or modality works.
+
+## Task planning and routing
+
+The planner produces a dependency-aware task graph. Nodes declare required input/output types, capability constraints, data sensitivity, expected resource class, and whether the step can run in parallel. Edges carry typed artifacts, not implicit arbitrary text conversions.
+
+The router filters candidates in this order:
+
+1. Required capability and compatible input/output types.
+2. Provider/model authentication and entitlement state.
+3. Availability evidence and provider restrictions.
+4. User policy, data handling permissions, and project constraints.
+5. Usage budget, quota, and estimated cost.
+6. Quality, latency, reliability, and user preference.
+
+If no candidate meets hard requirements, explain what is missing. Do not silently substitute a materially different output or route private content to a new provider. Manual selection remains available, but incompatible selections must be explained.
+
+## Usage protection and non-generative discovery
+
+Separate these operations:
+
+1. **Catalog discovery** — provider catalog/metadata calls. These may consume request quota even when they do not consume inference tokens.
+2. **Capability assessment** — evaluate trusted metadata and adapter declarations locally; no inference request.
+3. **Connection check** — use a documented non-generative endpoint where available. Report unsupported when no safe check exists.
+4. **Inference test** — sends an actual model request. This may be billable and must never run automatically in the background.
+5. **Task execution** — normal user-requested inference or tool operation, governed by execution policy and usage limits.
+
+Never generate content solely to inspect capabilities or verify a subscription. Never repeatedly probe a provider in the background. Cache catalogs with timestamps and refresh on user request or a conservative policy.
+
+The Usage and Cost Manager supports more than tokens: request counts, input/output tokens, generated images, audio/video duration, compute time, credits, and provider-specific units. Unknown pricing is not free. Estimates are labeled estimates; actual usage is recorded only when returned by the provider or tool.
+
+Before execution, calculate the best available estimate. If cost or resource usage cannot be estimated, expose that uncertainty and apply the configured policy. Enforce hard user limits even if the planner wants to exceed them. Prevent duplicate work through task-scoped idempotency and safe artifact reuse.
+
+## Execution policy and approval
+
+Resolve policy using the strictest applicable rule: global security/spending ceilings, project policy, task policy, then provider/tool-specific restrictions. Automatic mode executes only operations already within authorization. Approval-based mode requests consent for policy-defined gates. Manual mode requires the user to select execution steps, but still enforces global limits.
+
+Approval prompts state the operation, selected provider/model/tool, data being sent or accessed, expected resource/cost impact, uncertainty, and resulting artifacts. Approval for one operation is not blanket approval for later unrelated operations. Cancellation propagates to in-flight work where supported and prevents downstream nodes from launching after cancellation.
+
+## Authentication and entitlements
+
+Represent these dimensions independently:
+
+- Installed / not installed (CLI or integration)
+- Authenticated / unauthenticated / expired / error
+- Entitlement: confirmed, denied, unknown, or not applicable
+- Usage availability: available, limited, exhausted, unknown
+- Permission scopes and account/workspace identity where safely available
+
+Use official provider APIs or documented CLI interfaces. CLI login status proves only that the CLI reports an authenticated session; it does not universally prove subscription tier, entitlement, remaining quota, or access to every model. A status command is provider-specific evidence only where documented.
+
+Never scrape private token files or return stored tokens to the frontend. Prefer supported OAuth/device authorization or documented CLI status interfaces. If entitlement cannot be verified, report unknown and preserve other legitimate access paths (API key, free tier, local model).
+
+## GitHub integration
+
+Treat GitHub authentication as an independent integration, not a model subscription. Use GitHub OAuth or a GitHub App with least-privilege scopes and repository selection. Separate account identity from granted repository permissions.
+
+Initial operations: list authorized repositories, browse/read files, inspect status, and—only when explicitly permitted—create/edit files and commits. Sensitive operations (workflow dispatch, issue/PR mutation, merge, release) require explicit scopes and approval. A connected GitHub account alone does not prove access to every repository.
+
+## Asset and artifact model
+
+Represent modality outputs as typed artifacts with stable ID, project/task ownership, media type/format, storage location/size, provenance (provider, model/tool, task node, timestamps), input references and transformation lineage, sensitivity/sharing/export permissions, and validation/preview metadata.
+
+Keep large binary data out of chat transcripts and provider configuration JSON. Chat messages reference artifacts. Provide local-first storage; cloud transfer/sync is explicit and policy-controlled.
+
+## Provider adapter evolution
+
+Do not force all providers through OpenAI-compatible endpoints. Each adapter owns provider-specific authentication, catalog discovery, capability metadata, request construction, response decoding, pagination, rate limits, and error mapping.
+
+Use typed internal task contracts for distinct operation families (text, image, audio, video, 3D, embeddings, tools). A provider may implement only a subset. Unsupported operations return typed unsupported errors. Preserve the existing OpenAI-compatible and Cloudflare Workers AI adapters; their current text-generation support is not proof of multimodal support.
+
+## Incremental implementation sequence
+
+1. **Architecture contracts and regression baseline** — document module boundaries; add tests around existing provider behavior.
+2. **Capability and typed artifact foundations** — operation-level input/output types, capability provenance, and artifact metadata contracts.
+3. **Execution policy and usage ledger** — persist policy defaults, implement approval decisions and provider-neutral usage records; no automatic inference tests.
+4. **Task planner and router** — plan typed task graphs and select eligible capabilities; initially support text tasks and non-billable test providers.
+5. **Account/entitlement interfaces** — model authentication and entitlement states; integrate documented provider/CLI interfaces only.
+6. **GitHub integration** — independent OAuth/App connection, least-privilege repository access, read-only baseline before writes.
+7. **Multimodal adapters and studios** — add one modality at a time with provider-specific contracts and artifact handling.
+8. **Swarm and workflow execution** — coordinate agents/tools over the same task graph, policy, and usage controls.
+
+## Acceptance criteria
+
+- Existing provider configuration, credentials, model discovery, and Cloudflare connection behavior remain intact.
+- Catalog discovery never calls a generation endpoint.
+- No background process performs inference tests.
+- Unknown pricing and entitlement remain unknown, not free or confirmed.
+- Router eligibility uses operation-level capabilities, not broad modality guesses.
+- Automatic execution cannot exceed global budget or permission ceilings.
+- Approval requests explain external data transfer and expected resource use.
+- Provider and tool errors remain distinguishable; unsupported capabilities are explicit.
+- Tests cover cancellation, duplicate prevention, unknown pricing, unavailable entitlement, and policy precedence.
+- Documentation distinguishes implemented behavior from planned behavior.
