@@ -1158,3 +1158,21 @@ html, body, #app {
   .skill-preview-meta { flex-direction: column; }
   .skill-preview-actions { align-items: flex-start; flex-direction: column; }
 }
+
+
+/* Staged skill update comparison */
+.skill-update-instructions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.skill-update-instructions section { min-width:0; }
+.skill-update-instructions h4, .skill-update-files h4 { margin:0 0 8px; color:var(--text-primary); font-size:11px; }
+.skill-update-instructions .skill-instructions { max-height:360px; }
+.skill-update-files { margin-top:18px; }
+.skill-update-file { margin-top:9px; padding:12px; border:1px solid var(--border-subtle); border-radius:9px; background:var(--surface-raised); }
+.skill-update-file-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.skill-update-file-heading strong { min-width:0; color:var(--text-primary); font:11px var(--mono); overflow-wrap:anywhere; }
+.skill-update-file-heading span { flex:0 0 auto; color:var(--accent); font:9px var(--mono); }
+.skill-update-file > small { display:block; margin-top:5px; color:var(--text-muted); font-size:9px; }
+.skill-update-diff { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:10px; }
+.skill-update-diff .skill-instructions { max-height:260px; margin:0; }
+@media(max-width:760px) {
+  .skill-update-instructions, .skill-update-diff { grid-template-columns:minmax(0,1fr); }
+}
