@@ -731,12 +731,21 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 		return result
 	}
 	inputBytes := 0
+	audioCount := 0
 	for _, message := range messages {
 		if len(message.Content) > 1_000_000 || len(message.ToolCalls) > 16 {
 			result.Message = "A message exceeds the supported size or tool-call count."
 			return result
 		}
 		inputBytes += len(message.Content)
+		for _, attachment := range message.AudioAttachments {
+			if len(attachment.Data) == 0 {
+				result.Message = "An audio attachment is empty."
+				return result
+			}
+			audioCount++
+			inputBytes += len(attachment.Name) + len(attachment.MIMEType)
+		}
 		for _, call := range message.ToolCalls {
 			if len(call.ID) > 128 || len(call.Function.Name) > 128 || len(call.Function.Arguments) > 32*1024 {
 				result.Message = "A prior tool call exceeds the supported identifier or argument limit."
@@ -766,6 +775,13 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 	if !provider.Enabled { result.Status = "blocked"; result.Message = "The selected provider is disabled."; return result }
 	adapter, err := s.adapter(provider)
 	if err != nil { result.Message = safeError(err); return result }
+	if audioCount > 0 {
+		if err := s.validateAudioRequest(ctx, provider, adapter, modelID, messages); err != nil {
+			result.Status = "unsupported"
+			result.Message = err.Error()
+			return result
+		}
+	}
 	providerFingerprint, fingerprintErr := s.providerCatalogFingerprint(provider)
 	if fingerprintErr != nil && s.logger != nil {
 		s.logger.Warn("could not fingerprint provider for runtime capability evidence", "provider_id", providerID, "error", fingerprintErr)
@@ -782,7 +798,7 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 	case <-ctx.Done():
 		result.Status = "cancelled"; result.Message = "Request cancelled before it was sent."; return result
 	}
-	inputEstimate := (inputBytes + toolBytes + 3) / 4
+	inputEstimate := (inputBytes + toolBytes + 3) / 4 + audioCount*8192
 	if inputEstimate < 1 { inputEstimate = 1 }
 	const maxOutputTokens = 1024
 	estimateID, err := usageRecordID()
