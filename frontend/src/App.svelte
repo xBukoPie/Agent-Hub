@@ -7,6 +7,7 @@
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
+  import { Events } from '@wailsio/runtime';
   import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
@@ -478,7 +479,29 @@
   }
 
   onMount(() => {
+    const unsubscribe = Events.On('chat:stream', (event) => {
+      const payload = event.data as { requestId?: string; chunk?: string };
+      if (!payload.requestId || payload.requestId !== activeChatRequestId || !payload.chunk) return;
+      const messageId = 'stream-' + payload.requestId;
+      const existing = chatMessages.find((message) => message.id === messageId);
+      if (existing) {
+        chatMessages = chatMessages.map((message) => message.id === messageId
+          ? { ...message, content: message.content + payload.chunk, streaming: true, incomplete: false }
+          : message);
+      } else {
+        chatMessages = [...chatMessages, {
+          id: messageId,
+          role: 'assistant',
+          content: payload.chunk,
+          createdAt: new Date().toISOString(),
+          providerId: selectedProviderId,
+          modelId: selectedModelId,
+          streaming: true
+        }];
+      }
+    });
     void loadBackendState();
+    return () => unsubscribe();
   });
 
   function showNotice(message: string) {
@@ -588,18 +611,43 @@
     chatError = '';
     const requestId = crypto.randomUUID();
     activeChatRequestId = requestId;
+    const previousMessages = chatMessages;
+    const pendingUserMessage: ConversationMessage = {
+      id: 'pending-' + requestId,
+      role: 'user',
+      content: value,
+      createdAt: new Date().toISOString()
+    };
+    chatMessages = [...previousMessages, pendingUserMessage];
     try {
       let result = await sendChatMessage(requestId, activeConversationId, selectedProviderId, selectedModelId, value, false);
       if (result.status === 'approval_required') {
+        chatMessages = previousMessages;
         const provider = providers.find((item) => item.id === selectedProviderId);
         const approved = window.confirm(
           'This message and the conversation context will be sent to ' + (provider?.name ?? selectedProviderId) +
           ' using ' + selectedModelId + '. Pricing or provider data handling may be unknown. The request may consume quota or incur charges. Continue?'
         );
         if (!approved) return;
+        chatMessages = [...previousMessages, pendingUserMessage];
         result = await sendChatMessage(requestId, activeConversationId, selectedProviderId, selectedModelId, value, true);
       }
       if (result.status !== 'generated') {
+        if (result.partialText) {
+          const messageId = 'stream-' + requestId;
+          const existing = chatMessages.some((message) => message.id === messageId);
+          if (existing) {
+            chatMessages = chatMessages.map((message) => message.id === messageId
+              ? { ...message, content: result.partialText ?? message.content, streaming: false, incomplete: true }
+              : message);
+          } else {
+            chatMessages = [...chatMessages, {
+              id: messageId, role: 'assistant', content: result.partialText,
+              createdAt: new Date().toISOString(), providerId: selectedProviderId,
+              modelId: selectedModelId, incomplete: true
+            }];
+          }
+        }
         chatError = result.message || 'The request was not executed.';
         return;
       }
@@ -609,6 +657,9 @@
       composer = '';
       conversations = await listConversations();
     } catch (error) {
+      chatMessages = chatMessages.map((message) => message.id === 'stream-' + requestId
+        ? { ...message, streaming: false, incomplete: true }
+        : message);
       chatError = error instanceof Error ? error.message : 'The chat request failed.';
     } finally {
       chatBusy = false;
@@ -792,7 +843,7 @@
                   <article class:assistant-message={message.role === 'assistant'} class:user-message={message.role === 'user'} class="chat-message">
                     <span>{message.role === 'assistant' ? 'AGENT HUB' : 'YOU'}</span>
                     <p>{message.content}</p>
-                    {#if message.role === 'assistant' && (message.inputTokens || message.outputTokens)}<small>{message.inputTokens ?? 0} input · {message.outputTokens ?? 0} output tokens</small>{/if}
+                    {#if message.streaming}<small>STREAMING RESPONSE</small>{:else if message.incomplete}<small>INCOMPLETE · This response was not saved to conversation history</small>{:else if message.role === 'assistant' && (message.inputTokens || message.outputTokens)}<small>{message.inputTokens ?? 0} input · {message.outputTokens ?? 0} output tokens</small>{/if}
                   </article>
                 {/each}
                 {#if chatBusy}<div class="chat-pending">Generating response…</div>{/if}
@@ -839,7 +890,7 @@
                 <button class="send-button" disabled={chatBusy ? !activeChatRequestId : !composer.trim() || !backendAvailable} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
               </div>
             </div>
-            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Local history · Policy-checked requests · Cancellable text generation' : 'Desktop backend required · Browser preview does not send requests'}</div>
+            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Local history · Live provider streaming · Cancellable text generation' : 'Desktop backend required · Browser preview does not send requests'}</div>
           </div>
 
           <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Explicit model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
