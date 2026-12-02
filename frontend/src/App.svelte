@@ -272,7 +272,7 @@
     const key = modelKey(model);
     testingModels = { ...testingModels, [key]: true };
     try {
-      const result = await testProviderModel(model.ref.providerId, model.ref.id);
+      const result = await testProviderModel(model.ref.providerId, model.ref.id, true);
       modelTests = { ...modelTests, [key]: result };
     } catch (error) {
       modelTests = {
@@ -334,6 +334,8 @@
     if (result.status === 'rate_limited') return 'Rate limited';
     if (result.status === 'disabled') return 'Provider disabled';
     if (result.status === 'not_found') return 'Provider not found';
+    if (result.status === 'approval_required') return 'Approval required';
+    if (result.status === 'blocked') return 'Blocked by policy';
     return 'Test error';
   }
 
