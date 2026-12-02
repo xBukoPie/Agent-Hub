@@ -342,6 +342,8 @@ func (s *Service) runToolExecution(executionID string, job *executionJob) {
 	status := "completed"
 	var output json.RawMessage
 	var executionErr error
+	invoked := false
+	executionStarted := time.Time{}
 
 	if reason := s.recheckBeforeExecution(job); reason != "" {
 		status = "blocked"
@@ -350,6 +352,8 @@ func (s *Service) runToolExecution(executionID string, job *executionJob) {
 		status = statusForContextError(err)
 		executionErr = err
 	} else {
+		invoked = true
+		executionStarted = time.Now()
 		output, executionErr = job.tool.execute(job.ctx, job.input)
 		if ctxErr := job.ctx.Err(); ctxErr != nil {
 			status = statusForContextError(ctxErr)
@@ -371,8 +375,11 @@ func (s *Service) runToolExecution(executionID string, job *executionJob) {
 		Source: usageledger.SourceActual,
 		ComputeMillis: duration.Milliseconds(),
 	}
-	if err := s.ledger.Append(actual); err != nil {
-		accountingError = err.Error()
+	if invoked {
+		actual.ComputeMillis = time.Since(executionStarted).Milliseconds()
+		if err := s.ledger.Append(actual); err != nil {
+			accountingError = err.Error()
+		}
 	}
 	auditError := ""
 	reasons := []string{}
