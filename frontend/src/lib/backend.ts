@@ -500,7 +500,7 @@ export type TaskHistorySummary = {
   createdAt: string;
   updatedAt: string;
   startedAt: string;
-  finishedAt: string;
+  finishedAt?: string;
 };
 
 export type TaskHistoryRecord = TaskHistorySummary & {
