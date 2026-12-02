@@ -17,6 +17,10 @@ import (
 // Agent Hub's managed skill store. Installation never executes package files;
 // every installed package starts unreviewed and must pass the normal review flow.
 func (s *Service) InstallSkillFromDirectory(sourcePath string, scope skills.Scope, agentID string) (skills.InstalledSkill, error) {
+	return s.installSkillFromDirectory(sourcePath, scope, agentID, "local")
+}
+
+func (s *Service) installSkillFromDirectory(sourcePath string, scope skills.Scope, agentID, sourceLabel string) (skills.InstalledSkill, error) {
 	sourcePath = strings.TrimSpace(sourcePath)
 	if sourcePath == "" {
 		return skills.InstalledSkill{}, errors.New("source directory is required")
@@ -125,7 +129,7 @@ func (s *Service) InstallSkillFromDirectory(sourcePath string, scope skills.Scop
 	}
 	item := skills.InstalledSkill{
 		Metadata: installedMetadata, Scope: scope, AgentID: agentID,
-		Root: target, Source: "local", Checksum: "", Trust: skills.TrustUnreviewed,
+		Root: target, Source: sourceLabel, Checksum: "", Trust: skills.TrustUnreviewed,
 		InstalledAt: time.Now().UTC(),
 	}
 	registry.Skills = append(registry.Skills, item)
@@ -246,5 +250,36 @@ func verifyRealDirectoryPath(root, target string) error {
 			return fmt.Errorf("%w: managed skill directory must not contain symlinks: %s", skills.ErrUnsafeSkillPath, path)
 		}
 	}
+	return nil
+}
+
+
+// setInstalledSkillSource updates descriptive provenance after a successful
+// import. It does not alter package contents or trust state.
+func (s *Service) setInstalledSkillSource(item skills.InstalledSkill, source string) error {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	registry, err := s.store.LoadRegistry()
+	if err != nil {
+		return err
+	}
+	found := false
+	for i := range registry.Skills {
+		if skillIdentity(registry.Skills[i]) == skillIdentity(item) && registry.Skills[i].Root == item.Root {
+			registry.Skills[i].Source = source
+			item.Source = source
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ErrSkillNotFound
+	}
+	if err := s.store.SaveRegistry(registry); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.registry = registry
+	s.mu.Unlock()
 	return nil
 }
