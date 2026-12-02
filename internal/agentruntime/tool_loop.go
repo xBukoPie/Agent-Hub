@@ -20,6 +20,8 @@ type toolLoopResult struct {
 	InputTokens int
 	OutputTokens int
 	ToolExecutions []ToolExecutionSummary
+	ProviderID string
+	ModelID string
 }
 
 func (s *Service) toolRuntimeSnapshot() (ToolExecutionService, ToolGenerateFunc) {
@@ -77,6 +79,19 @@ func (s *Service) runToolLoop(
 		return toolLoopResult{}, false
 	}
 
+	if input.Auto {
+		selector := s.automaticModelSelectorSnapshot()
+		if selector == nil {
+			return toolLoopResult{Status: "error", Message: "Automatic model routing is not configured for agent tasks."}, true
+		}
+		selection := selector(ctx, baseMessages, modelTools, input.Consent, input.ProviderID, input.ModelID)
+		if selection.Status != "selected" {
+			return toolLoopResult{Status: selection.Status, Message: selection.Message, ProviderID: selection.ProviderID, ModelID: selection.ModelID}, true
+		}
+		input.ProviderID = selection.ProviderID
+		input.ModelID = selection.ModelID
+	}
+
 	messages := append([]modelgateway.Message(nil), baseMessages...)
 	if len(messages) > 0 {
 		messages[0].Content = strings.Replace(
@@ -87,7 +102,7 @@ func (s *Service) runToolLoop(
 		)
 	}
 
-	result := toolLoopResult{ToolExecutions: []ToolExecutionSummary{}}
+	result := toolLoopResult{ToolExecutions: []ToolExecutionSummary{}, ProviderID: input.ProviderID, ModelID: input.ModelID}
 	seenCallIDs := make(map[string]struct{})
 	totalCalls := 0
 	for round := 0; round < maxToolRounds; round++ {

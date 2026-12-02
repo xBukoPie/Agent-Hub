@@ -45,6 +45,7 @@ type RunTaskInput struct {
 	Task string `json:"task"`
 	SkillNames []string `json:"skillNames,omitempty"`
 	Consent bool `json:"consent"`
+	Auto bool `json:"auto,omitempty"`
 }
 
 type SkillActivation struct {
@@ -81,6 +82,7 @@ type SkillContextPreparer interface {
 type GenerateFunc func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult
 
 type ToolGenerateFunc func(context.Context, string, string, []modelgateway.Message, []modelgateway.ToolDefinition, bool) providerservice.ChatToolGenerationResult
+type AutomaticModelSelectFunc func(context.Context, []modelgateway.Message, []modelgateway.ToolDefinition, bool, string, string) providerservice.AutomaticModelSelectionResult
 
 type ToolExecutionService interface {
 	ListTools() []toolregistry.Definition
@@ -108,6 +110,7 @@ type Service struct {
 	skills SkillContextPreparer
 	generate GenerateFunc
 	generateTools ToolGenerateFunc
+	selectAutomaticModel AutomaticModelSelectFunc
 	tools ToolExecutionService
 	emit func(string, any)
 	mu sync.Mutex
@@ -129,6 +132,19 @@ func (s *Service) SetToolRuntime(tools ToolExecutionService, generate ToolGenera
 	s.tools = tools
 	s.generateTools = generate
 	s.mu.Unlock()
+}
+
+func (s *Service) SetAutomaticModelSelector(selectModel AutomaticModelSelectFunc) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.selectAutomaticModel = selectModel
+	s.mu.Unlock()
+}
+
+func (s *Service) automaticModelSelectorSnapshot() AutomaticModelSelectFunc {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.selectAutomaticModel
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -220,6 +236,8 @@ func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 		if handled {
 			result.Status = toolResult.Status
 			result.Message = toolResult.Message
+			if toolResult.ProviderID != "" { result.ProviderID = toolResult.ProviderID }
+			if toolResult.ModelID != "" { result.ModelID = toolResult.ModelID }
 			result.Output = toolResult.Output
 			result.PartialOutput = toolResult.PartialOutput
 			result.InputTokens = toolResult.InputTokens
@@ -241,6 +259,29 @@ func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 			}
 			return result, nil
 		}
+	}
+
+if input.Auto {
+		selector := s.automaticModelSelectorSnapshot()
+		if selector == nil {
+			result.Status = "error"
+			result.Message = "Automatic model routing is not configured for agent tasks."
+			result.FinishedAt = time.Now().UTC()
+			return result, nil
+		}
+		selection := selector(ctx, messages, nil, input.Consent, input.ProviderID, input.ModelID)
+		if selection.Status != "selected" {
+			result.Status = selection.Status
+			result.Message = selection.Message
+			result.ProviderID = selection.ProviderID
+			result.ModelID = selection.ModelID
+			result.FinishedAt = time.Now().UTC()
+			return result, nil
+		}
+		input.ProviderID = selection.ProviderID
+		input.ModelID = selection.ModelID
+		result.ProviderID = input.ProviderID
+		result.ModelID = input.ModelID
 	}
 
 	generated := s.generate(ctx, input.ProviderID, input.ModelID, messages, input.Consent, func(chunk string) {

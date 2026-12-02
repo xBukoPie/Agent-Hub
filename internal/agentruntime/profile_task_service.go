@@ -22,6 +22,7 @@ type ProfileTaskInput struct {
 	ProviderID string `json:"providerId,omitempty"`
 	ModelID string `json:"modelId,omitempty"`
 	Consent bool `json:"consent"`
+	Auto bool `json:"auto,omitempty"
 }
 
 // ProfileTaskService resolves saved profile configuration and persists the
@@ -86,15 +87,15 @@ func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult,
 		return TaskResult{}, err
 	}
 	providerID := strings.TrimSpace(input.ProviderID)
-	if providerID == "" {
-		providerID = profile.ProviderID
-	}
 	modelID := strings.TrimSpace(input.ModelID)
-	if modelID == "" {
-		modelID = profile.ModelID
-	}
-	if providerID == "" || modelID == "" {
-		return TaskResult{}, ErrProfileModelRequired
+	if !input.Auto {
+		if providerID == "" { providerID = profile.ProviderID }
+		if modelID == "" { modelID = profile.ModelID }
+		if providerID == "" || modelID == "" {
+			return TaskResult{}, ErrProfileModelRequired
+		}
+	} else if (providerID == "") != (modelID == "") {
+		return TaskResult{}, errors.New("automatic approval retries must pin both provider and model IDs")
 	}
 	runInput := RunTaskInput{
 		TaskID: strings.TrimSpace(input.TaskID),
@@ -106,6 +107,7 @@ func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult,
 		Task: strings.TrimSpace(input.Task),
 		SkillNames: append([]string(nil), profile.SkillNames...),
 		Consent: input.Consent,
+		Auto: input.Auto,
 	}
 	if err := validateInput(runInput); err != nil {
 		return TaskResult{}, err
