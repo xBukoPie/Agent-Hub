@@ -602,7 +602,7 @@
   }
 
   async function confirmSkillUninstall(skill: InstalledSkill) {
-    if (!backendAvailable || skillActionBusy || skillImportBusy) return;
+    if (!backendAvailable || skillActionBusy || skillImportBusy || savingSkill) return;
     const key = skill.scope + ':' + skill.agentId + ':' + skill.metadata.name;
     skillActionBusy = 'uninstall:' + key;
     skillPreviewError = '';
@@ -1365,12 +1365,12 @@
                     {#if skill.source?.startsWith('github:')}
                       <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy || skill.trust === 'blocked'} onclick={() => void openSkillUpdateReview(skill)}>{skill.pendingUpdate ? 'Review staged update' : 'Check for update'}</button>
                     {/if}
-                    <button class="subtle-button skill-uninstall-button" disabled={!!skillActionBusy} onclick={() => pendingSkillUninstall = pendingSkillUninstall === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name ? '' : skill.scope + ':' + skill.agentId + ':' + skill.metadata.name}>Uninstall</button>
+                    <button class="subtle-button skill-uninstall-button" disabled={!!skillActionBusy || !!savingSkill || skillImportBusy} onclick={() => pendingSkillUninstall = pendingSkillUninstall === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name ? '' : skill.scope + ':' + skill.agentId + ':' + skill.metadata.name}>Uninstall</button>
                     {#if pendingSkillUninstall === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name}
                       <div class="skill-uninstall-confirm">
                         <strong>Uninstall {skill.metadata.name}?</strong>
                         <p>{skill.scope === 'global' ? 'This removes the global package and its per-agent global overrides. Agent-local copies remain installed.' : 'This removes only the package assigned to ' + skill.agentId + '. Global and other agents’ copies remain installed.'} Any staged update for this package will also be removed.</p>
-                        <div><button class="subtle-button" disabled={!!skillActionBusy} onclick={() => pendingSkillUninstall = ''}>Cancel</button><button class="danger-action" disabled={!!skillActionBusy} onclick={() => void confirmSkillUninstall(skill)}>{skillActionBusy.startsWith('uninstall:') ? 'Uninstalling…' : 'Confirm uninstall'}</button></div>
+                        <div><button class="subtle-button" disabled={!!skillActionBusy || !!savingSkill} onclick={() => pendingSkillUninstall = ''}>Cancel</button><button class="danger-action" disabled={!!skillActionBusy || !!savingSkill} onclick={() => void confirmSkillUninstall(skill)}>{skillActionBusy.startsWith('uninstall:') ? 'Uninstalling…' : 'Confirm uninstall'}</button></div>
                       </div>
                     {/if}
                   </article>
