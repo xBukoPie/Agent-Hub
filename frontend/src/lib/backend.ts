@@ -375,6 +375,8 @@ export type SendMessageResult = {
   status: 'generated' | 'approval_required' | 'blocked' | 'error' | 'not_found' | 'cancelled';
   message: string;
   partialText?: string;
+  selectedProviderId?: string;
+  selectedModelId?: string;
   conversation: Conversation;
 };
 
