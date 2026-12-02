@@ -97,6 +97,42 @@ func TestListModelsReadsExplicitToolCapabilityMetadata(t *testing.T) {
 	}
 }
 
+func TestListModelsReadsExplicitInputAndOutputModalities(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"vision-audio","architecture":{"input_modalities":["text","image","audio","video"],"output_modalities":["text","audio"]}},
+			{"id":"image-output","architecture":{"input_modalities":["text"],"output_modalities":["text","image"]}},
+			{"id":"unknown-modalities"}
+		]}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL+"/v1", staticKey("key"))
+	models, err := provider.ListModels(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(models) != 3 { t.Fatalf("models = %#v", models) }
+	want := map[string]bool{
+		"image-understanding/input": false,
+		"audio-understanding/input": false,
+		"video-understanding/input": false,
+		"speech-generation/output": false,
+	}
+	for _, detail := range models[0].CapabilityDetails {
+		key := string(detail.Operation)+"/"+string(detail.Direction)
+		if _, ok := want[key]; ok && detail.Source == modelgateway.CapabilitySourceProviderAPI && detail.Verification == modelgateway.CapabilityDeclared {
+			want[key] = true
+		}
+	}
+	for key, found := range want { if !found { t.Errorf("missing declared modality %s: %#v", key, models[0].CapabilityDetails) } }
+	if len(models[1].CapabilityDetails) != 1 || models[1].CapabilityDetails[0].Operation != modelgateway.OperationImageGeneration {
+		t.Fatalf("image output declaration = %#v", models[1].CapabilityDetails)
+	}
+	if len(models[2].CapabilityDetails) != 0 {
+		t.Fatalf("missing modality metadata must remain unknown: %#v", models[2].CapabilityDetails)
+	}
+}
+
 func TestGenerateMapsChatCompletionAndUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {

@@ -132,3 +132,31 @@ func TestRankRejectsConflictingToolCapabilityMetadata(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(got) != 0 { t.Fatalf("conflicting capability claims should be rejected: %#v", got) }
 }
+
+
+func TestRankFiltersByExplicitMultimodalDirection(t *testing.T) {
+	vision := candidate("p", "vision", Evidence{})
+	vision.Model.CapabilitiesKnown = false
+	vision.Model.CapabilityDetails = []modelgateway.CapabilityDetail{
+		{Operation:modelgateway.OperationImageUnderstanding, Direction:modelgateway.CapabilityInput, Modality:modelgateway.ModalityImage, Verification:modelgateway.CapabilityDeclared, Source:modelgateway.CapabilitySourceProviderAPI},
+		{Operation:modelgateway.OperationSpeechGeneration, Direction:modelgateway.CapabilityOutput, Modality:modelgateway.ModalityAudio, Verification:modelgateway.CapabilityDeclared, Source:modelgateway.CapabilitySourceProviderAPI},
+	}
+	imageOutput := candidate("p", "image-output", Evidence{})
+	imageOutput.Model.CapabilitiesKnown = false
+	imageOutput.Model.CapabilityDetails = []modelgateway.CapabilityDetail{
+		{Operation:modelgateway.OperationImageGeneration, Direction:modelgateway.CapabilityOutput, Modality:modelgateway.ModalityImage, Verification:modelgateway.CapabilityDeclared, Source:modelgateway.CapabilitySourceProviderAPI},
+	}
+	got, err := Rank(PreferenceBalance, []Candidate{vision, imageOutput}, Requirements{RequireImageInput:true, RequireAudioOutput:true})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 1 || got[0].Candidate.Model.Ref.ID != "vision" {
+		t.Fatalf("input/output modality filtering = %#v", got)
+	}
+	got, err = Rank(PreferenceBalance, []Candidate{vision, imageOutput}, Requirements{RequireImageOutput:true})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 1 || got[0].Candidate.Model.Ref.ID != "image-output" {
+		t.Fatalf("image generation filtering = %#v", got)
+	}
+	got, err = Rank(PreferenceBalance, []Candidate{vision, imageOutput}, Requirements{RequireVideoInput:true})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 0 { t.Fatalf("models without video input were accepted: %#v", got) }
+}

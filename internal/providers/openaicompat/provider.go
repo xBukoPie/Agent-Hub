@@ -106,6 +106,10 @@ func (p *Provider) ListModels(ctx context.Context) ([]modelgateway.Model, error)
 			ContextWindow int `json:"context_window"`
 			MaxOutputTokens int `json:"max_output_tokens"`
 			SupportedParameters []string `json:"supported_parameters"`
+			Architecture *struct {
+				InputModalities []string `json:"input_modalities"`
+				OutputModalities []string `json:"output_modalities"`
+			} `json:"architecture"`
 			Capabilities *struct {
 				ToolCalling *bool `json:"tool_calling"`
 			} `json:"capabilities"`
@@ -134,6 +138,14 @@ func (p *Provider) ListModels(ctx context.Context) ([]modelgateway.Model, error)
 			Pricing: modelgateway.ModelPricing{Status: modelgateway.PricingUnknown},
 		}
 
+		// Architecture modality lists are provider-declared model metadata.
+		// They describe input and output independently; missing lists stay unknown.
+		if item.Architecture != nil {
+			model.CapabilityDetails = append(model.CapabilityDetails,
+				modalityCapabilityDetails(item.Architecture.InputModalities, modelgateway.CapabilityInput)...)
+			model.CapabilityDetails = append(model.CapabilityDetails,
+				modalityCapabilityDetails(item.Architecture.OutputModalities, modelgateway.CapabilityOutput)...)
+		}
 		// Only explicit model-level metadata is accepted. Adapter support for
 		// the tool-calling API does not prove every model supports that feature.
 		toolCallingDeclared := false
@@ -174,6 +186,53 @@ func (p *Provider) ListModels(ctx context.Context) ([]modelgateway.Model, error)
 		models = append(models, model)
 	}
 	return models, nil
+}
+
+func modalityCapabilityDetails(modalities []string, direction modelgateway.CapabilityDirection) []modelgateway.CapabilityDetail {
+	if modalities == nil {
+		return nil
+	}
+	details := make([]modelgateway.CapabilityDetail, 0, len(modalities))
+	for _, raw := range modalities {
+		modality := strings.ToLower(strings.TrimSpace(raw))
+		var operation modelgateway.CapabilityOperation
+		var kind modelgateway.Modality
+		switch modality {
+		case "text":
+			continue // Text generation is already the adapter's baseline contract.
+		case "image":
+			kind = modelgateway.ModalityImage
+			if direction == modelgateway.CapabilityInput {
+				operation = modelgateway.OperationImageUnderstanding
+			} else {
+				operation = modelgateway.OperationImageGeneration
+			}
+		case "audio":
+			kind = modelgateway.ModalityAudio
+			if direction == modelgateway.CapabilityInput {
+				operation = modelgateway.OperationAudioUnderstanding
+			} else {
+				operation = modelgateway.OperationSpeechGeneration
+			}
+		case "video":
+			kind = modelgateway.ModalityVideo
+			if direction == modelgateway.CapabilityInput {
+				operation = modelgateway.OperationVideoUnderstanding
+			} else {
+				operation = modelgateway.OperationVideoGeneration
+			}
+		default:
+			continue
+		}
+		details = append(details, modelgateway.CapabilityDetail{
+			Operation: operation,
+			Direction: direction,
+			Modality: kind,
+			Verification: modelgateway.CapabilityDeclared,
+			Source: modelgateway.CapabilitySourceProviderAPI,
+		})
+	}
+	return details
 }
 
 func (p *Provider) GenerateWithTools(ctx context.Context, request modelgateway.GenerateRequest) (modelgateway.GenerateResponse, error) {

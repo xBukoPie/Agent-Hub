@@ -27,8 +27,11 @@ func ValidatePreference(preference Preference) error {
 
 type Requirements struct {
 	RequireImageInput bool
+	RequireImageOutput bool
 	RequireAudioInput bool
 	RequireAudioOutput bool
+	RequireVideoInput bool
+	RequireVideoOutput bool
 	RequireToolCalling bool
 	RequireStructuredOutput bool
 	MinimumContextWindow int
@@ -92,14 +95,15 @@ func eligible(candidate Candidate, requirements Requirements) bool {
 		if requirements.RequireAudioOutput && !model.Capabilities.AudioOutput { return false }
 		if requirements.RequireToolCalling && !model.Capabilities.ToolCalling { return false }
 		if requirements.RequireStructuredOutput && !model.Capabilities.StructuredOutput { return false }
-	} else {
-		if requirements.RequireImageInput || requirements.RequireAudioInput || requirements.RequireAudioOutput || requirements.RequireStructuredOutput {
-			return false
-		}
-		if requirements.RequireToolCalling && !hasDeclaredToolCalling(model) {
-			return false
-		}
+	} else if requirements.RequireToolCalling && !hasDeclaredToolCalling(model) {
+		return false
 	}
+	if requirements.RequireImageInput && !supportsCapability(model, modelgateway.OperationImageUnderstanding, modelgateway.CapabilityInput) { return false }
+	if requirements.RequireImageOutput && !supportsCapability(model, modelgateway.OperationImageGeneration, modelgateway.CapabilityOutput) { return false }
+	if requirements.RequireAudioInput && !supportsCapability(model, modelgateway.OperationAudioUnderstanding, modelgateway.CapabilityInput) { return false }
+	if requirements.RequireAudioOutput && !supportsCapability(model, modelgateway.OperationSpeechGeneration, modelgateway.CapabilityOutput) { return false }
+	if requirements.RequireVideoInput && !supportsCapability(model, modelgateway.OperationVideoUnderstanding, modelgateway.CapabilityInput) { return false }
+	if requirements.RequireVideoOutput && !supportsCapability(model, modelgateway.OperationVideoGeneration, modelgateway.CapabilityOutput) { return false }
 	return true
 }
 
@@ -144,6 +148,22 @@ func validUnit(value *float64) float64 {
 func validPercent(value *float64) float64 {
 	if value == nil || *value < 0 || *value > 100 { return 0 }
 	return *value / 100
+}
+
+func supportsCapability(model modelgateway.Model, operation modelgateway.CapabilityOperation, direction modelgateway.CapabilityDirection) bool {
+	supported := false
+	for _, detail := range model.CapabilityDetails {
+		if detail.Operation != operation || detail.Direction != direction {
+			continue
+		}
+		if detail.Verification == modelgateway.CapabilityUnsupported || detail.Verification == modelgateway.CapabilityStale {
+			return false
+		}
+		if detail.Verification == modelgateway.CapabilityDeclared || detail.Verification == modelgateway.CapabilityVerified {
+			supported = true
+		}
+	}
+	return supported
 }
 
 func hasDeclaredToolCalling(model modelgateway.Model) bool {

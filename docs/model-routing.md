@@ -161,3 +161,22 @@ catalog shows the effective tool-calling evidence source separately from the
 general capability summary. Evidence is created only by actual user-requested
 agent tasks; opening or refreshing the Models page does not send inference
 requests.
+
+
+## Multimodal model metadata and filtering
+
+The OpenAI-compatible catalog adapter reads explicit
+`architecture.input_modalities` and `architecture.output_modalities` lists.
+Image, audio, and video input are recorded as separate operations from image,
+speech/audio, and video output. Direction is never inferred from the opposite
+direction. A missing modality list remains unknown; it is not interpreted as
+unsupported or supported. These declarations are provider-API metadata, not
+runtime verification.
+
+The model router can filter candidates by required image/audio/video input and
+output operations when those requirements are supplied. A model must have an
+explicit declared or runtime-verified capability for the exact operation and
+direction. Explicit unsupported or stale evidence rejects that capability.
+This milestone adds catalog ingestion and the filtering foundation; the current
+chat message schema and composer are still text-only, so multimodal attachments
+are not yet passed to generation or automatically detected from chat content.
