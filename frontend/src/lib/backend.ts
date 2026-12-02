@@ -6,6 +6,54 @@ export type Appearance = {
   reduceMotion: boolean;
 };
 
+export type ExecutionPolicy = {
+  mode: 'automatic' | 'approval' | 'manual';
+  budgetWindow: 'lifetime' | 'daily' | 'monthly';
+  allowExternalProviders: boolean;
+  requireApprovalForExternalData: boolean;
+  requireApprovalForUnknownCost: boolean;
+  maxEstimatedCost?: { amount: number; unit: string };
+  maxRequests: number;
+  maxTokens: number;
+};
+
+export type UsageRecord = {
+  id: string;
+  occurredAt: string;
+  providerId: string;
+  modelId?: string;
+  operation: string;
+  source: 'estimate' | 'actual';
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  images: number;
+  audioSeconds: number;
+  videoSeconds: number;
+  computeMillis: number;
+  credits: number;
+  creditUnit?: string;
+  cost?: { amount: number; unit: string };
+};
+
+export type UsageOverview = {
+  window: 'lifetime' | 'daily' | 'monthly';
+  periodStart?: string;
+  periodEnd: string;
+  totals: {
+    requests: number;
+    inputTokens: number;
+    outputTokens: number;
+    images: number;
+    audioSeconds: number;
+    videoSeconds: number;
+    computeMillis: number;
+    credits: Record<string, number>;
+    costs: Record<string, number>;
+  };
+  recentRecords: UsageRecord[];
+};
+
 export type Health = {
   status: string;
   timestamp: string;
@@ -23,6 +71,20 @@ export async function getAppearance(): Promise<Appearance> {
 
 export async function updateAppearance(appearance: Appearance): Promise<Appearance> {
   return await Call.ByName(`${service}.UpdateAppearance`, appearance) as Appearance;
+}
+
+const providerService = 'github.com/xBukoPie/Agent-Hub/internal/providerservice.Service';
+
+export async function getExecutionPolicy(): Promise<ExecutionPolicy> {
+  return await Call.ByName(`${providerService}.GetExecutionPolicy`) as ExecutionPolicy;
+}
+
+export async function updateExecutionPolicy(policy: ExecutionPolicy): Promise<ExecutionPolicy> {
+  return await Call.ByName(`${providerService}.UpdateExecutionPolicy`, policy) as ExecutionPolicy;
+}
+
+export async function getUsageOverview(window: 'lifetime' | 'daily' | 'monthly'): Promise<UsageOverview> {
+  return await Call.ByName(`${providerService}.GetUsageOverview`, window) as UsageOverview;
 }
 
 const credentialService = 'github.com/xBukoPie/Agent-Hub/internal/credentialservice.Service';
@@ -94,8 +156,6 @@ export type ModelTestResult = {
   inputTokens: number;
   outputTokens: number;
 };
-
-const providerService = 'github.com/xBukoPie/Agent-Hub/internal/providerservice.Service';
 
 export async function listProviders(): Promise<ProviderInfo[]> {
   return await Call.ByName(`${providerService}.ListProviders`) as ProviderInfo[];
