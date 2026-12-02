@@ -230,6 +230,7 @@ func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 				s.mu.Lock()
 				if pending := s.pendingToolTasks[input.TaskID]; pending != nil {
 					pending.skills = append([]SkillActivation(nil), result.Skills...)
+					pending.startedAt = started
 					definition := pending.byFunction[pending.currentCall.Function.Name]
 					result.PendingToolApproval = &PendingToolApproval{
 						ToolID: definition.ID, ToolName: definition.Name,
