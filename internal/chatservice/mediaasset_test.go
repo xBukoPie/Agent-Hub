@@ -64,6 +64,49 @@ func TestMediaAssetOperationsFailWhenStoreIsNotInjected(t *testing.T) {
 	}
 }
 
+func TestGetMediaAssetContentReturnsOriginalBytesForPlayback(t *testing.T) {
+	store, err := mediaasset.Open(filepath.Join(t.TempDir(), "media-assets"), 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{}
+	service.SetMediaAssetStore(store)
+	original := []byte{0xff, 0xfb, 0x90, 0x64, 0x10, 0x20}
+	reference, err := service.ImportMediaAsset("voice.mp3", "audio/mpeg", "audio", original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := service.GetMediaAssetContent(reference.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if content.Asset.ID != reference.ID || content.Asset.OriginalName != reference.Name {
+		t.Fatalf("playback asset metadata = %#v", content.Asset)
+	}
+	if !bytes.Equal(content.Data, original) {
+		t.Fatalf("playback bytes = %v, want original %v", content.Data, original)
+	}
+}
+
+func TestDeleteMediaAssetRemovesLocalAsset(t *testing.T) {
+	store, err := mediaasset.Open(filepath.Join(t.TempDir(), "media-assets"), 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{}
+	service.SetMediaAssetStore(store)
+	reference, err := service.ImportMediaAsset("voice.mp3", "audio/mpeg", "audio", []byte{0xff, 0xfb, 0x90, 0x64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteMediaAsset(reference.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.ReadMediaAsset(reference.ID); err == nil {
+		t.Fatal("expected deleted media asset to be unavailable")
+	}
+}
+
 
 func TestSendMessageWithMediaAssetsTransportsAudioAndPersistsOnlyReference(t *testing.T) {
 	original := []byte{0xff, 0xfb, 0x90, 0x64, 0x10, 0x20, 0x30}
