@@ -611,7 +611,7 @@
       }
       agentTaskResult = result;
       if (result.status === 'generated') taskPrompt = '';
-      else agentTaskError = result.message || 'The agent task did not complete.';
+      else if (result.status !== 'approval_required') agentTaskError = result.message || 'The agent task did not complete.';
     } catch (error) {
       agentTaskError = error instanceof Error ? error.message : 'Could not run the agent task.';
     } finally {
@@ -1592,6 +1592,15 @@
               <div class="agent-task-result"><div class="section-toolbar"><span>TASK RESULT · {agentTaskResult.status.toUpperCase()}</span><small>{agentTaskResult.agentName} · {agentTaskResult.providerId}/{agentTaskResult.modelId}</small></div>
                 {#if agentTaskResult.output}<pre class="skill-instructions agent-task-output">{agentTaskResult.output}</pre>{:else if agentTaskResult.partialOutput}<pre class="skill-instructions agent-task-output">{agentTaskResult.partialOutput}</pre>{:else}<p>{agentTaskResult.message}</p>{/if}
                 {#if agentTaskResult.status === 'approval_required'}
+                  {#if agentTaskResult.pendingToolApproval}
+                    <div class="tool-approval-review">
+                      <span class="panel-kicker">PENDING TOOL REQUEST</span>
+                      <strong>{agentTaskResult.pendingToolApproval.toolName} · {agentTaskResult.pendingToolApproval.toolId}</strong>
+                      <p>{agentTaskResult.pendingToolApproval.description}</p>
+                      <span class="panel-kicker">EXACT ARGUMENTS TO BE EXECUTED</span>
+                      <pre class="skill-instructions agent-task-output">{agentTaskResult.pendingToolApproval.arguments}</pre>
+                    </div>
+                  {/if}
                   <div class="skill-preview-actions">
                     <button class="primary-action" disabled={agentTaskApprovalBusy} onclick={() => void approvePendingToolTask()}>{agentTaskApprovalBusy ? 'Resuming…' : 'Approve tool & resume'}</button>
                     <button class="subtle-button" disabled={agentTaskApprovalBusy} onclick={() => void rejectPendingToolTask()}>Reject tool call</button>
