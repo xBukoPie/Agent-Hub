@@ -101,6 +101,12 @@ type Provider interface {
 	Generate(ctx context.Context, request GenerateRequest) (GenerateResponse, error)
 }
 
+// StreamingProvider is an optional provider capability. Adapters that do not
+// implement it continue to use Provider.Generate without a second request.
+type StreamingProvider interface {
+	GenerateStream(ctx context.Context, request GenerateRequest, onChunk func(string)) (GenerateResponse, error)
+}
+
 
 // ProviderAPIError is implemented by adapters to expose provider-neutral
 // HTTP/API failure details to the gateway without leaking adapter-specific
