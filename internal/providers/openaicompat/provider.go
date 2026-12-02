@@ -213,7 +213,11 @@ func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.Gene
 		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseSize+1))
 		if readErr != nil { return modelgateway.GenerateResponse{}, fmt.Errorf("read provider error response: %w", readErr) }
 		if len(data) > maxResponseSize { return modelgateway.GenerateResponse{}, fmt.Errorf("provider error response exceeds %d bytes", maxResponseSize) }
-		return modelgateway.GenerateResponse{}, decodeHTTPError(response.StatusCode, response.Header, data)
+		providerErr := decodeHTTPError(response.StatusCode, response.Header, data)
+		if (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) && streamingUnsupported(providerErr.Error()) {
+			return modelgateway.GenerateResponse{}, fmt.Errorf("%w: %v", modelgateway.ErrStreamingUnsupported, providerErr)
+		}
+		return modelgateway.GenerateResponse{}, providerErr
 	}
 
 	if !strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
@@ -294,6 +298,15 @@ func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.Gene
 		Model:modelgateway.ModelRef{ProviderID:p.id, ID:request.Model.ID},
 		Text:output.String(), Usage:usage,
 	}, nil
+}
+
+func streamingUnsupported(message string) bool {
+	message = strings.ToLower(message)
+	if !strings.Contains(message, "stream") { return false }
+	return strings.Contains(message, "not supported") ||
+		strings.Contains(message, "unsupported") ||
+		strings.Contains(message, "does not support") ||
+		strings.Contains(message, "not support")
 }
 
 func (p *Provider) doJSON(ctx context.Context, method, endpoint string, body any, destination any) error {
