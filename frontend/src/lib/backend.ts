@@ -477,3 +477,49 @@ export async function runProfileTask(input: ProfileTaskInput): Promise<AgentTask
 export async function cancelProfileTask(taskId: string): Promise<boolean> {
   return await Call.ByName(`${agentProfileTaskService}.CancelProfileTask`, taskId) as boolean;
 }
+
+
+export type TaskHistoryEvent = {
+  id: number;
+  status: string;
+  message: string;
+  occurredAt: string;
+};
+
+export type TaskHistorySummary = {
+  taskId: string;
+  agentId: string;
+  agentName: string;
+  providerId: string;
+  modelId: string;
+  task: string;
+  status: string;
+  message: string;
+  inputTokens: number;
+  outputTokens: number;
+  createdAt: string;
+  updatedAt: string;
+  startedAt: string;
+  finishedAt: string;
+};
+
+export type TaskHistoryRecord = TaskHistorySummary & {
+  output?: string;
+  partialOutput?: string;
+  skills: AgentTaskResult['skills'];
+  events: TaskHistoryEvent[];
+};
+
+const taskHistoryService = 'github.com/xBukoPie/Agent-Hub/internal/agentruntime.TaskHistoryService';
+
+export async function listTaskHistory(limit = 50): Promise<TaskHistorySummary[]> {
+  return await Call.ByName(`${taskHistoryService}.ListTaskHistory`, limit) as TaskHistorySummary[];
+}
+
+export async function getTaskHistory(taskId: string): Promise<TaskHistoryRecord> {
+  return await Call.ByName(`${taskHistoryService}.GetTaskHistory`, taskId) as TaskHistoryRecord;
+}
+
+export async function deleteTaskHistory(taskId: string): Promise<void> {
+  await Call.ByName(`${taskHistoryService}.DeleteTaskHistory`, taskId);
+}
