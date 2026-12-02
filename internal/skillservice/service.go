@@ -104,7 +104,11 @@ func reconcileRegistry(existing skills.Registry, discovered []skills.InstalledSk
 	for _, item := range discovered {
 		if old, ok := previous[skillIdentity(item)]; ok && old.Root == item.Root {
 			if reflect.DeepEqual(old.Metadata, item.Metadata) {
-				item.Trust = old.Trust
+				// A reviewed state is not retained until discovery can verify the
+				// complete package checksum. A blocked decision remains fail-closed.
+				if old.Trust == skills.TrustBlocked {
+					item.Trust = skills.TrustBlocked
+				}
 				item.Source = old.Source
 				item.Version = old.Version
 				item.Revision = old.Revision
