@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -138,6 +138,7 @@
   let loadedSkillInstructions: SkillInstructions | null = null;
   let skillPreviewError = '';
   let skillActionBusy = '';
+  let pendingSkillUninstall = '';
   let skillResources: SkillResource[] = [];
   let skillResourcesLoading = false;
   let selectedSkillResource: SkillResourceContent | null = null;
@@ -597,6 +598,34 @@
       skillError = error instanceof Error ? error.message : 'Could not update skill assignment.';
     } finally {
       savingSkill = '';
+    }
+  }
+
+  async function confirmSkillUninstall(skill: InstalledSkill) {
+    if (!backendAvailable || skillActionBusy || skillImportBusy) return;
+    const key = skill.scope + ':' + skill.agentId + ':' + skill.metadata.name;
+    skillActionBusy = 'uninstall:' + key;
+    skillPreviewError = '';
+    skillError = '';
+    try {
+      const agentId = skill.scope === 'agent' ? (skill.agentId ?? '') : skillAgentId.trim();
+      await uninstallSkill(agentId, skill.scope, skill.metadata.name);
+      pendingSkillUninstall = '';
+      if (skillPreview && skillPreview.scope === skill.scope && skillPreview.agentId === skill.agentId && skillPreview.metadata.name === skill.metadata.name) {
+        skillPreview = null;
+        loadedSkillInstructions = null;
+        skillResources = [];
+        selectedSkillResource = null;
+      }
+      if (skillUpdatePreview && skillUpdatePreview.scope === skill.scope && skillUpdatePreview.agentId === skill.agentId && skillUpdatePreview.metadata.name === skill.metadata.name) {
+        skillUpdatePreview = null;
+      }
+      await loadSkillData();
+      showNotice('Uninstalled ' + skill.metadata.name + '. Other skill scopes were left unchanged.');
+    } catch (error) {
+      skillError = error instanceof Error ? error.message : 'Could not uninstall skill.';
+    } finally {
+      skillActionBusy = '';
     }
   }
 
@@ -1335,6 +1364,14 @@
                     <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy || skill.trust === 'blocked'} onclick={() => void previewSkill(skill)}>{skillActionBusy === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name ? 'Loading…' : 'Preview instructions'}</button>
                     {#if skill.source?.startsWith('github:')}
                       <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy || skill.trust === 'blocked'} onclick={() => void openSkillUpdateReview(skill)}>{skill.pendingUpdate ? 'Review staged update' : 'Check for update'}</button>
+                    {/if}
+                    <button class="subtle-button skill-uninstall-button" disabled={!!skillActionBusy} onclick={() => pendingSkillUninstall = pendingSkillUninstall === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name ? '' : skill.scope + ':' + skill.agentId + ':' + skill.metadata.name}>Uninstall</button>
+                    {#if pendingSkillUninstall === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name}
+                      <div class="skill-uninstall-confirm">
+                        <strong>Uninstall {skill.metadata.name}?</strong>
+                        <p>{skill.scope === 'global' ? 'This removes the global package and its per-agent global overrides. Agent-local copies remain installed.' : 'This removes only the package assigned to ' + skill.agentId + '. Global and other agents’ copies remain installed.'} Any staged update for this package will also be removed.</p>
+                        <div><button class="subtle-button" disabled={!!skillActionBusy} onclick={() => pendingSkillUninstall = ''}>Cancel</button><button class="danger-action" disabled={!!skillActionBusy} onclick={() => void confirmSkillUninstall(skill)}>{skillActionBusy.startsWith('uninstall:') ? 'Uninstalling…' : 'Confirm uninstall'}</button></div>
+                      </div>
                     {/if}
                   </article>
                 {/each}
