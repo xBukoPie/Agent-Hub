@@ -30,13 +30,12 @@ type SendMessageResult struct {
 	Conversation conversationstore.Conversation `json:"conversation"`
 }
 
-func New(store *conversationstore.Store, providers *providerservice.Service) *Service {
-	return &Service{store: store, providers: providers, activeRequests: make(map[string]context.CancelFunc)}
-}
-
-// SetStreamEmitter connects provider chunks to the desktop event bus.
-func (s *Service) SetStreamEmitter(emit func(string, any)) {
-	s.streamEmitter = emit
+func New(store *conversationstore.Store, providers *providerservice.Service, emitters ...func(string, any)) *Service {
+	service := &Service{store: store, providers: providers, activeRequests: make(map[string]context.CancelFunc)}
+	if len(emitters) > 0 {
+		service.streamEmitter = emitters[0]
+	}
+	return service
 }
 
 func (s *Service) emitStreamChunk(requestID, chunk string) {
@@ -132,7 +131,7 @@ func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, co
 		}
 	}
 	history = append(history, modelgateway.Message{Role:modelgateway.RoleUser,Content:content})
-	generation := s.providers.GenerateChatStream(ctx, providerID, modelID, history, consent, func(chunk string) {
+	generation := providerservice.GenerateChatStream(s.providers, ctx, providerID, modelID, history, consent, func(chunk string) {
 		s.emitStreamChunk(requestID, chunk)
 	})
 	if generation.Status != "generated" {
