@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,7 +16,7 @@ import (
 func TestServiceAuthorizesAndAuditsWithoutExecutingTool(t *testing.T) {
 	registry := NewRegistry()
 	definition := testToolDefinition()
-	if err := Register[echoInput, echoInput](registry, definition, nil, func(_ context.Context, input echoInput) (echoInput, error) {
+	if err := Register[echoInput, echoInput](registry, definition, func(input echoInput) error { if input.Text == "" { return errors.New("text is required") }; return nil }, func(_ context.Context, input echoInput) (echoInput, error) {
 		return input, nil
 	}); err != nil { t.Fatal(err) }
 
