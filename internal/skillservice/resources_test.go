@@ -20,7 +20,7 @@ func reviewedResourceSkill(t *testing.T, root string) *Service {
 	if err := os.WriteFile(filepath.Join(resourceDir, "guide.md"), []byte("Reference guide."), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "global", "research", "asset.bin"), []byte{0, 1, 2, 255}, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "global", "research", "asset.bin"), []byte("valid UTF-8 payload in a binary .bin file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	service := startTestService(t, root)
@@ -77,7 +77,7 @@ func TestListAndReadReviewedSkillResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binaryResource.Encoding != "base64" || binaryResource.Content != base64.StdEncoding.EncodeToString([]byte{0, 1, 2, 255}) {
+	if binaryResource.Encoding != "base64" || binaryResource.Content != base64.StdEncoding.EncodeToString([]byte("valid UTF-8 payload in a binary .bin file")) {
 		t.Fatalf("unexpected binary resource: %#v", binaryResource)
 	}
 }
