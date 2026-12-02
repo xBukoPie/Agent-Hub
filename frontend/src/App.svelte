@@ -569,6 +569,26 @@
     }
   }
 
+  async function refreshSkillTrustAfterResourceError() {
+    if (!skillPreview) return;
+    try {
+      installedSkills = await refreshSkills();
+      const current = installedSkills.find((skill) =>
+        skill.scope === skillPreview?.scope &&
+        skill.agentId === skillPreview?.agentId &&
+        skill.metadata.name === skillPreview?.metadata.name
+      );
+      if (!current || current.trust !== 'reviewed') {
+        skillPreview = { ...skillPreview, trust: current?.trust ?? 'unreviewed' };
+        loadedSkillInstructions = null;
+        skillResources = [];
+        selectedSkillResource = null;
+      }
+    } catch {
+      // Preserve the original resource error if the registry refresh also fails.
+    }
+  }
+
   async function loadSkillResources() {
     if (!skillPreview || !loadedSkillInstructions || !backendAvailable || skillResourcesLoading) return;
     skillResourcesLoading = true;
@@ -578,6 +598,7 @@
       skillResources = await listSkillResources(skillAgentId.trim(), skillPreview.scope, skillPreview.metadata.name);
     } catch (error) {
       skillResourcesError = error instanceof Error ? error.message : 'Could not list skill resources.';
+      await refreshSkillTrustAfterResourceError();
     } finally {
       skillResourcesLoading = false;
     }
@@ -592,11 +613,7 @@
       selectedSkillResource = await readSkillResource(skillAgentId.trim(), skillPreview.scope, skillPreview.metadata.name, resource.path);
     } catch (error) {
       skillResourcesError = error instanceof Error ? error.message : 'Could not read skill resource.';
-      if (skillResourcesError.toLowerCase().includes('changed')) {
-        skillPreview = { ...skillPreview, trust: 'unreviewed' };
-        loadedSkillInstructions = null;
-        skillResources = [];
-      }
+      await refreshSkillTrustAfterResourceError();
     } finally {
       skillActionBusy = '';
     }
