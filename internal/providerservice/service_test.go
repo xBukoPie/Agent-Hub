@@ -192,3 +192,25 @@ func TestTestProviderModelRequiresConsentBeforeSendingRequest(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if totals.Requests != 0 { t.Fatalf("recorded usage before approval: %#v", totals) }
 }
+
+
+func TestTestProviderModelBlocksBeforeProviderRequestWhenBudgetExceeded(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		t.Fatalf("provider request must not be sent after budget block")
+	}))
+	defer server.Close()
+	ledger := usageledger.New()
+	policy := executionpolicy.Default()
+	policy.MaxTokens = 10 // Test estimate is 16 input + 8 output tokens.
+	service := NewWithUsageLedger(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil, ledger, policy)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+	result := service.TestProviderModel("test", "model-a", true)
+	if result.Status != "blocked" { t.Fatalf("result = %#v", result) }
+	if requests != 0 { t.Fatalf("sent %d provider requests after budget block", requests) }
+	totals, err := ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 0 { t.Fatalf("recorded usage for a blocked request: %#v", totals) }
+}
