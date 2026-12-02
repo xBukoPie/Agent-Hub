@@ -99,12 +99,6 @@ func (s *Store) load() (Settings, error) {
 	if err := modelrouter.ValidatePreference(settings.RoutingPreference); err != nil {
 		return Settings{}, fmt.Errorf("validate routing preference: %w", err)
 	}
-	if settings.RoutingPreference == "" {
-		settings.RoutingPreference = modelrouter.PreferenceBalance
-	}
-	if err := modelrouter.ValidatePreference(settings.RoutingPreference); err != nil {
-		return fmt.Errorf("validate routing preference: %w", err)
-	}
 	if err := settings.ExecutionPolicy.Validate(); err != nil {
 		return Settings{}, fmt.Errorf("validate execution policy: %w", err)
 	}
@@ -145,6 +139,12 @@ func (s *Store) save(settings Settings) error {
 	}
 	if settings.ExecutionPolicy.Mode == "" {
 		settings.ExecutionPolicy = executionpolicy.Default()
+	}
+	if settings.RoutingPreference == "" {
+		settings.RoutingPreference = modelrouter.PreferenceBalance
+	}
+	if err := modelrouter.ValidatePreference(settings.RoutingPreference); err != nil {
+		return fmt.Errorf("validate routing preference: %w", err)
 	}
 	if err := settings.ExecutionPolicy.Validate(); err != nil {
 		return fmt.Errorf("validate execution policy: %w", err)
