@@ -1326,8 +1326,10 @@
           } else {
             chatMessages = [...chatMessages, {
               id: messageId, role: 'assistant', content: result.partialText,
-              createdAt: new Date().toISOString(), providerId: selectedProviderId,
-              modelId: selectedModelId, incomplete: true
+              createdAt: new Date().toISOString(),
+              providerId: result.selectedProviderId || (automaticRouting ? undefined : selectedProviderId),
+              modelId: result.selectedModelId || (automaticRouting ? undefined : selectedModelId),
+              incomplete: true
             }];
           }
         }
