@@ -88,6 +88,10 @@ export type AgentSkillAssignments = {
 
 const skillService = 'github.com/xBukoPie/Agent-Hub/internal/skillservice.Service';
 
+export async function refreshSkills(): Promise<InstalledSkill[]> {
+  return await Call.ByName(`${skillService}.RefreshSkills`) as InstalledSkill[];
+}
+
 export async function listInstalledSkills(): Promise<InstalledSkill[]> {
   return await Call.ByName(`${skillService}.ListInstalledSkills`) as InstalledSkill[];
 }
