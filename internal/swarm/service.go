@@ -511,7 +511,11 @@ func (s *Service) finishChild(runID, nodeID, status, message string, result agen
 		run.Status = status
 		run.Message = message
 		run.CurrentNodeID = nodeID
-		run.FinishedAt = &now
+		if status == "approval_required" {
+			run.FinishedAt = nil
+		} else {
+			run.FinishedAt = &now
+		}
 	})
 }
 

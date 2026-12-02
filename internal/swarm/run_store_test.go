@@ -301,3 +301,40 @@ func TestSaveSwarmDefinitionRequiresExistingProfiles(t *testing.T) {
 		t.Fatal("expected missing profile to be rejected")
 	}
 }
+
+
+func TestSwarmRunStopsAfterBlockedChild(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.sequences["a"] = []agentruntime.TaskResult{{Status:"blocked", Message:"tool was blocked"}}
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("blocked", []Task{
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Attempt work."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Do not run.", DependsOn:[]string{"a"}},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	blocked := waitForRunStatus(t, service, run.ID, "blocked")
+	if blocked.Nodes[1].Status != "pending" { t.Fatalf("downstream task was not held: %#v", blocked.Nodes[1]) }
+	if len(runner.callSnapshot()) != 1 { t.Fatal("scheduler started downstream work after a blocked child") }
+}
+
+func TestSwarmRunRejectsOversizedDependencyHandoff(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.sequences["a"] = []agentruntime.TaskResult{{
+		Status:"generated", Output:strings.Repeat("x", MaxDependencyOutputBytes+1),
+	}}
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("large-output", []Task{
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Produce output."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Use prerequisite.", DependsOn:[]string{"a"}},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	failed := waitForRunStatus(t, service, run.ID, "failed")
+	if !strings.Contains(failed.Message, "handoff limit") { t.Fatalf("unexpected failure reason: %q", failed.Message) }
+	if len(runner.callSnapshot()) != 1 { t.Fatal("oversized dependency output was passed to another agent") }
+}
