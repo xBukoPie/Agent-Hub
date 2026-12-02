@@ -1176,3 +1176,13 @@ html, body, #app {
 @media(max-width:760px) {
   .skill-update-instructions, .skill-update-diff { grid-template-columns:minmax(0,1fr); }
 }
+
+
+/* Scoped skill uninstall confirmation */
+.skill-uninstall-button { color:var(--text-muted); }
+.skill-uninstall-confirm { grid-column:1 / -1; margin-top:8px; padding:13px; border:1px solid var(--border-subtle); border-radius:10px; background:var(--surface-raised); }
+.skill-uninstall-confirm strong { display:block; color:var(--text-primary); font-size:12px; }
+.skill-uninstall-confirm p { margin:6px 0 12px; color:var(--text-secondary); font-size:11px; line-height:1.55; }
+.skill-uninstall-confirm > div { display:flex; justify-content:flex-end; gap:8px; }
+.danger-action { border:1px solid color-mix(in srgb, #d95c5c 45%, transparent); border-radius:8px; padding:8px 11px; background:color-mix(in srgb, #d95c5c 10%, transparent); color:#d95c5c; font-size:11px; font-weight:650; cursor:pointer; }
+.danger-action:disabled { opacity:.55; cursor:not-allowed; }
