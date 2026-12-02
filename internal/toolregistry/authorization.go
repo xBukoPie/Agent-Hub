@@ -66,10 +66,13 @@ func EvaluateAuthorization(
 	}
 	decision.Blocked = usageDecision.Blocked
 	decision.ApprovalRequired = usageDecision.ApprovalRequired ||
-		definition.RequiresApproval || definition.Risk == RiskDestructive
+		definition.RequiresApproval || definition.Risk == RiskWrite || definition.Risk == RiskDestructive
 	decision.Reasons = append(decision.Reasons, usageDecision.Reasons...)
 	if definition.RequiresApproval {
 		decision.Reasons = append(decision.Reasons, "tool-requires-approval")
+	}
+	if definition.Risk == RiskWrite {
+		decision.Reasons = append(decision.Reasons, "write-tool-approval-required")
 	}
 	if definition.Risk == RiskDestructive {
 		decision.Reasons = append(decision.Reasons, "destructive-tool-approval-required")
