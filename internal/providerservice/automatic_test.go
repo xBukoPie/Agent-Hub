@@ -73,7 +73,7 @@ func TestAutomaticRoutingRespectsManualExecutionPolicy(t *testing.T) {
 		memoryCredentials{}, nil, usageledger.New(), policy,
 	)
 	result := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceBalance,
-		[]modelgateway.Message{{Role:modelgateway.RoleUser, Content:"Hello"}}, true, nil)
+		[]modelgateway.Message{{Role:modelgateway.RoleUser, Content:"Hello"}}, true, nil, "", "")
 	if result.Status != "error" {
 		t.Fatalf("automatic routing should be rejected under manual policy: %#v", result)
 	}
