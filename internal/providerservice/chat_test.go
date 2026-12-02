@@ -76,3 +76,20 @@ func TestGenerateChatBudgetBlockNeverCallsProvider(t *testing.T) {
 	if result.Status != "blocked" { t.Fatalf("result = %#v", result) }
 	if requests != 0 { t.Fatalf("provider received %d requests after a budget block", requests) }
 }
+
+func TestPrivateNetworkProviderIsTreatedAsExternal(t *testing.T) {
+	provider := providerconfig.Provider{
+		ID: "lan", Name: "LAN model server", Kind: providerconfig.KindOpenAICompatible,
+		OpenAICompatible: &providerconfig.OpenAICompatibleConfig{BaseURL: "http://192.168.1.50:1234/v1"},
+	}
+	if !providerUsesExternalService(provider) {
+		t.Fatal("a private-network provider still sends data to another device and must be treated as external")
+	}
+	local := providerconfig.Provider{
+		ID: "loopback", Name: "Local model", Kind: providerconfig.KindOpenAICompatible,
+		OpenAICompatible: &providerconfig.OpenAICompatibleConfig{BaseURL: "http://127.0.0.1:1234/v1"},
+	}
+	if providerUsesExternalService(local) {
+		t.Fatal("loopback provider should be treated as local to this device")
+	}
+}

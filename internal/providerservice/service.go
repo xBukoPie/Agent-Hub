@@ -507,7 +507,7 @@ func providerUsesExternalService(provider providerconfig.Provider) bool {
 	if host == "localhost" || host == "::1" || host == "127.0.0.1" {
 		return false
 	}
-	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 		return false
 	}
 	return true
