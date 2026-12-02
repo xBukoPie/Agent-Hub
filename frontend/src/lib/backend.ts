@@ -368,10 +368,13 @@ export async function clearCapabilityEvidence(providerId: string, modelId: strin
 }
 
 
+export type ImageAttachment = { name: string; mimeType: string; dataUrl: string };
+
 export type ConversationMessage = {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  attachments?: ImageAttachment[];
   createdAt: string;
   providerId?: string;
   modelId?: string;
@@ -437,6 +440,28 @@ export async function sendChatMessage(
     providerId,
     modelId,
     content,
+    consent
+  ) as SendMessageResult;
+}
+
+
+export async function sendChatMessageWithAttachments(
+  requestId: string,
+  conversationId: string,
+  providerId: string,
+  modelId: string,
+  content: string,
+  attachments: ImageAttachment[],
+  consent: boolean
+): Promise<SendMessageResult> {
+  return await Call.ByName(
+    `${chatService}.SendMessageWithAttachments`,
+    requestId,
+    conversationId,
+    providerId,
+    modelId,
+    content,
+    attachments,
     consent
   ) as SendMessageResult;
 }
