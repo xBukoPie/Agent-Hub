@@ -507,6 +507,7 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 		Messages: messages,
 		MaxOutputTokens: &maxTokens,
 	}
+	generationStartedAt := time.Now()
 	var response modelgateway.GenerateResponse
 	var partial strings.Builder
 	streamChunk := func(chunk string) {
@@ -567,6 +568,7 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 		response, err = adapter.Generate(ctx, request)
 	}
 	if err != nil {
+		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), modelgateway.TokenUsage{})
 		result.Text = partial.String()
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 			result.Status = "cancelled"
@@ -578,25 +580,11 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 	}
 	if response.Text == "" { response.Text = partial.String() }
 	if strings.TrimSpace(response.Text) == "" {
+		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), response.Usage)
 		result.Message = "The provider returned an empty response."
 		return result
 	}
-	if response.Usage.InputTokens > 0 || response.Usage.OutputTokens > 0 {
-		actualID, idErr := usageRecordID()
-		if idErr == nil {
-			actual := usageledger.Record{
-				ID:actualID,SupersedesID:estimateID,OccurredAt:time.Now().UTC(),
-				ProviderID:providerID,ModelID:modelID,Operation:"chat",Source:usageledger.SourceActual,
-				Requests:1,InputTokens:int64(response.Usage.InputTokens),OutputTokens:int64(response.Usage.OutputTokens),
-				ExternalProvider:external,ExternalData:external,
-			}
-			if appendErr := s.ledger.Append(actual); appendErr != nil && s.logger != nil {
-				s.logger.Error("failed to record actual chat usage","provider_id",providerID,"model_id",modelID,"error",appendErr)
-			}
-		} else if s.logger != nil {
-			s.logger.Error("failed to create actual chat usage record ID","provider_id",providerID,"error",idErr)
-		}
-	}
+	recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeSuccess, time.Since(generationStartedAt), response.Usage)
 	result.Status = "generated"
 	result.Message = "Generation completed."
 	result.Text = response.Text
