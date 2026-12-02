@@ -1,6 +1,7 @@
 package toolregistry
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -50,8 +51,8 @@ func TestServiceAuthorizesAndAuditsWithoutExecutingTool(t *testing.T) {
 	lines := 0
 	for _, char := range data { if char == '\n' { lines++ } }
 	if lines != 3 { t.Fatalf("expected three audit records, got %d: %s", lines, string(data)) }
+	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
 	var last AuditRecord
-	if err := json.Unmarshal(bytes.TrimSpace(data[len(data)-1:]), &last); err == nil {
-		t.Fatal("unreachable")
-	}
+	if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil { t.Fatal(err) }
+	if last.Status != "authorized" { t.Fatalf("last audit event should be authorized: %#v", last) }
 }
