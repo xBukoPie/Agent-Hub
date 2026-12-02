@@ -84,3 +84,15 @@ request; ordinary model listing and Auto routing reuse a fresh cache entry.
 Failed refreshes do not fall back to stale catalog data. The current OpenAI-compatible and
 Cloudflare model-list adapters report pricing as unknown, so they require
 approval rather than being assumed free.
+
+## Capability metadata ingestion
+
+The OpenAI-compatible adapter reads model-level context/output limits and
+explicit tool-calling metadata when the provider includes it in its model
+catalog. It recognizes a boolean `capabilities.tool_calling` declaration or
+the `supported_parameters` entries `tools` / `tool_choice`. When a
+`supported_parameters` list is present without either entry, tool calling is
+recorded as explicitly unsupported. When neither metadata form exists, support
+remains unknown. The adapter's implementation of the tool-calling endpoint is
+not treated as proof that every model supports tools. These claims are marked
+provider-API-declared, not runtime-verified. No probe generation is sent.

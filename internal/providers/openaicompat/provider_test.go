@@ -63,6 +63,40 @@ func TestListModelsMapsProviderScopedModels(t *testing.T) {
 	}
 }
 
+func TestListModelsReadsExplicitToolCapabilityMetadata(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"tools-supported","context_length":32768,"max_output_tokens":4096,"supported_parameters":["tools","tool_choice"]},
+			{"id":"tools-unsupported","context_window":8192,"supported_parameters":["temperature","top_p"]},
+			{"id":"capability-explicit","capabilities":{"tool_calling":true}},
+			{"id":"metadata-unknown"}
+		]}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL+"/v1", staticKey("key"))
+	models, err := provider.ListModels(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(models) != 4 { t.Fatalf("got %d models, want 4", len(models)) }
+
+	if models[0].ContextWindow != 32768 || models[0].MaxOutputTokens != 4096 {
+		t.Fatalf("context/output metadata not mapped: %#v", models[0])
+	}
+	if len(models[0].CapabilityDetails) != 1 || models[0].CapabilityDetails[0].Verification != modelgateway.CapabilityDeclared {
+		t.Fatalf("explicit supported_parameters metadata not recorded: %#v", models[0].CapabilityDetails)
+	}
+	if len(models[1].CapabilityDetails) != 1 || models[1].CapabilityDetails[0].Verification != modelgateway.CapabilityUnsupported {
+		t.Fatalf("explicit absence from supported_parameters not recorded as unsupported: %#v", models[1].CapabilityDetails)
+	}
+	if len(models[2].CapabilityDetails) != 1 || models[2].CapabilityDetails[0].Verification != modelgateway.CapabilityDeclared {
+		t.Fatalf("explicit capability flag not recorded: %#v", models[2].CapabilityDetails)
+	}
+	if len(models[3].CapabilityDetails) != 0 {
+		t.Fatalf("missing capability metadata should remain unknown: %#v", models[3].CapabilityDetails)
+	}
+}
+
 func TestGenerateMapsChatCompletionAndUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {

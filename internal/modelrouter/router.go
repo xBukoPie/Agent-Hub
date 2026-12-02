@@ -90,8 +90,13 @@ func eligible(candidate Candidate, requirements Requirements) bool {
 		if requirements.RequireAudioOutput && !model.Capabilities.AudioOutput { return false }
 		if requirements.RequireToolCalling && !model.Capabilities.ToolCalling { return false }
 		if requirements.RequireStructuredOutput && !model.Capabilities.StructuredOutput { return false }
-	} else if requirements.RequireImageInput || requirements.RequireAudioInput || requirements.RequireAudioOutput || requirements.RequireToolCalling || requirements.RequireStructuredOutput {
-		return false
+	} else {
+		if requirements.RequireImageInput || requirements.RequireAudioInput || requirements.RequireAudioOutput || requirements.RequireStructuredOutput {
+			return false
+		}
+		if requirements.RequireToolCalling && !hasDeclaredToolCalling(model) {
+			return false
+		}
 	}
 	return true
 }
@@ -137,4 +142,19 @@ func validUnit(value *float64) float64 {
 func validPercent(value *float64) float64 {
 	if value == nil || *value < 0 || *value > 100 { return 0 }
 	return *value / 100
+}
+
+func hasDeclaredToolCalling(model modelgateway.Model) bool {
+	for _, detail := range model.CapabilityDetails {
+		if detail.Operation != modelgateway.OperationToolCalling || detail.Direction != modelgateway.CapabilityInput {
+			continue
+		}
+		if detail.Verification == modelgateway.CapabilityDeclared || detail.Verification == modelgateway.CapabilityVerified {
+			return true
+		}
+		if detail.Verification == modelgateway.CapabilityUnsupported {
+			return false
+		}
+	}
+	return false
 }

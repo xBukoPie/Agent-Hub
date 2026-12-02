@@ -102,6 +102,13 @@ func (p *Provider) ListModels(ctx context.Context) ([]modelgateway.Model, error)
 	var payload struct {
 		Data []struct {
 			ID string `json:"id"`
+			ContextLength int `json:"context_length"`
+			ContextWindow int `json:"context_window"`
+			MaxOutputTokens int `json:"max_output_tokens"`
+			SupportedParameters []string `json:"supported_parameters"`
+			Capabilities *struct {
+				ToolCalling *bool `json:"tool_calling"`
+			} `json:"capabilities"`
 		} `json:"data"`
 	}
 	if err := p.doJSON(ctx, http.MethodGet, "models", nil, &payload); err != nil {
@@ -114,12 +121,57 @@ func (p *Provider) ListModels(ctx context.Context) ([]modelgateway.Model, error)
 		if id == "" {
 			return nil, errors.New("discover models: provider returned a model without an ID")
 		}
-		models = append(models, modelgateway.Model{
+		contextWindow := item.ContextWindow
+		if contextWindow <= 0 {
+			contextWindow = item.ContextLength
+		}
+		model := modelgateway.Model{
 			Ref: modelgateway.ModelRef{ProviderID: p.id, ID: id},
 			Name: id,
+			ContextWindow: contextWindow,
+			MaxOutputTokens: item.MaxOutputTokens,
 			Availability: modelgateway.AvailabilityUnknown,
 			Pricing: modelgateway.ModelPricing{Status: modelgateway.PricingUnknown},
-		})
+		}
+
+		// Only explicit model-level metadata is accepted. Adapter support for
+		// the tool-calling API does not prove every model supports that feature.
+		toolCallingDeclared := false
+		if item.Capabilities != nil && item.Capabilities.ToolCalling != nil {
+			toolCallingDeclared = true
+			verification := modelgateway.CapabilityDeclared
+			if !*item.Capabilities.ToolCalling {
+				verification = modelgateway.CapabilityUnsupported
+			}
+			model.CapabilityDetails = append(model.CapabilityDetails, modelgateway.CapabilityDetail{
+				Operation: modelgateway.OperationToolCalling,
+				Direction: modelgateway.CapabilityInput,
+				Modality: modelgateway.ModalityData,
+				Verification: verification,
+				Source: modelgateway.CapabilitySourceProviderAPI,
+			})
+		}
+		if item.SupportedParameters != nil && !toolCallingDeclared {
+			supportsTools := false
+			for _, parameter := range item.SupportedParameters {
+				switch strings.ToLower(strings.TrimSpace(parameter)) {
+				case "tools", "tool_choice":
+					supportsTools = true
+				}
+			}
+			verification := modelgateway.CapabilityUnsupported
+			if supportsTools {
+				verification = modelgateway.CapabilityDeclared
+			}
+			model.CapabilityDetails = append(model.CapabilityDetails, modelgateway.CapabilityDetail{
+				Operation: modelgateway.OperationToolCalling,
+				Direction: modelgateway.CapabilityInput,
+				Modality: modelgateway.ModalityData,
+				Verification: verification,
+				Source: modelgateway.CapabilitySourceProviderAPI,
+			})
+		}
+		models = append(models, model)
 	}
 	return models, nil
 }

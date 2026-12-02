@@ -88,3 +88,23 @@ func TestRankUsesKnownContextAndCapabilityRequirements(t *testing.T) {
 		t.Fatalf("capability/context filtering = %#v, want only tool-capable with unknown-or-sufficient context", got)
 	}
 }
+
+func TestRankAcceptsExplicitProviderDeclaredToolCapability(t *testing.T) {
+	model := candidate("p", "declared-tools", Evidence{})
+	model.Model.CapabilitiesKnown = false
+	model.Model.CapabilityDetails = []modelgateway.CapabilityDetail{{
+		Operation: modelgateway.OperationToolCalling,
+		Direction: modelgateway.CapabilityInput,
+		Modality: modelgateway.ModalityData,
+		Verification: modelgateway.CapabilityDeclared,
+		Source: modelgateway.CapabilitySourceProviderAPI,
+	}}
+	got, err := Rank(PreferenceBalance, []Candidate{model}, Requirements{RequireToolCalling: true})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 1 { t.Fatalf("explicit provider-declared tool support was rejected: %#v", got) }
+
+	model.Model.CapabilityDetails[0].Verification = modelgateway.CapabilityUnsupported
+	got, err = Rank(PreferenceBalance, []Candidate{model}, Requirements{RequireToolCalling: true})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 0 { t.Fatalf("explicitly unsupported model was accepted: %#v", got) }
+}
