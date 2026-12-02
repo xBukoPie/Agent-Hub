@@ -2,6 +2,7 @@ package skills
 
 import (
 	"fmt"
+	"bytes"
 	"io"
 	"mime"
 	"net/http"
@@ -41,9 +42,23 @@ func ListSkillResources(root string) ([]Resource, error) {
 		return nil, err
 	}
 	resources := make([]Resource, 0)
+	entryCount := 0
+	fileCount := 0
+	totalBytes := int64(0)
 	err = filepath.WalkDir(absoluteRoot, func(current string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		entryCount++
+		if entryCount > maxSkillPackageFiles*2 {
+			return fmt.Errorf("%w: package exceeds %d filesystem entries", ErrInvalidSkillFile, maxSkillPackageFiles*2)
+		}
+		relativePath, err := filepath.Rel(absoluteRoot, current)
+		if err != nil {
+			return err
+		}
+		if depth := strings.Count(filepath.ToSlash(relativePath), "/"); depth > 32 {
+			return fmt.Errorf("%w: package directory nesting exceeds 32 levels", ErrInvalidSkillFile)
 		}
 		info, err := os.Lstat(current)
 		if err != nil {
@@ -58,18 +73,23 @@ func ListSkillResources(root string) ([]Resource, error) {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%w: package entries must be regular files: %s", ErrUnsafeSkillPath, current)
 		}
-		relative, err := filepath.Rel(absoluteRoot, current)
-		if err != nil {
-			return err
+		fileCount++
+		if fileCount > maxSkillPackageFiles {
+			return fmt.Errorf("%w: package exceeds %d files", ErrInvalidSkillFile, maxSkillPackageFiles)
 		}
-		relative = filepath.ToSlash(relative)
+		if info.Size() < 0 || info.Size() > maxSkillPackageSize-totalBytes {
+			return fmt.Errorf("%w: package exceeds %d bytes", ErrInvalidSkillFile, maxSkillPackageSize)
+		}
+		totalBytes += info.Size()
+
+		relative := filepath.ToSlash(relativePath)
 		if relative == "SKILL.md" {
 			return nil
 		}
 		mediaType := mediaTypeForPath(relative, nil)
 		resources = append(resources, Resource{
 			Path: relative, Size: info.Size(), MediaType: mediaType,
-			IsText: strings.HasPrefix(mediaType, "text/") || mediaType == "application/json" || strings.HasSuffix(mediaType, "+json") || mediaType == "application/xml",
+			IsText: isTextMediaType(mediaType, nil),
 		})
 		if len(resources) > maxSkillPackageFiles-1 {
 			return fmt.Errorf("%w: too many resources", ErrInvalidSkillFile)
@@ -90,7 +110,7 @@ func ReadSkillResource(root, relativePath string) (ResourceData, error) {
 	if err != nil {
 		return ResourceData{}, err
 	}
-	if relativePath == "" || strings.ContainsAny(relativePath, "\\:\x00") || strings.HasPrefix(relativePath, "/") {
+	if relativePath == "" || strings.ContainsAny(relativePath, "\\\\:\\x00") || strings.HasPrefix(relativePath, "/") {
 		return ResourceData{}, fmt.Errorf("%w: invalid resource path", ErrUnsafeSkillPath)
 	}
 	cleaned := path.Clean(relativePath)
@@ -98,13 +118,29 @@ func ReadSkillResource(root, relativePath string) (ResourceData, error) {
 		return ResourceData{}, fmt.Errorf("%w: invalid resource path", ErrUnsafeSkillPath)
 	}
 	parts := strings.Split(cleaned, "/")
-	current := absoluteRoot
-	for index, part := range parts {
+	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
 			return ResourceData{}, fmt.Errorf("%w: invalid resource path", ErrUnsafeSkillPath)
 		}
-		current = filepath.Join(current, filepath.FromSlash(part))
-		info, err := os.Lstat(current)
+	}
+
+	// Root operations keep path resolution confined even if a directory is
+	// replaced with a symlink between validation and opening.
+	packageRoot, err := os.OpenRoot(absoluteRoot)
+	if err != nil {
+		return ResourceData{}, err
+	}
+	defer packageRoot.Close()
+
+	current := ""
+	var before os.FileInfo
+	for index, part := range parts {
+		if current == "" {
+			current = part
+		} else {
+			current = path.Join(current, part)
+		}
+		info, err := packageRoot.Lstat(current)
 		if err != nil {
 			return ResourceData{}, err
 		}
@@ -114,16 +150,15 @@ func ReadSkillResource(root, relativePath string) (ResourceData, error) {
 		if index < len(parts)-1 && !info.IsDir() {
 			return ResourceData{}, fmt.Errorf("%w: resource parent is not a directory", ErrUnsafeSkillPath)
 		}
-		if index == len(parts)-1 && (!info.Mode().IsRegular() || info.Size() > maxSkillResourceSize) {
-			return ResourceData{}, fmt.Errorf("%w: resource must be a regular file no larger than %d bytes", ErrInvalidSkillFile, maxSkillResourceSize)
+		if index == len(parts)-1 {
+			if !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxSkillResourceSize {
+				return ResourceData{}, fmt.Errorf("%w: resource must be a regular file no larger than %d bytes", ErrInvalidSkillFile, maxSkillResourceSize)
+			}
+			before = info
 		}
 	}
 
-	before, err := os.Lstat(current)
-	if err != nil {
-		return ResourceData{}, err
-	}
-	file, err := os.Open(current)
+	file, err := packageRoot.Open(cleaned)
 	if err != nil {
 		return ResourceData{}, err
 	}
@@ -144,7 +179,8 @@ func ReadSkillResource(root, relativePath string) (ResourceData, error) {
 	}
 	mediaType := mediaTypeForPath(cleaned, data)
 	return ResourceData{
-		Path: cleaned, Bytes: data, MediaType: mediaType, IsText: utf8.Valid(data),
+		Path: cleaned, Bytes: data, MediaType: mediaType,
+		IsText: isTextMediaType(mediaType, data),
 	}, nil
 }
 
@@ -164,6 +200,27 @@ func checkedSkillRoot(root string) (string, error) {
 		return "", fmt.Errorf("%w: package root must be a real directory", ErrUnsafeSkillPath)
 	}
 	return absoluteRoot, nil
+}
+
+func isTextMediaType(mediaType string, data []byte) bool {
+	parsed, _, err := mime.ParseMediaType(mediaType)
+	if err != nil {
+		return false
+	}
+	isText := strings.HasPrefix(parsed, "text/") ||
+		parsed == "application/json" ||
+		parsed == "application/xml" ||
+		parsed == "application/javascript" ||
+		parsed == "application/yaml" ||
+		parsed == "application/x-yaml" ||
+		parsed == "application/toml" ||
+		parsed == "application/sql" ||
+		strings.HasSuffix(parsed, "+json") ||
+		strings.HasSuffix(parsed, "+xml")
+	if !isText {
+		return false
+	}
+	return data == nil || (utf8.Valid(data) && !bytes.Contains(data, []byte{0}))
 }
 
 func mediaTypeForPath(name string, data []byte) string {
