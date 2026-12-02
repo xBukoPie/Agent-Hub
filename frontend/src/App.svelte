@@ -1734,14 +1734,14 @@
               <div class="composer-footer">
                 <div class="composer-tools">
                   <input bind:this={imageInput} class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onchange={handleImageSelection} />
-                  <button class="composer-tool" aria-label="Attach images" title={imageAttachmentEnabled ? 'Attach images (PNG, JPEG, WebP, GIF)' : 'Choose a manually selected model that declares image understanding'} disabled={chatBusy || imageReadBusy || !imageAttachmentEnabled} onclick={() => imageInput?.click()}><Paperclip size={16} /></button>
+                  <button class="composer-tool" aria-label="Attach images" title={imageAttachmentEnabled ? 'Attach images (PNG, JPEG, WebP, GIF)' : 'Choose a model that declares image understanding'} disabled={chatBusy || imageReadBusy || !imageAttachmentEnabled} onclick={() => imageInput?.click()}><Paperclip size={16} /></button>
                   <span class="composer-tool-label muted-tool"><Plug size={15} /> Tools later</span>
                   <span class="composer-tool-label muted-tool"><Bot size={15} /> Agents later</span>
                 </div>
                 <button class="send-button" disabled={chatBusy ? !activeChatRequestId : (!composer.trim() && selectedImages.length === 0) || !backendAvailable || imageReadBusy} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
               </div>
             </div>
-            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? (imageAttachmentEnabled ? 'Local history · Image input enabled for this model · Live provider streaming' : 'Local history · Select a model declaring image input to attach images') : 'Desktop backend required · Browser preview does not send requests'}</div>
+            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? (imageAttachmentEnabled ? selectedProviderId === '__auto__' ? 'Local history · Auto will select a model with declared image input' : 'Local history · Image input enabled for this model · Live provider streaming' : 'Local history · Select a model declaring image input to attach images') : 'Desktop backend required · Browser preview does not send requests'}</div>
           </div>
 
           <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Automatic or manual model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
