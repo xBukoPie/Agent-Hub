@@ -8,7 +8,7 @@
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, refreshSkills, getAgentSkills, setGlobalSkillEnabled, setAgentSkillEnabled } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -128,6 +128,7 @@
   let usageLoading = false;
   let installedSkills: InstalledSkill[] = [];
   let effectiveSkills: InstalledSkill[] = [];
+  let skillAssignments: { agentId: string; globalEnabled?: Record<string, boolean>; localEnabled?: Record<string, boolean> } = { agentId: 'agent-a' };
   let skillsLoading = false;
   let skillAgentId = 'agent-a';
   let skillError = '';
@@ -141,7 +142,6 @@
   $: allEnabledModels = providers.filter((provider) => provider.enabled).flatMap((provider) => providerModelsById[provider.id] ?? []);
   $: selectableModels = allEnabledModels.filter((model) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput));
   $: selectableProviders = providers.filter((provider) => provider.enabled && selectableModels.some((model) => model.ref.providerId === provider.id));
-  $: effectiveSkillKeys = new Set(effectiveSkills.map((skill) => skill.scope + ':' + (skill.agentId ?? '') + ':' + skill.metadata.name));
   $: visibleSkills = installedSkills.filter((skill) => skill.scope === 'global' || skill.agentId === skillAgentId);
   $: selectedProviderModels = selectableModels.filter((model) => model.ref.providerId === selectedProviderId);
   function modelMatchesFilters(model: ProviderModel): boolean {
@@ -440,14 +440,28 @@
     skillsLoading = true;
     skillError = '';
     effectiveSkills = [];
+    skillAssignments = { agentId: skillAgentId.trim() };
     try {
+      const agentId = skillAgentId.trim();
       installedSkills = (await refreshSkills()) ?? [];
-      effectiveSkills = (await getAgentSkills(skillAgentId.trim())) ?? [];
+      skillAssignments = await getAgentSkillAssignments(agentId);
+      try {
+        effectiveSkills = (await getAgentSkills(agentId)) ?? [];
+      } catch (error) {
+        effectiveSkills = [];
+        skillError = error instanceof Error ? error.message : 'Some skill assignments conflict.';
+      }
     } catch (error) {
       skillError = error instanceof Error ? error.message : 'Could not load installed skills.';
     } finally {
       skillsLoading = false;
     }
+  }
+
+  function isSkillEnabled(skill: InstalledSkill): boolean {
+    if (skill.trust === 'blocked') return false;
+    if (skill.scope === 'global') return skillAssignments.globalEnabled?.[skill.metadata.name] ?? true;
+    return skillAssignments.localEnabled?.[skill.metadata.name] ?? true;
   }
 
   async function changeSkillAssignment(skill: InstalledSkill, enabled: boolean) {
@@ -1027,7 +1041,7 @@
             {:else}
               <div class="skills-list">
                 {#each visibleSkills as skill}
-                  {@const enabled = effectiveSkillKeys.has(skill.scope + ':' + (skill.agentId ?? '') + ':' + skill.metadata.name)}
+                  {@const enabled = isSkillEnabled(skill)}
                   <article class="skill-row">
                     <div class="skill-row-main">
                       <div class="skill-row-title"><strong>{skill.metadata.name}</strong><span class:global={skill.scope === 'global'}>{skill.scope === 'global' ? 'GLOBAL' : 'AGENT-LOCAL'}</span><span class="skill-trust">{skill.trust.toUpperCase()}</span></div>
