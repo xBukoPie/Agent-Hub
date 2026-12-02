@@ -113,6 +113,8 @@
   }
 
   function togglePlanningMember(agentId: string, checked: boolean) {
+    planningResult = null;
+    planningError = '';
     if (checked && planningMemberIds.length < 6) {
       planningMemberIds = [...planningMemberIds, agentId];
     } else {
@@ -465,7 +467,7 @@
           <button class="swarm-icon-button" title="Close planner" aria-label="Close planner" disabled={planningBusy} onclick={() => showPlanner = false}><X size={17}/></button>
         </header>
         <div class="swarm-editor-body">
-          <label class="swarm-field"><span>GOAL / DESIRED OUTCOME</span><textarea bind:value={planningGoal} rows="4" maxlength="8192" placeholder="Example: Research a game concept, define its core loop, and prepare a concise development plan."></textarea></label>
+          <label class="swarm-field"><span>GOAL / DESIRED OUTCOME</span><textarea bind:value={planningGoal} oninput={() => { planningResult = null; planningError = ''; }} rows="4" maxlength="8192" placeholder="Example: Research a game concept, define its core loop, and prepare a concise development plan."></textarea></label>
           <div class="swarm-field">
             <span>TEAM MEMBERS · SELECT 1–6 SAVED AGENTS</span>
             <div class="swarm-agent-picker">
@@ -479,7 +481,7 @@
           </div>
           <label class="swarm-field">
             <span>COORDINATOR AGENT</span>
-            <select bind:value={planningCoordinatorId} disabled={planningBusy || planningCoordinators.length === 0}>
+            <select bind:value={planningCoordinatorId} onchange={() => { planningResult = null; planningError = ''; }} disabled={planningBusy || planningCoordinators.length === 0}>
               <option value="">Select a configured coordinator</option>
               {#each planningCoordinators as profile}
                 <option value={profile.id}>{profile.name} · {profile.providerId}/{profile.modelId}</option>
@@ -504,7 +506,9 @@
         </div>
         <footer>
           <button class="swarm-button secondary" disabled={planningBusy} onclick={() => showPlanner = false}>Cancel</button>
-          <button class="swarm-button primary" disabled={planningBusy || !planningGoal.trim() || planningMemberIds.length === 0 || !planningCoordinatorId} onclick={() => void requestGeneratedPlan(false)}>{planningBusy ? 'Generating…' : 'Generate task plan'}</button>
+          {#if planningResult?.status !== 'approval_required'}
+            <button class="swarm-button primary" disabled={planningBusy || !planningGoal.trim() || planningMemberIds.length === 0 || !planningCoordinatorId} onclick={() => void requestGeneratedPlan(false)}>{planningBusy ? 'Generating…' : 'Generate task plan'}</button>
+          {/if}
         </footer>
       </dialog>
     </div>
