@@ -87,14 +87,10 @@ func discoverSkillDirectory(parent string, scope Scope, agentID string) ([]Insta
 		}
 		packageRoot := filepath.Join(parent, name)
 		skillFile := filepath.Join(packageRoot, "SKILL.md")
-		data, err := readRegularFileWithoutSymlink(skillFile)
+		metadata, err := readSkillMetadataFile(skillFile, name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil {
-			return nil, err
-		}
-		metadata, _, err := ParseSkillFile(data, name)
 		if err != nil {
 			return nil, fmt.Errorf("load skill %q: %w", name, err)
 		}
@@ -146,34 +142,48 @@ func safeDirectories(path string) ([]os.DirEntry, error) {
 	return directories, nil
 }
 
-func readRegularFileWithoutSymlink(path string) ([]byte, error) {
+func readSkillMetadataFile(path, directoryName string) (Metadata, error) {
 	before, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return Metadata{}, err
 	}
 	if before.Mode()&os.ModeSymlink != 0 || !before.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: %s must be a regular file", ErrUnsafeSkillPath, path)
+		return Metadata{}, fmt.Errorf("%w: %s must be a regular file", ErrUnsafeSkillPath, path)
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return Metadata{}, err
 	}
 	defer file.Close()
 	opened, err := file.Stat()
 	if err != nil {
-		return nil, err
+		return Metadata{}, err
 	}
 	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
-		return nil, fmt.Errorf("%w: file changed while opening: %s", ErrUnsafeSkillPath, path)
+		return Metadata{}, fmt.Errorf("%w: file changed while opening: %s", ErrUnsafeSkillPath, path)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxSkillFileSize+1))
-	if err != nil {
-		return nil, err
+
+	reader := bufio.NewReaderSize(file, 4096)
+	var frontmatter bytes.Buffer
+	for {
+		line, readErr := reader.ReadSlice('\n')
+		if frontmatter.Len()+len(line) > maxFrontmatterSize {
+			return Metadata{}, fmt.Errorf("%w: frontmatter exceeds %d bytes", ErrInvalidSkillFile, maxFrontmatterSize)
+		}
+		_, _ = frontmatter.Write(line)
+		if strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r") == "---" {
+			break
+		}
+		if readErr != nil && readErr != bufio.ErrBufferFull {
+			if readErr == os.ErrClosed {
+				return Metadata{}, readErr
+			}
+			return Metadata{}, fmt.Errorf("%w: incomplete YAML frontmatter", ErrInvalidSkillFile)
+		}
 	}
-	if len(data) > maxSkillFileSize {
-		return nil, fmt.Errorf("%w: %s exceeds %d bytes", ErrInvalidSkillFile, path, maxSkillFileSize)
-	}
-	return data, nil
+
+	metadata, _, err := ParseSkillFile(frontmatter.Bytes(), directoryName)
+	return metadata, err
 }
 
 func validPathSegment(value string) bool {
