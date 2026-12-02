@@ -68,9 +68,14 @@ func main() {
 		_ = usageLedger.Close()
 		os.Exit(1)
 	}
-	chatService := chatservice.New(conversationStore, providerService)
+	var app *application.App
+	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
+		if app != nil {
+			app.Event.Emit(name, data)
+		}
+	})
 
-	app := application.New(application.Options{
+	app = application.New(application.Options{
 		Name:        "Agent Hub",
 		Description: "A unified workspace for models, agents, and tools.",
 		Services: []application.Service{
@@ -82,9 +87,6 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
-	})
-	chatService.SetStreamEmitter(func(name string, data any) {
-		app.Event.Emit(name, data)
 	})
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
