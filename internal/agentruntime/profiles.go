@@ -144,7 +144,7 @@ func (s *ProfileStore) Save(profile AgentProfile) (AgentProfile, error) {
 	for i := range doc.Profiles {
 		if doc.Profiles[i].ID != profile.ID { continue }
 		profile.CreatedAt = doc.Profiles[i].CreatedAt
-		profile.CreatedAt = now
+		if profile.CreatedAt.IsZero() { profile.CreatedAt = now }
 		profile.UpdatedAt = now
 		doc.Profiles[i] = cloneProfile(profile)
 		found = true
@@ -154,7 +154,7 @@ func (s *ProfileStore) Save(profile AgentProfile) (AgentProfile, error) {
 		if len(doc.Profiles) >= maxAgentProfiles {
 			return AgentProfile{}, fmt.Errorf("%w: no more than %d profiles may be stored", ErrInvalidAgentProfile, maxAgentProfiles)
 		}
-		if profile.CreatedAt.IsZero() { profile.CreatedAt = now }
+		profile.CreatedAt = now
 		profile.UpdatedAt = now
 		doc.Profiles = append(doc.Profiles, cloneProfile(profile))
 	}
