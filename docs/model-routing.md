@@ -36,21 +36,24 @@ supply a candidate.
 
 The pure ranking package is intentionally separate from provider adapters.
 Adapters report capabilities and metadata; they do not implement ranking.
-The request analyzer estimates token demand using a conservative bytes-per-token
-heuristic plus per-message overhead; it is not a provider tokenizer. It marks
-tool calling as required only when tool definitions or tool-call history are
-present. The current chat message schema is text-only, so image/audio
-requirements cannot yet be inferred or routed. Model capability metadata that
-is not supplied by a provider remains unknown; the router does not fabricate
-support for tool calling or multimodal input.
+The request analyzer estimates text-token demand using a conservative
+bytes-per-token heuristic plus per-message overhead and a fixed allowance for
+each image attachment; it is not a provider tokenizer. It marks tool calling
+as required only when tool definitions or tool-call history are present, and
+image input as required whenever conversation history contains image
+attachments. Model capability metadata that is not supplied by a provider
+remains unknown; the router does not fabricate support for tool calling or
+multimodal input.
 
 ## Current automatic-chat integration
 
 The chat composer now offers an explicit Auto provider option. When selected,
 the backend discovers models from enabled providers during the user's send
 action, excludes providers disallowed by execution policy, filters known
-context-window mismatches, and ranks compatible text models using the
-conversation override or global preference.
+context-window mismatches and required capabilities, then ranks compatible
+models using the conversation override or global preference. Image-bearing
+conversations require an explicit provider-declared or runtime-verified
+image-understanding input capability.
 
 Reliability and speed use locally observed completed chat outcomes. Intelligence
 remains unknown until trusted benchmark metadata is integrated. Providers that
@@ -177,6 +180,11 @@ The model router can filter candidates by required image/audio/video input and
 output operations when those requirements are supplied. A model must have an
 explicit declared or runtime-verified capability for the exact operation and
 direction. Explicit unsupported or stale evidence rejects that capability.
-This milestone adds catalog ingestion and the filtering foundation; the current
-chat message schema and composer are still text-only, so multimodal attachments
-are not yet passed to generation or automatically detected from chat content.
+The chat message contract carries image attachments. The request analyzer
+detects image-bearing messages in the full conversation history and requires
+image-understanding input during Auto candidate selection, approval
+revalidation, and every fallback attempt. Models without explicit declared or
+runtime-verified image input support are excluded. If no compatible model is
+available, Auto fails closed without sending the image to a text-only model.
+Image-aware routing currently covers image input; audio and video attachments
+are not implemented in the chat composer.
