@@ -127,6 +127,11 @@ func reconcileRegistry(existing skills.Registry, discovered []skills.InstalledSk
 				item.Revision = old.Revision
 				item.Checksum = old.Checksum
 				item.InstalledAt = old.InstalledAt
+				item.UpdatedAt = old.UpdatedAt
+				if old.PendingUpdate != nil {
+					pending := *old.PendingUpdate
+					item.PendingUpdate = &pending
+				}
 			}
 		}
 		next = append(next, item)
