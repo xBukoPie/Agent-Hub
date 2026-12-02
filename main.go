@@ -9,6 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/appservice"
+	"github.com/xBukoPie/Agent-Hub/internal/builtintools"
 	"github.com/xBukoPie/Agent-Hub/internal/agentruntime"
 	"github.com/xBukoPie/Agent-Hub/internal/chatservice"
 	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
@@ -112,6 +113,14 @@ func main() {
 	}
 	defer toolAudit.Close()
 	toolRegistry := toolregistry.NewRegistry()
+	if err := builtintools.Register(toolRegistry); err != nil {
+		logger.Error("could not register built-in tools", "error", err)
+		_ = toolAudit.Close()
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
 	toolAuthorizationService := toolregistry.NewService(
 		toolRegistry,
 		toolPermissions,
