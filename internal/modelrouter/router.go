@@ -90,9 +90,8 @@ func eligible(candidate Candidate, requirements Requirements) bool {
 	if requirements.MinimumOutputTokens > 0 && model.MaxOutputTokens > 0 && model.MaxOutputTokens < requirements.MinimumOutputTokens { return false }
 	if model.CapabilitiesKnown {
 		if !model.Capabilities.TextInput || !model.Capabilities.TextOutput { return false }
-		if requirements.RequireImageInput && !model.Capabilities.ImageInput { return false }
-		if requirements.RequireAudioInput && !model.Capabilities.AudioInput { return false }
-		if requirements.RequireAudioOutput && !model.Capabilities.AudioOutput { return false }
+        // Modality requirements are evaluated below through supportsCapability,
+        // which combines legacy flags with explicit directional capability details.
 		if requirements.RequireToolCalling && !model.Capabilities.ToolCalling { return false }
 		if requirements.RequireStructuredOutput && !model.Capabilities.StructuredOutput { return false }
 	} else if requirements.RequireToolCalling && !hasDeclaredToolCalling(model) {
