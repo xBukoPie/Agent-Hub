@@ -238,9 +238,12 @@ func (s *TaskHistoryStore) Finish(taskID string, result TaskResult, runErr error
 		return fmt.Errorf("begin task history completion: %w", err)
 	}
 	defer tx.Rollback()
-	update, err := tx.Exec(`UPDATE agent_tasks SET status=?,message=?,output=?,partial_output=?,
+	update, err := tx.Exec(`UPDATE agent_tasks SET provider_id=CASE WHEN ? <> '' THEN ? ELSE provider_id END,
+		model_id=CASE WHEN ? <> '' THEN ? ELSE model_id END,
+		status=?,message=?,output=?,partial_output=?,
 		skills_json=?,tool_executions_json=?,input_tokens=?,output_tokens=?,updated_at=?,finished_at=?
 		WHERE task_id=? AND status='running'`,
+		result.ProviderID, result.ProviderID, result.ModelID, result.ModelID,
 		status, message, result.Output, result.PartialOutput, string(skillsJSON), string(toolExecutionsJSON),
 		result.InputTokens, result.OutputTokens, now.Format(time.RFC3339Nano),
 		finished.UTC().Format(time.RFC3339Nano), taskID,

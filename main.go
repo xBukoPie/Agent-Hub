@@ -139,6 +139,9 @@ func main() {
 	agentRuntimeService.SetToolRuntime(toolAuthorizationService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool) providerservice.ChatToolGenerationResult {
 		return providerservice.GenerateChatWithTools(providerService, ctx, providerID, modelID, messages, tools, consent)
 	})
+	agentRuntimeService.SetAutomaticModelSelector(func(ctx context.Context, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool, pinnedProviderID, pinnedModelID string) providerservice.AutomaticModelSelectionResult {
+		return providerservice.SelectAutomaticModel(providerService, ctx, "", messages, tools, consent, pinnedProviderID, pinnedModelID)
+	})
 	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
 		if app != nil {
 			app.Event.Emit(name, data)

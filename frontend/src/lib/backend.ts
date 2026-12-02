@@ -479,6 +479,7 @@ export type ProfileTaskInput = {
   providerId?: string;
   modelId?: string;
   consent: boolean;
+  auto?: boolean;
 };
 
 export type ToolExecutionSummary = {

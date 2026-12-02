@@ -158,6 +158,7 @@
   };
   let selectedTaskAgentId = '';
   let taskPrompt = '';
+  let agentTaskAutoRouting = false;
   let agentTaskBusy = false;
   let agentTaskApprovalBusy = false;
   let activeAgentTaskId = '';
@@ -590,8 +591,8 @@
     const profile = agentProfiles.find((item) => item.id === selectedTaskAgentId);
     const task = taskPrompt.trim();
     if (!backendAvailable || !profile || !task || agentTaskBusy) return;
-    if (!profile.providerId || !profile.modelId) {
-      agentTaskError = 'Set a preferred provider and model in this agent profile before running a task.';
+    if (!agentTaskAutoRouting && (!profile.providerId || !profile.modelId)) {
+      agentTaskError = 'Set a preferred provider and model in this agent profile, or enable Auto routing for this task.';
       return;
     }
     agentTaskBusy = true;
@@ -600,7 +601,7 @@
     agentTaskStream = '';
     const taskId = crypto.randomUUID();
     activeAgentTaskId = taskId;
-    const request = { taskId, agentId: profile.id, task, consent: false };
+    const request = { taskId, agentId: profile.id, task, consent: false, auto: agentTaskAutoRouting };
     try {
       let result = await runProfileTask(request);
       const toolApprovalPending = result.toolExecutions?.some((execution) => execution.status === 'approval_required') ?? false;
@@ -611,7 +612,7 @@
           ' using ' + result.modelId + '. The request may consume quota or incur charges. Continue?'
         );
         if (!approved) { agentTaskResult = result; return; }
-        result = await runProfileTask({ ...request, consent: true });
+        result = await runProfileTask({ ...request, providerId: result.providerId, modelId: result.modelId, consent: true });
       }
       agentTaskResult = result;
       if (result.status === 'generated') taskPrompt = '';
@@ -1630,6 +1631,7 @@
           <div class="agent-profile-editor agent-task-launcher">
             <div class="skills-manager-heading"><div><span class="panel-kicker">SINGLE-TURN EXECUTION</span><h2>Run an agent task</h2><p>Launch a bounded task using the saved profile configuration. Compatible providers can call only tools explicitly granted to the selected agent.</p></div></div>
             <div class="agent-task-controls">
+              <label class="agent-task-auto"><input type="checkbox" bind:checked={agentTaskAutoRouting} disabled={agentTaskBusy || agentTaskApprovalBusy} /><span>Auto-select a compatible model for this task</span></label>
               <label><span>AGENT PROFILE</span><select bind:value={selectedTaskAgentId} disabled={agentTaskBusy || agentTaskApprovalBusy || !agentProfiles.length}><option value="">Select saved agent</option>{#each agentProfiles as profile}<option value={profile.id}>{profile.name} · {profile.id}</option>{/each}</select></label>
               <label class="agent-task-prompt"><span>TASK</span><textarea bind:value={taskPrompt} rows="3" placeholder="Describe the task for this agent..." disabled={agentTaskBusy || agentTaskApprovalBusy}></textarea></label>
               <div class="skill-preview-actions"><button class="primary-action" disabled={!backendAvailable || agentTaskBusy || agentTaskApprovalBusy || !selectedTaskAgentId || !taskPrompt.trim()} onclick={() => void runSelectedAgentTask()}>{agentTaskBusy ? 'Running task…' : 'Run task'}</button>{#if agentTaskBusy}<button class="subtle-button" onclick={() => void cancelSelectedAgentTask()}>Cancel task</button>{/if}</div>
