@@ -12,6 +12,7 @@ import (
 
 	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 )
 
@@ -142,4 +143,12 @@ func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, co
 		return SendMessageResult{},fmt.Errorf("the model responded, but the conversation could not be saved locally: %w",err)
 	}
 	return SendMessageResult{Status:"generated",Message:"Response generated and saved locally.",Conversation:saved},nil
+}
+
+ 
+// SetRoutingPreference updates a conversation override. Passing an empty
+// preference restores the global default for that conversation.
+func (s *Service) SetRoutingPreference(conversationID string, preference string) (conversationstore.Conversation, error) {
+	if s.store == nil { return conversationstore.Conversation{}, errors.New("conversation store is unavailable") }
+	return s.store.SetRoutingPreference(conversationID, modelrouter.Preference(preference))
 }

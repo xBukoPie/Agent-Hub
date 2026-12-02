@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
 )
 
 func TestLoadReturnsDefaultsWhenFileDoesNotExist(t *testing.T) {
@@ -19,6 +20,7 @@ func TestLoadReturnsDefaultsWhenFileDoesNotExist(t *testing.T) {
 	if got.SchemaVersion != CurrentSchemaVersion {
 		t.Fatalf("SchemaVersion = %d, want %d", got.SchemaVersion, CurrentSchemaVersion)
 	}
+	if got.RoutingPreference != modelrouter.PreferenceBalance { t.Fatalf("routing preference default = %q", got.RoutingPreference) }
 	if !got.Appearance.ShowHints {
 		t.Fatal("ShowHints default should be true")
 	}
@@ -117,4 +119,17 @@ func TestUpdatePreservesIndependentSettingsFields(t *testing.T) {
 	if settings.ExecutionPolicy.Mode != executionpolicy.ModeApproval || !settings.Appearance.CompactMode {
 		t.Fatalf("independent settings were not preserved: %#v", settings)
 	}
+}
+
+func TestRoutingPreferencePersistsAndMigrates(t *testing.T) {
+	store := NewStore(filepath.Join(t.TempDir(), "settings.json"))
+	updated, err := store.Update(func(settings *Settings) error {
+		settings.RoutingPreference = modelrouter.PreferenceIntelligence
+		return nil
+	})
+	if err != nil { t.Fatal(err) }
+	if updated.RoutingPreference != modelrouter.PreferenceIntelligence { t.Fatalf("preference = %q", updated.RoutingPreference) }
+	loaded, err := store.Load()
+	if err != nil { t.Fatal(err) }
+	if loaded.RoutingPreference != modelrouter.PreferenceIntelligence { t.Fatalf("reloaded preference = %q", loaded.RoutingPreference) }
 }

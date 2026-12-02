@@ -9,9 +9,10 @@ import (
 	"sync"
 
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
 )
 
-const CurrentSchemaVersion = 2
+const CurrentSchemaVersion = 3
 
 // Appearance stores user-facing preferences that can be persisted independently
 // from provider credentials and other future secrets.
@@ -26,6 +27,7 @@ type Settings struct {
 	SchemaVersion int        `json:"schemaVersion"`
 	Appearance       Appearance             `json:"appearance"`
 	ExecutionPolicy  executionpolicy.Policy  `json:"executionPolicy"`
+	RoutingPreference modelrouter.Preference `json:"routingPreference"`
 }
 
 func DefaultSettings() Settings {
@@ -37,6 +39,7 @@ func DefaultSettings() Settings {
 			ReduceMotion: false,
 		},
 		ExecutionPolicy: executionpolicy.Default(),
+		RoutingPreference: modelrouter.PreferenceBalance,
 	}
 }
 
@@ -86,9 +89,21 @@ func (s *Store) load() (Settings, error) {
 	if settings.SchemaVersion == 0 {
 		settings.SchemaVersion = CurrentSchemaVersion
 	}
-	// Older settings files predate execution policy persistence.
+	// Older settings files predate execution policy and routing preference persistence.
 	if settings.ExecutionPolicy.Mode == "" {
 		settings.ExecutionPolicy = executionpolicy.Default()
+	}
+	if settings.RoutingPreference == "" {
+		settings.RoutingPreference = modelrouter.PreferenceBalance
+	}
+	if err := modelrouter.ValidatePreference(settings.RoutingPreference); err != nil {
+		return Settings{}, fmt.Errorf("validate routing preference: %w", err)
+	}
+	if settings.RoutingPreference == "" {
+		settings.RoutingPreference = modelrouter.PreferenceBalance
+	}
+	if err := modelrouter.ValidatePreference(settings.RoutingPreference); err != nil {
+		return fmt.Errorf("validate routing preference: %w", err)
 	}
 	if err := settings.ExecutionPolicy.Validate(); err != nil {
 		return Settings{}, fmt.Errorf("validate execution policy: %w", err)

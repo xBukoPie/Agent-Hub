@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -34,6 +36,7 @@ type Conversation struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 	ProviderID string `json:"providerId,omitempty"`
 	ModelID string `json:"modelId,omitempty"`
+	RoutingPreference modelrouter.Preference `json:"routingPreference,omitempty"`
 	Messages []Message `json:"messages"`
 }
 
@@ -44,6 +47,7 @@ type Summary struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 	ProviderID string `json:"providerId,omitempty"`
 	ModelID string `json:"modelId,omitempty"`
+	RoutingPreference modelrouter.Preference `json:"routingPreference,omitempty"`
 }
 
 type Store struct {
@@ -81,7 +85,8 @@ func Open(path string) (*Store, error) {
 		`CREATE TABLE IF NOT EXISTS conversations (
 			id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL, provider_id TEXT NOT NULL DEFAULT '',
-			model_id TEXT NOT NULL DEFAULT ''
+			model_id TEXT NOT NULL DEFAULT '',
+			routing_preference TEXT NOT NULL DEFAULT ''
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_conversations_updated ON conversations(updated_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS messages (
@@ -99,10 +104,51 @@ func Open(path string) (*Store, error) {
 			return fail(fmt.Errorf("initialize conversation database: %w", err))
 		}
 	}
+	if err := ensureRoutingPreferenceColumn(db); err != nil {
+		return fail(fmt.Errorf("migrate conversation routing preference: %w", err))
+	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		return fail(fmt.Errorf("restrict conversation database permissions: %w", err))
 	}
 	return &Store{db: db}, nil
+}
+
+
+func ensureRoutingPreferenceColumn(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA table_info(conversations)")
+	if err != nil { return err }
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, dataType string
+		var notNull, primaryKey int
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil { return err }
+		if name == "routing_preference" { found = true }
+	}
+	if err := rows.Err(); err != nil { return err }
+	if !found {
+		_, err = db.Exec("ALTER TABLE conversations ADD COLUMN routing_preference TEXT NOT NULL DEFAULT ''")
+	}
+	return err
+}
+
+// SetRoutingPreference stores a conversation-level override. An empty value
+// clears the override and restores inheritance from the global setting.
+func (s *Store) SetRoutingPreference(id string, preference modelrouter.Preference) (Conversation, error) {
+	id = strings.TrimSpace(id)
+	if id == "" { return Conversation{}, ErrNotFound }
+	if preference != "" {
+		if err := modelrouter.ValidatePreference(preference); err != nil { return Conversation{}, err }
+	}
+	updatedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := s.db.Exec("UPDATE conversations SET routing_preference = ?, updated_at = ? WHERE id = ?", string(preference), updatedAt, id)
+	if err != nil { return Conversation{}, fmt.Errorf("update conversation routing preference: %w", err) }
+	count, err := result.RowsAffected()
+	if err != nil { return Conversation{}, err }
+	if count == 0 { return Conversation{}, ErrNotFound }
+	return s.Get(id)
 }
 
 func (s *Store) Close() error {
@@ -116,7 +162,7 @@ func (s *Store) List(limit int) ([]Summary, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	rows, err := s.db.Query(`SELECT id,title,created_at,updated_at,provider_id,model_id
+	rows, err := s.db.Query(`SELECT id,title,created_at,updated_at,provider_id,model_id,routing_preference
 		FROM conversations ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list conversations: %w", err)
@@ -126,7 +172,7 @@ func (s *Store) List(limit int) ([]Summary, error) {
 	for rows.Next() {
 		var item Summary
 		var created, updated string
-		if err := rows.Scan(&item.ID, &item.Title, &created, &updated, &item.ProviderID, &item.ModelID); err != nil {
+		if err := rows.Scan(&item.ID, &item.Title, &created, &updated, &item.ProviderID, &item.ModelID, &item.RoutingPreference); err != nil {
 			return nil, err
 		}
 		item.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
@@ -143,8 +189,8 @@ func (s *Store) Get(id string) (Conversation, error) {
 	if id == "" { return Conversation{}, ErrNotFound }
 	var item Conversation
 	var created, updated string
-	err := s.db.QueryRow(`SELECT id,title,created_at,updated_at,provider_id,model_id
-		FROM conversations WHERE id = ?`, id).Scan(&item.ID, &item.Title, &created, &updated, &item.ProviderID, &item.ModelID)
+	err := s.db.QueryRow(`SELECT id,title,created_at,updated_at,provider_id,model_id,routing_preference
+		FROM conversations WHERE id = ?`, id).Scan(&item.ID, &item.Title, &created, &updated, &item.ProviderID, &item.ModelID, &item.RoutingPreference)
 	if errors.Is(err, sql.ErrNoRows) { return Conversation{}, ErrNotFound }
 	if err != nil { return Conversation{}, fmt.Errorf("load conversation: %w", err) }
 	item.CreatedAt, err = time.Parse(time.RFC3339Nano, created)

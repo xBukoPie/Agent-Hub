@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
 )
 
 func TestStorePersistsConversationAcrossReopen(t *testing.T) {
@@ -40,4 +42,18 @@ func TestDeleteConversationCascadesMessages(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if err := store.Delete(saved.ID); err != nil { t.Fatal(err) }
 	if _, err := store.Get(saved.ID); !errors.Is(err, ErrNotFound) { t.Fatalf("Get() error = %v", err) }
+}
+
+func TestConversationRoutingPreferenceOverridePersistsAndClears(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "conversations.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	saved, err := store.SaveExchange("", "provider-a", "model-a", "Hello", "Hi", 1, 1, time.Now())
+	if err != nil { t.Fatal(err) }
+	updated, err := store.SetRoutingPreference(saved.ID, modelrouter.PreferenceSpeed)
+	if err != nil { t.Fatal(err) }
+	if updated.RoutingPreference != modelrouter.PreferenceSpeed { t.Fatalf("override = %q", updated.RoutingPreference) }
+	cleared, err := store.SetRoutingPreference(saved.ID, "")
+	if err != nil { t.Fatal(err) }
+	if cleared.RoutingPreference != "" { t.Fatalf("cleared override = %q", cleared.RoutingPreference) }
 }

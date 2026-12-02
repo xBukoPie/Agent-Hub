@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/config"
+	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
 )
 
 const (
@@ -117,4 +118,32 @@ func (s *Service) UpdateAppearance(appearance config.Appearance) (config.Appeara
 		s.logger.Info("appearance settings updated")
 	}
 	return s.settings.Appearance, nil
+}
+
+// GetRoutingPreference returns the global model-routing preference.
+func (s *Service) GetRoutingPreference() modelrouter.Preference {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.settings.RoutingPreference == "" {
+		return modelrouter.PreferenceBalance
+	}
+	return s.settings.RoutingPreference
+}
+
+// UpdateRoutingPreference validates and persists the global model-routing preference.
+func (s *Service) UpdateRoutingPreference(preference modelrouter.Preference) (modelrouter.Preference, error) {
+	if err := modelrouter.ValidatePreference(preference); err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	updated, err := s.store.Update(func(settings *config.Settings) error {
+		settings.RoutingPreference = preference
+		return nil
+	})
+	if err != nil {
+		return s.settings.RoutingPreference, fmt.Errorf("save routing preference: %w", err)
+	}
+	s.settings = updated
+	return s.settings.RoutingPreference, nil
 }

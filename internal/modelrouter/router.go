@@ -1,0 +1,134 @@
+package modelrouter
+
+import (
+	"errors"
+	"sort"
+
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+)
+
+type Preference string
+
+const (
+	PreferenceReliability Preference = "reliability"
+	PreferenceIntelligence Preference = "intelligence"
+	PreferenceSpeed Preference = "speed"
+	PreferenceBalance Preference = "balance"
+)
+
+func ValidatePreference(preference Preference) error {
+	switch preference {
+	case PreferenceReliability, PreferenceIntelligence, PreferenceSpeed, PreferenceBalance:
+		return nil
+	default:
+		return errors.New("routing preference must be reliability, intelligence, speed, or balance")
+	}
+}
+
+type Requirements struct {
+	RequireImageInput bool
+	RequireAudioInput bool
+	RequireAudioOutput bool
+	RequireToolCalling bool
+	RequireStructuredOutput bool
+	MinimumContextWindow int
+	AllowPaid bool
+	AllowUnknownPricing bool
+}
+
+type Evidence struct {
+	// Reliability is successful user-requested generations divided by all
+	// completed user-requested generations, expressed from 0 to 1.
+	Reliability *float64
+	// Intelligence is a trusted benchmark aggregate from 0 to 100.
+	Intelligence *float64
+	// LatencyMillis is observed end-to-end latency from user-requested calls.
+	LatencyMillis *float64
+}
+
+type Candidate struct {
+	Model modelgateway.Model
+	ProviderEnabled bool
+	Evidence Evidence
+}
+
+type RankedCandidate struct {
+	Candidate Candidate
+	Score float64
+}
+
+func Rank(preference Preference, candidates []Candidate, requirements Requirements) ([]RankedCandidate, error) {
+	if err := ValidatePreference(preference); err != nil { return nil, err }
+	ranked := make([]RankedCandidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if !eligible(candidate, requirements) { continue }
+		ranked = append(ranked, RankedCandidate{Candidate:candidate, Score:score(preference, candidate.Evidence)})
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].Score == ranked[j].Score {
+			a, b := ranked[i].Candidate.Model.Ref, ranked[j].Candidate.Model.Ref
+			if a.ProviderID == b.ProviderID { return a.ID < b.ID }
+			return a.ProviderID < b.ProviderID
+		}
+		return ranked[i].Score > ranked[j].Score
+	})
+	return ranked, nil
+}
+
+func eligible(candidate Candidate, requirements Requirements) bool {
+	model := candidate.Model
+	if !candidate.ProviderEnabled || model.Availability == modelgateway.AvailabilityUnavailable { return false }
+	if model.Pricing.Status == modelgateway.PricingPaid && !requirements.AllowPaid { return false }
+	if model.Pricing.Status == modelgateway.PricingUnknown && !requirements.AllowUnknownPricing { return false }
+	if requirements.MinimumContextWindow > 0 && model.ContextWindow > 0 && model.ContextWindow < requirements.MinimumContextWindow { return false }
+	if requirements.MinimumContextWindow > 0 && model.ContextWindow == 0 { return false }
+	if model.CapabilitiesKnown {
+		if !model.Capabilities.TextInput || !model.Capabilities.TextOutput { return false }
+		if requirements.RequireImageInput && !model.Capabilities.ImageInput { return false }
+		if requirements.RequireAudioInput && !model.Capabilities.AudioInput { return false }
+		if requirements.RequireAudioOutput && !model.Capabilities.AudioOutput { return false }
+		if requirements.RequireToolCalling && !model.Capabilities.ToolCalling { return false }
+		if requirements.RequireStructuredOutput && !model.Capabilities.StructuredOutput { return false }
+	} else if requirements.RequireImageInput || requirements.RequireAudioInput || requirements.RequireAudioOutput || requirements.RequireToolCalling || requirements.RequireStructuredOutput {
+		return false
+	}
+	return true
+}
+
+func score(preference Preference, evidence Evidence) float64 {
+	reliability := validUnit(evidence.Reliability)
+	intelligence := validPercent(evidence.Intelligence)
+	speed := float64(0)
+	if evidence.LatencyMillis != nil && *evidence.LatencyMillis > 0 {
+		speed = 1 / (1 + *evidence.LatencyMillis/1000)
+	}
+	switch preference {
+	case PreferenceReliability:
+		return reliability
+	case PreferenceIntelligence:
+		return intelligence
+	case PreferenceSpeed:
+		return speed
+	default:
+		total, count := 0.0, 0
+		for _, value := range []struct{ raw *float64; score float64 }{
+			{evidence.Reliability, reliability},
+			{evidence.Intelligence, intelligence},
+			{evidence.LatencyMillis, speed},
+		} {
+			if value.raw != nil { total += value.score; count++ }
+		}
+		if count == 0 { return 0 }
+		return total / float64(count)
+	}
+}
+
+func validUnit(value *float64) float64 {
+	if value == nil || *value < 0 || *value > 1 { return 0 }
+	return *value
+}
+
+func validPercent(value *float64) float64 {
+	if value == nil || *value < 0 || *value > 100 { return 0 }
+	return *value / 100
+}

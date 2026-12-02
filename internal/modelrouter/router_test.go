@@ -1,0 +1,69 @@
+package modelrouter
+
+import (
+	"testing"
+
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+)
+
+func ptr(value float64) *float64 { return &value }
+
+func candidate(provider, id string, evidence Evidence) Candidate {
+	return Candidate{
+		ProviderEnabled:true,
+		Model:modelgateway.Model{
+			Ref:modelgateway.ModelRef{ProviderID:modelgateway.ProviderID(provider), ID:id},
+			Availability:modelgateway.AvailabilityAvailable,
+			Pricing:modelgateway.ModelPricing{Status:modelgateway.PricingFree},
+			CapabilitiesKnown:true,
+			Capabilities:modelgateway.ModelCapabilities{TextInput:true, TextOutput:true},
+			ContextWindow:8192,
+		},
+		Evidence:evidence,
+	}
+}
+
+func TestRankUsesSelectedPreference(t *testing.T) {
+	items := []Candidate{
+		candidate("p1","reliable", Evidence{Reliability:ptr(.99), Intelligence:ptr(60), LatencyMillis:ptr(1800)}),
+		candidate("p2","smart", Evidence{Reliability:ptr(.80), Intelligence:ptr(95), LatencyMillis:ptr(2200)}),
+		candidate("p3","fast", Evidence{Reliability:ptr(.90), Intelligence:ptr(70), LatencyMillis:ptr(150)}),
+	}
+	tests := []struct{ preference Preference; want string }{
+		{PreferenceReliability,"reliable"},
+		{PreferenceIntelligence,"smart"},
+		{PreferenceSpeed,"fast"},
+	}
+	for _, test := range tests {
+		got, err := Rank(test.preference, items, Requirements{})
+		if err != nil { t.Fatal(err) }
+		if len(got) != 3 || got[0].Candidate.Model.Ref.ID != test.want {
+			t.Fatalf("%s top candidate = %#v, want %s", test.preference, got, test.want)
+		}
+	}
+}
+
+func TestRankFiltersIncompatibleAndDisallowedModels(t *testing.T) {
+	good := candidate("p","good", Evidence{})
+	paid := candidate("p","paid", Evidence{})
+	paid.Model.Pricing.Status = modelgateway.PricingPaid
+	imageRequired := candidate("p","text-only", Evidence{})
+	models := []Candidate{good, paid, imageRequired}
+	got, err := Rank(PreferenceBalance, models, Requirements{RequireImageInput:true})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 0 { t.Fatalf("ranked incompatible models: %#v", got) }
+	got, err = Rank(PreferenceBalance, models, Requirements{})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 2 { t.Fatalf("ranked %d candidates, want 2", len(got)) }
+}
+
+func TestRankUnknownMetricsDoNotInventScores(t *testing.T) {
+	items := []Candidate{candidate("p","unknown", Evidence{}), candidate("p","measured", Evidence{Reliability:ptr(.8)})}
+	got, err := Rank(PreferenceReliability, items, Requirements{})
+	if err != nil { t.Fatal(err) }
+	if got[0].Candidate.Model.Ref.ID != "measured" { t.Fatalf("unknown evidence ranked first: %#v", got) }
+}
+
+func TestRankRejectsUnknownPreference(t *testing.T) {
+	if _, err := Rank("random", nil, Requirements{}); err == nil { t.Fatal("expected invalid preference error") }
+}
