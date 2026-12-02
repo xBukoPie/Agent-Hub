@@ -49,13 +49,14 @@ func TestRegistryRejectsDuplicateAndInvalidDefinitions(t *testing.T) {
 		InputSchema: json.RawMessage(`{"type":"object"}`), Risk: RiskReadOnly, TimeoutMillis: 1000,
 	}
 	handler := func(_ context.Context, input echoInput) (echoInput, error) { return input, nil }
-	if err := Register[echoInput, echoInput](registry, definition, nil, handler); err != nil { t.Fatal(err) }
-	if err := Register[echoInput, echoInput](registry, definition, nil, handler); err == nil {
+	validator := func(input echoInput) error { if input.Text == "" { return errors.New("text is required") }; return nil }
+	if err := Register[echoInput, echoInput](registry, definition, validator, handler); err != nil { t.Fatal(err) }
+	if err := Register[echoInput, echoInput](registry, definition, validator, handler); err == nil {
 		t.Fatal("duplicate tool ID should be rejected")
 	}
 	invalid := definition
 	invalid.ID = "Text Echo"
-	if err := Register[echoInput, echoInput](registry, invalid, nil, handler); err == nil {
+	if err := Register[echoInput, echoInput](registry, invalid, validator, handler); err == nil {
 		t.Fatal("tool IDs with spaces or uppercase characters should be rejected")
 	}
 	invalid = definition
