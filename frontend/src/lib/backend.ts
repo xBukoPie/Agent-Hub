@@ -576,3 +576,43 @@ export async function authorizeToolCall(
     userApprovalGranted
   ) as ToolAuthorizationDecision;
 }
+
+
+export type ToolExecutionResult = {
+  executionId?: string;
+  status: 'approval_required' | 'blocked' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out' | string;
+  approvalToken?: string;
+  reasons?: string[];
+  output?: unknown;
+  error?: string;
+  accountingError?: string;
+  auditError?: string;
+  startedAt?: string;
+  completedAt?: string;
+  durationMillis?: number;
+};
+
+// A token returned by an approval_required result is bound to one agent,
+// tool, and exact input payload. It expires and can be consumed only once.
+export async function startToolCall(
+  agentId: string,
+  toolId: string,
+  inputJSON: string,
+  approvalToken = ''
+): Promise<ToolExecutionResult> {
+  return await Call.ByName(
+    `${toolAuthorizationService}.StartToolCall`,
+    agentId,
+    toolId,
+    inputJSON,
+    approvalToken
+  ) as ToolExecutionResult;
+}
+
+export async function getToolExecution(executionId: string): Promise<ToolExecutionResult> {
+  return await Call.ByName(`${toolAuthorizationService}.GetToolExecution`, executionId) as ToolExecutionResult;
+}
+
+export async function cancelToolExecution(executionId: string): Promise<boolean> {
+  return await Call.ByName(`${toolAuthorizationService}.CancelToolExecution`, executionId) as boolean;
+}
