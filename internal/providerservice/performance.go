@@ -18,6 +18,7 @@ func recordChatOutcome(
 	outcome string,
 	duration time.Duration,
 	usage modelgateway.TokenUsage,
+	estimatedCost *usageledger.Cost,
 ) {
 	if ledger == nil { return }
 	id, err := usageRecordID()
@@ -38,6 +39,7 @@ func recordChatOutcome(
 		OutputTokens: int64(usage.OutputTokens),
 		ExternalProvider: external,
 		ExternalData: external,
+		Cost: estimatedCost,
 		Outcome: outcome,
 		LatencyMillis: float64(duration) / float64(time.Millisecond),
 	}
