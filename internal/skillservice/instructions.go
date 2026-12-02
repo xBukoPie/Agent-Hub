@@ -62,7 +62,7 @@ func (s *Service) PreviewSkillInstructions(agentID string, scope skills.Scope, s
 	}
 	if !reflect.DeepEqual(metadata, item.Metadata) {
 		if item.Trust == skills.TrustReviewed {
-			if resetErr := s.persistUnreviewed(registry, index, item); resetErr != nil {
+			if _, resetErr := s.persistUnreviewed(registry, index, item); resetErr != nil {
 				return SkillPreview{}, resetErr
 			}
 		}
