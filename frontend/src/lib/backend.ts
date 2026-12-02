@@ -202,6 +202,8 @@ export type ConversationMessage = {
   modelId?: string;
   inputTokens?: number;
   outputTokens?: number;
+  streaming?: boolean;
+  incomplete?: boolean;
 };
 
 export type ConversationSummary = {
@@ -220,6 +222,7 @@ export type Conversation = ConversationSummary & {
 export type SendMessageResult = {
   status: 'generated' | 'approval_required' | 'blocked' | 'error' | 'not_found' | 'cancelled';
   message: string;
+  partialText?: string;
   conversation: Conversation;
 };
 
