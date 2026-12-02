@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -167,6 +167,12 @@
   let agentTaskHistoryError = '';
   let selectedTaskHistory: TaskHistoryRecord | null = null;
   let taskHistoryBusyId = '';
+  let registeredTools: ToolDefinition[] = [];
+  let toolPermissionAgentId = '';
+  let agentAllowedTools: string[] = [];
+  let toolPermissionsLoading = false;
+  let toolPermissionBusyId = '';
+  let toolPermissionsError = '';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -478,10 +484,54 @@
       if (!selectedTaskAgentId || !agentProfiles.some((profile) => profile.id === selectedTaskAgentId)) {
         selectedTaskAgentId = agentProfiles[0]?.id ?? '';
       }
+      if (!toolPermissionAgentId || !agentProfiles.some((profile) => profile.id === toolPermissionAgentId)) {
+        toolPermissionAgentId = selectedTaskAgentId;
+      }
+      await loadToolPermissions();
     } catch (error) {
       agentProfileError = error instanceof Error ? error.message : 'Could not load agent profiles.';
     } finally {
       agentProfilesLoading = false;
+    }
+  }
+
+  async function loadToolPermissions() {
+    if (!backendAvailable || !toolPermissionAgentId) {
+      registeredTools = [];
+      agentAllowedTools = [];
+      return;
+    }
+    toolPermissionsLoading = true;
+    toolPermissionsError = '';
+    try {
+      const [tools, allowed] = await Promise.all([
+        listTools(),
+        getAgentToolPermissions(toolPermissionAgentId)
+      ]);
+      registeredTools = tools;
+      agentAllowedTools = allowed;
+    } catch (error) {
+      toolPermissionsError = error instanceof Error ? error.message : 'Could not load tool permissions.';
+    } finally {
+      toolPermissionsLoading = false;
+    }
+  }
+
+  async function toggleAgentToolPermission(tool: ToolDefinition) {
+    if (!toolPermissionAgentId || toolPermissionBusyId) return;
+    const currentlyAllowed = agentAllowedTools.includes(tool.id);
+    toolPermissionBusyId = tool.id;
+    toolPermissionsError = '';
+    try {
+      await setAgentToolPermission(toolPermissionAgentId, tool.id, !currentlyAllowed);
+      agentAllowedTools = currentlyAllowed
+        ? agentAllowedTools.filter((id) => id !== tool.id)
+        : [...agentAllowedTools, tool.id];
+      showNotice(currentlyAllowed ? 'Tool access revoked for this agent.' : 'Tool access granted to this agent.');
+    } catch (error) {
+      toolPermissionsError = error instanceof Error ? error.message : 'Could not update tool permission.';
+    } finally {
+      toolPermissionBusyId = '';
     }
   }
 
@@ -1497,7 +1547,7 @@
           <div class="page-heading-row"><div><div class="eyebrow"><span></span> AGENT MANAGEMENT</div><h1>Agents</h1><p>{pageMeta.agents.description}</p></div><button class="primary-action" disabled={!backendAvailable || agentProfilesLoading || agentProfileBusy} onclick={() => openAgentProfileForm()}><Plus size={16} /> Create agent</button></div>
           <div class="agent-banner"><div class="agent-banner-icon"><Bot size={22} /></div><div><strong>Profiles are reusable. Runs are temporary.</strong><p>Profiles store an agent's identity, instructions, preferred model, and selected skills. Tool permissions are managed separately and are not granted by a profile.</p></div><span class="preview-tag">LOCAL PROFILES</span></div>
           <div class="agent-profile-editor agent-task-launcher">
-            <div class="skills-manager-heading"><div><span class="panel-kicker">SINGLE-TURN EXECUTION</span><h2>Run an agent task</h2><p>Launch a bounded task using the saved profile configuration. This runtime has no tool access or autonomous planning loop.</p></div></div>
+            <div class="skills-manager-heading"><div><span class="panel-kicker">SINGLE-TURN EXECUTION</span><h2>Run an agent task</h2><p>Launch a bounded task using the saved profile configuration. Compatible providers can call only tools explicitly granted to the selected agent.</p></div></div>
             <div class="agent-task-controls">
               <label><span>AGENT PROFILE</span><select bind:value={selectedTaskAgentId} disabled={agentTaskBusy || !agentProfiles.length}><option value="">Select saved agent</option>{#each agentProfiles as profile}<option value={profile.id}>{profile.name} · {profile.id}</option>{/each}</select></label>
               <label class="agent-task-prompt"><span>TASK</span><textarea bind:value={taskPrompt} rows="3" placeholder="Describe the task for this agent..." disabled={agentTaskBusy}></textarea></label>
@@ -1509,6 +1559,9 @@
               <div class="agent-task-result"><div class="section-toolbar"><span>TASK RESULT · {agentTaskResult.status.toUpperCase()}</span><small>{agentTaskResult.agentName} · {agentTaskResult.providerId}/{agentTaskResult.modelId}</small></div>
                 {#if agentTaskResult.output}<pre class="skill-instructions agent-task-output">{agentTaskResult.output}</pre>{:else if agentTaskResult.partialOutput}<pre class="skill-instructions agent-task-output">{agentTaskResult.partialOutput}</pre>{:else}<p>{agentTaskResult.message}</p>{/if}
                 <div class="skill-preview-meta"><span>{agentTaskResult.inputTokens ?? 0} INPUT TOKENS</span><span>{agentTaskResult.outputTokens ?? 0} OUTPUT TOKENS</span><span>{agentTaskResult.skills.length} SKILLS ACTIVATED</span></div>
+                {#if agentTaskResult.toolExecutions?.length}
+                  <div class="tool-execution-trace"><span class="panel-kicker">TOOL EXECUTION</span>{#each agentTaskResult.toolExecutions as execution}<div class="tool-execution-trace-row"><strong>{execution.toolId}</strong><span class="task-status {execution.status}">{taskStatusLabel(execution.status)}</span>{#if execution.durationMillis !== undefined}<small>{execution.durationMillis} ms</small>{/if}</div>{/each}</div>
+                {/if}
               </div>
             {/if}
           </div>
@@ -1546,6 +1599,9 @@
                 <div><span class="panel-kicker">TASK INPUT</span><pre class="skill-instructions agent-task-output">{selectedTaskHistory.task}</pre></div>
                 <div><span class="panel-kicker">RESULT</span><pre class="skill-instructions agent-task-output">{selectedTaskHistory.output || selectedTaskHistory.partialOutput || selectedTaskHistory.message || 'No output was recorded.'}</pre></div>
                 <div class="skill-preview-meta"><span>{selectedTaskHistory.inputTokens} INPUT TOKENS</span><span>{selectedTaskHistory.outputTokens} OUTPUT TOKENS</span><span>{selectedTaskHistory.skills.length} SKILLS</span></div>
+                {#if selectedTaskHistory.toolExecutions?.length}
+                  <div class="tool-execution-trace"><span class="panel-kicker">TOOL EXECUTION</span>{#each selectedTaskHistory.toolExecutions as execution}<div class="tool-execution-trace-row"><strong>{execution.toolId}</strong><span class="task-status {execution.status}">{taskStatusLabel(execution.status)}</span>{#if execution.durationMillis !== undefined}<small>{execution.durationMillis} ms</small>{/if}</div>{/each}</div>
+                {/if}
                 <div><span class="panel-kicker">LIFECYCLE</span><div class="task-history-events">{#each selectedTaskHistory.events as event}<div class="task-history-event"><span class="task-status {event.status}">{taskStatusLabel(event.status)}</span><small>{new Date(event.occurredAt).toLocaleString()}</small><p>{event.message}</p></div>{/each}</div></div>
               </div>
             {/if}
@@ -1588,8 +1644,46 @@
             </div>
           {/if}
           <div class="skills-manager">
-            <div class="skills-manager-heading">
-              <div><span class="panel-kicker">AGENT SKILLS</span><h2>Installed skills</h2><p>Global skills are available by default. Agent-local skills are isolated to their assigned agent. Skill instructions and scripts are not executed by this manager.</p></div>
+        <div class="skills-manager-heading">
+          <div><span class="panel-kicker">PER-AGENT ACCESS</span><h2>Tool permissions</h2><p>Every tool starts denied. Grant only the capabilities this agent needs. These grants do not override global policy or approval requirements.</p></div>
+          <button class="subtle-button" disabled={!backendAvailable || toolPermissionsLoading || !toolPermissionAgentId} onclick={() => void loadToolPermissions()}>{toolPermissionsLoading ? 'Loading…' : 'Refresh permissions'}</button>
+        </div>
+        <div class="skills-agent-picker">
+          <label for="tool-permission-agent">Agent profile</label>
+          <select id="tool-permission-agent" bind:value={toolPermissionAgentId} disabled={toolPermissionsLoading || !!toolPermissionBusyId || !agentProfiles.length} onchange={() => void loadToolPermissions()}>
+            <option value="">Select saved agent</option>
+            {#each agentProfiles as profile}<option value={profile.id}>{profile.name} · {profile.id}</option>{/each}
+          </select>
+        </div>
+        {#if toolPermissionsError}<p class="skills-error" role="alert">{toolPermissionsError}</p>{/if}
+        {#if toolPermissionsLoading}
+          <div class="empty-state">Loading registered tools and permissions…</div>
+        {:else if !agentProfiles.length}
+          <div class="empty-state">Create an agent profile before assigning tool permissions.</div>
+        {:else if registeredTools.length === 0}
+          <div class="empty-state">No registered tools are available.</div>
+        {:else}
+          <div class="skills-list">
+            {#each registeredTools as tool}
+              <div class="skill-row">
+                <div class="skill-row-main">
+                  <div class="skill-row-title"><strong>{tool.name}</strong><span>{tool.risk.toUpperCase()}</span><span>{tool.id}</span></div>
+                  <p>{tool.description}</p>
+                  <small>{tool.timeoutMillis} ms timeout · {tool.estimatedCost ? tool.estimatedCost.amount + ' ' + tool.estimatedCost.unit + ' estimate' : 'Unknown cost'}{tool.requiresApproval ? ' · Approval required' : ''}</small>
+                </div>
+                <label class="skill-toggle">
+                  <input type="checkbox" checked={agentAllowedTools.includes(tool.id)} disabled={!backendAvailable || !!toolPermissionBusyId || !toolPermissionAgentId} onchange={() => void toggleAgentToolPermission(tool)} />
+                  {toolPermissionBusyId === tool.id ? 'Saving…' : agentAllowedTools.includes(tool.id) ? 'Allowed' : 'Denied'}
+                </label>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        <p class="skills-manager-footnote">A model can request an allowed tool but cannot approve itself, change permissions, or bypass execution policy. Approval-required calls stop safely until an approval continuation is available.</p>
+      </div>
+      <div class="skills-manager">
+        <div class="skills-manager-heading">
+          <div><span class="panel-kicker">AGENT SKILLS</span><h2>Installed skills</h2><p>Global skills are available by default. Agent-local skills are isolated to their assigned agent. Skill instructions and scripts are not executed by this manager.</p></div>
               <button class="subtle-button" disabled={!backendAvailable || skillsLoading} onclick={() => void loadSkillData()}><ArrowRight size={14} /> Refresh</button>
             </div>
             <div class="skills-agent-picker">
