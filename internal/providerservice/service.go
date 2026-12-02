@@ -466,6 +466,11 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 		result.Message = "Could not resolve usage budget window: " + safeError(windowErr)
 		return result
 	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		result.Status = "cancelled"
+		result.Message = "Request cancelled before it was sent."
+		return result
+	}
 	decision, err := s.ledger.ReserveEstimate(policy, windowStart, windowEnd, estimate, consent)
 	if err != nil {
 		result.Message = "Could not evaluate and reserve execution usage: " + safeError(err)
@@ -482,6 +487,9 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 		return result
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
+		if err := recordUnsentUsageReservation(s.ledger, estimateID, providerID, modelID, "chat", external); err != nil && s.logger != nil {
+			s.logger.Error("failed to release cancelled chat usage reservation", "provider_id", providerID, "error", err)
+		}
 		result.Status = "cancelled"
 		result.Message = "Request cancelled before it was sent."
 		return result
@@ -511,13 +519,20 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 				result.Message = "Could not create a usage record for the non-streaming fallback."
 				return result
 			}
+			fallbackNow := time.Now().UTC()
 			fallbackEstimate := usageledger.Record{
-				ID: fallbackEstimateID, OccurredAt: time.Now().UTC(),
+				ID: fallbackEstimateID, OccurredAt: fallbackNow,
 				ProviderID: providerID, ModelID: modelID,
 				Operation: "chat-stream-fallback", Source: usageledger.SourceEstimate,
 				Requests: 1, ExternalProvider: external, ExternalData: external,
 			}
-			fallbackDecision, decisionErr := s.ledger.ReserveEstimate(policy, windowStart, windowEnd, fallbackEstimate, consent)
+			fallbackPolicy := s.GetExecutionPolicy()
+			fallbackStart, fallbackEnd, _, fallbackWindowErr := usageWindowBounds(string(fallbackPolicy.BudgetWindow), fallbackNow)
+			if fallbackWindowErr != nil {
+				result.Message = "Could not resolve fallback usage budget window: " + safeError(fallbackWindowErr)
+				return result
+			}
+			fallbackDecision, decisionErr := s.ledger.ReserveEstimate(fallbackPolicy, fallbackStart, fallbackEnd, fallbackEstimate, consent)
 			if decisionErr != nil {
 				result.Message = "Could not evaluate and reserve fallback usage: " + safeError(decisionErr)
 				return result
@@ -530,6 +545,14 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 			if fallbackDecision.ApprovalRequired && !consent {
 				result.Status = "approval_required"
 				result.Message = "The additional non-streaming fallback request requires approval."
+				return result
+			}
+			if errors.Is(ctx.Err(), context.Canceled) {
+				if releaseErr := recordUnsentUsageReservation(s.ledger, fallbackEstimateID, providerID, modelID, "chat-stream-fallback", external); releaseErr != nil && s.logger != nil {
+					s.logger.Error("failed to release cancelled fallback usage reservation", "provider_id", providerID, "error", releaseErr)
+				}
+				result.Status = "cancelled"
+				result.Message = "Request cancelled before the fallback request was sent."
 				return result
 			}
 			response, err = adapter.Generate(ctx, request)
@@ -574,6 +597,26 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 	result.InputTokens = response.Usage.InputTokens
 	result.OutputTokens = response.Usage.OutputTokens
 	return result
+}
+
+
+func recordUnsentUsageReservation(ledger *usageledger.Ledger, estimateID, providerID, modelID, operation string, external bool) error {
+	actualID, err := usageRecordID()
+	if err != nil {
+		return err
+	}
+	return ledger.Append(usageledger.Record{
+		ID: actualID,
+		SupersedesID: estimateID,
+		OccurredAt: time.Now().UTC(),
+		ProviderID: providerID,
+		ModelID: modelID,
+		Operation: operation,
+		Source: usageledger.SourceActual,
+		Requests: 0,
+		ExternalProvider: external,
+		ExternalData: external,
+	})
 }
 
 func providerUsesExternalService(provider providerconfig.Provider) bool {
