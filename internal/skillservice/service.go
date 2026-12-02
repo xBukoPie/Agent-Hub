@@ -47,7 +47,12 @@ func New(root string, logger *slog.Logger) *Service {
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	if _, err := s.refresh(); err != nil {
-		return err
+		// Skill packages are an optional subsystem. Keep the main application
+		// available while refusing to expose partially discovered skill data.
+		if s.logger != nil {
+			s.logger.Error("skill service unavailable during startup", "error", err)
+		}
+		return nil
 	}
 	if s.logger != nil {
 		s.mu.RLock()
