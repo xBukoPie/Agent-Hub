@@ -304,7 +304,15 @@ func (s *Service) toGatewayAudioAttachments(references []conversationstore.Media
 		return nil, errors.New("media asset store is unavailable")
 	}
 	result := make([]modelgateway.AudioAttachment, 0, len(references))
+	var totalBytes int64
 	for _, reference := range references {
+		if reference.SizeBytes <= 0 || reference.SizeBytes > modelgateway.MaxAudioInputBytes {
+			return nil, errors.New("each audio attachment must be no larger than 25 MiB")
+		}
+		totalBytes += reference.SizeBytes
+		if totalBytes > modelgateway.MaxAudioInputBytes {
+			return nil, errors.New("combined audio attachments must be no larger than 25 MiB")
+		}
 		if reference.Kind != "audio" {
 			return nil, errors.New("video attachments are not supported in chat generation yet")
 		}

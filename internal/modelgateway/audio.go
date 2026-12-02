@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const MaxAudioInputBytes = 25 * 1024 * 1024
+
 // AudioFormatForMIME maps only formats supported by the OpenAI-compatible
 // input_audio wire shape. Other audio MIME types may be stored locally but are
 // not eligible for this transport.
@@ -30,6 +32,9 @@ func AudioFormatForMIME(mimeType string) (string, bool) {
 func ValidateAudioAttachment(attachment AudioAttachment) error {
 	if len(attachment.Data) == 0 {
 		return errors.New("audio attachment is empty")
+	}
+	if len(attachment.Data) > MaxAudioInputBytes {
+		return errors.New("audio attachment exceeds the 25 MiB provider request limit")
 	}
 	format, supported := AudioFormatForMIME(attachment.MIMEType)
 	if !supported {

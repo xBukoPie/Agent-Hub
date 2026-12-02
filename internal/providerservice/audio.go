@@ -22,8 +22,16 @@ func (s *Service) validateAudioRequest(
 ) error {
 	var requiredTypes []string
 	seen := make(map[string]struct{})
+	var totalBytes int
 	for _, message := range messages {
 		for _, attachment := range message.AudioAttachments {
+			if len(attachment.Data) == 0 {
+				return errors.New("audio attachment is empty")
+			}
+			totalBytes += len(attachment.Data)
+			if totalBytes > modelgateway.MaxAudioInputBytes {
+				return errors.New("combined audio attachments exceed the 25 MiB provider request limit")
+			}
 			mediaType := strings.ToLower(strings.TrimSpace(attachment.MIMEType))
 			if mediaType == "" {
 				return errors.New("audio attachment MIME type is missing")
