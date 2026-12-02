@@ -445,6 +445,13 @@ export type ProfileTaskInput = {
   consent: boolean;
 };
 
+export type ToolExecutionSummary = {
+  toolId: string;
+  executionId?: string;
+  status: string;
+  durationMillis?: number;
+};
+
 export type AgentTaskResult = {
   taskId: string;
   agentId: string;
@@ -466,6 +473,7 @@ export type AgentTaskResult = {
   outputTokens?: number;
   startedAt: string;
   finishedAt: string;
+  toolExecutions?: ToolExecutionSummary[];
 };
 
 const agentProfileTaskService = 'github.com/xBukoPie/Agent-Hub/internal/agentruntime.ProfileTaskService';
@@ -507,6 +515,7 @@ export type TaskHistoryRecord = TaskHistorySummary & {
   output?: string;
   partialOutput?: string;
   skills: AgentTaskResult['skills'];
+  toolExecutions: ToolExecutionSummary[];
   events: TaskHistoryEvent[];
 };
 
