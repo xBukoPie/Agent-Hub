@@ -161,5 +161,5 @@ Automatic routing/fallback, project/task policy overrides, agent/tool execution,
 - Automatic execution cannot exceed global budget or permission ceilings.
 - Approval requests explain external data transfer and expected resource use.
 - Provider and tool errors remain distinguishable; unsupported capabilities are explicit.
-- Tests cover cancellation, duplicate prevention, unknown pricing, unavailable entitlement, and policy precedence.
+- Tests cover cancellation, provider SSE chunk delivery, explicit unsupported-stream fallback, completed conversation persistence, duplicate prevention, unknown pricing, unavailable entitlement, and policy precedence.
 - Documentation distinguishes implemented behavior from planned behavior.
