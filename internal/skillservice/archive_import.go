@@ -254,7 +254,7 @@ func validGitHubPathSegment(value string) bool {
 }
 
 func validZIPEntryName(name string) bool {
-	if name == "" || strings.Contains(name, "\\\\") || strings.HasPrefix(name, "/") || strings.Contains(name, ":") { return false }
+	if name == "" || strings.Contains(name, "\\") || strings.HasPrefix(name, "/") || strings.Contains(name, ":") { return false }
 	trimmed := strings.TrimSuffix(name, "/")
 	for _, segment := range strings.Split(trimmed, "/") {
 		if segment == "" || strings.HasSuffix(segment, ".") || strings.HasSuffix(segment, " ") { return false }
