@@ -388,8 +388,8 @@ func (s *Service) GenerateChat(providerID, modelID string, messages []modelgatew
 			return result
 		}
 		inputBytes += len(message.Content)
-		if inputBytes > 4_000_000 {
-			result.Message = "Conversation context exceeds the 4 MB request limit."
+		if inputBytes > 1_000_000 {
+			result.Message = "Conversation context exceeds the 1 MB request limit."
 			return result
 		}
 	}

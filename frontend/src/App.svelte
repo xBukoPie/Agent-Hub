@@ -67,7 +67,6 @@
   let searchOpen = false;
   let searchTerm = '';
   let searchInput: HTMLInputElement | undefined;
-  let showModelMenu = false;
   let selectedProviderId = '';
   let selectedModelId = '';
   let conversations: ConversationSummary[] = [];
@@ -77,10 +76,8 @@
   let chatBusy = false;
   let chatError = '';
   let composer = '';
-  let drafts: string[] = [];
   let notice = '';
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  let fileInput: HTMLInputElement | undefined;
   let compactMode = false;
   let showHints = true;
   let reduceMotion = false;
@@ -135,8 +132,6 @@
   $: selectableModels = allEnabledModels.filter((model) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput));
   $: selectableProviders = providers.filter((provider) => provider.enabled && selectableModels.some((model) => model.ref.providerId === provider.id));
   $: selectedProviderModels = selectableModels.filter((model) => model.ref.providerId === selectedProviderId);
-  $: selectedModel = selectedProviderModels.find((model) => model.ref.id === selectedModelId);
-  $: selectedModelLabel = selectedModel ? selectedModel.name : 'Choose a text model';
   function modelMatchesFilters(model: ProviderModel): boolean {
     const query = modelSearchTerm.trim().toLowerCase();
     const key = modelKey(model);
@@ -195,11 +190,14 @@
         if (!provider.enabled) continue;
         await discoverProviderModels(provider.id);
       }
-      if (!selectableProviders.some((provider) => provider.id === selectedProviderId)) {
-        selectedProviderId = selectableProviders[0]?.id ?? '';
+      const canUseText = (model: ProviderModel) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput);
+      const availableProviders = providers.filter((provider) => provider.enabled && (providerModelsById[provider.id] ?? []).some(canUseText));
+      if (!availableProviders.some((provider) => provider.id === selectedProviderId)) {
+        selectedProviderId = availableProviders[0]?.id ?? '';
       }
-      if (!selectedProviderModels.some((model) => model.ref.id === selectedModelId)) {
-        selectedModelId = selectedProviderModels[0]?.ref.id ?? '';
+      const availableModels = (providerModelsById[selectedProviderId] ?? []).filter(canUseText);
+      if (!availableModels.some((model) => model.ref.id === selectedModelId)) {
+        selectedModelId = availableModels[0]?.ref.id ?? '';
       }
     } catch (error) {
       showNotice(error instanceof Error ? error.message : 'Could not load provider configuration.');
@@ -503,7 +501,6 @@
     }
     searchOpen = false;
     searchTerm = '';
-    showModelMenu = false;
   }
 
   function startNewChat() {
@@ -548,6 +545,21 @@
     }
   }
 
+  async function removeActiveConversation() {
+    if (!activeConversationId || chatBusy) return;
+    if (!window.confirm('Delete this conversation and its local message history?')) return;
+    try {
+      await deleteConversation(activeConversationId);
+      activeConversationId = '';
+      activeConversation = null;
+      chatMessages = [];
+      conversations = await listConversations();
+      showNotice('Conversation deleted from this device.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not delete conversation.');
+    }
+  }
+
   async function submitDraft() {
     const value = composer.trim();
     if (!value || chatBusy) return;
@@ -588,13 +600,6 @@
     }
   }
 
-  function attachFile(event: Event) {
-    const target = event.currentTarget as HTMLInputElement;
-    const file = target.files?.[0];
-    if (file) showNotice('Selected ' + file.name + ' for this interface preview.');
-    target.value = '';
-  }
-
   function handleGlobalKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -606,7 +611,6 @@
     }
     if (event.key === 'Escape') {
       searchOpen = false;
-      showModelMenu = false;
     }
   }
 </script>
@@ -741,7 +745,7 @@
           {#if conversations.length}
             <div class="chat-history-bar">
               <span>RECENT CONVERSATIONS</span>
-              {#each conversations.slice(0, 5) as conversation}
+              {#each conversations.slice(0, 20) as conversation}
                 <button class:active={activeConversationId === conversation.id} title={conversation.title} onclick={() => void openConversation(conversation.id)}>{conversation.title}</button>
               {/each}
             </div>
@@ -762,7 +766,7 @@
                   <option value="">Select model</option>
                   {#each selectedProviderModels as model}<option value={model.ref.id}>{model.name}</option>{/each}
                 </select></label>
-                <button class="subtle-button" disabled={!activeConversationId || chatBusy} onclick={() => { if (activeConversationId && window.confirm('Delete this conversation and its local message history?')) { void (async () => { await deleteConversation(activeConversationId); activeConversationId = ''; activeConversation = null; chatMessages = []; conversations = await listConversations(); })(); } }}>Delete</button>
+                <button class="subtle-button" disabled={!activeConversationId || chatBusy} onclick={() => void removeActiveConversation()}>Delete</button>
               </div>
             </div>
 
@@ -1005,7 +1009,7 @@
         </section>
       {:else if activePage === 'activity'}
         <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL USAGE LEDGER</div><h1>Usage & Activity</h1><p>Currently includes recorded provider model-test operations. Viewing this page does not contact providers or consume inference tokens; chat/task execution will be added to this ledger when its runtime is implemented.</p></div><label class="usage-window-control"><span>PERIOD</span><select bind:value={usageWindow} onchange={() => void loadUsageOverview(usageWindow)}><option value="daily">Today</option><option value="monthly">This month</option><option value="lifetime">All time</option></select></label></div>
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL USAGE LEDGER</div><h1>Usage & Activity</h1><p>Includes recorded provider model tests and text-chat operations. Viewing this page reads the local ledger only and does not contact providers or consume inference tokens.</p></div><label class="usage-window-control"><span>PERIOD</span><select bind:value={usageWindow} onchange={() => void loadUsageOverview(usageWindow)}><option value="daily">Today</option><option value="monthly">This month</option><option value="lifetime">All time</option></select></label></div>
           {#if usageLoading}
             <div class="empty-state">Loading local usage records…</div>
           {:else if usageOverview}
@@ -1060,7 +1064,7 @@
               </div>
               <div class="settings-section" id="execution-settings">
                 <span class="panel-kicker">EXECUTION & SAFETY</span><h2>Global execution policy</h2>
-                <p>Project and task policies may add restrictions, but cannot weaken these global limits. Provider generation tests still require explicit confirmation.</p>
+                <p>Project and task policies may add restrictions, but cannot weaken these global limits. Chat requests and provider generation tests are checked against this policy before inference.</p>
                 <label class="policy-field"><span><strong>Execution mode</strong><small>Choose how Agent Hub handles task execution.</small></span><select bind:value={executionPolicy.mode}><option value="automatic">Automatic</option><option value="approval">Approval-based</option><option value="manual">Manual</option></select></label>
                 <label class="policy-field"><span><strong>Budget period</strong><small>Reset request and token ceilings over this period.</small></span><select bind:value={executionPolicy.budgetWindow}><option value="daily">Daily</option><option value="monthly">Monthly</option><option value="lifetime">Lifetime</option></select></label>
                 <label class="policy-field"><span><strong>Maximum requests</strong><small>0 means unlimited. Applies to recorded provider requests.</small></span><input type="number" min="0" step="1" value={executionPolicy.maxRequests} oninput={(event) => updatePolicyNumber('maxRequests', event.currentTarget.value)} /></label>

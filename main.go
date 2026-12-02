@@ -65,6 +65,7 @@ func main() {
 	conversationStore, err := conversationstore.Open(conversationPath)
 	if err != nil {
 		logger.Error("could not open local conversation database", "error", err)
+		_ = usageLedger.Close()
 		os.Exit(1)
 	}
 	chatService := chatservice.New(conversationStore, providerService)

@@ -77,31 +77,27 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(`PRAGMA synchronous = FULL`); err != nil {
 		return fail(fmt.Errorf("configure conversation durability: %w", err))
 	}
-	if _, err := db.Exec(`
-		CREATE TABLE IF NOT EXISTS conversations (
-			id TEXT PRIMARY KEY,
-			title TEXT NOT NULL,
-			created_at TEXT NOT NULL,
-			updated_at TEXT NOT NULL,
-			provider_id TEXT NOT NULL DEFAULT '',
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS conversations (
+			id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL, provider_id TEXT NOT NULL DEFAULT '',
 			model_id TEXT NOT NULL DEFAULT ''
-		);
-		CREATE INDEX IF NOT EXISTS idx_conversations_updated ON conversations(updated_at DESC);
-		CREATE TABLE IF NOT EXISTS messages (
-			id TEXT PRIMARY KEY,
-			conversation_id TEXT NOT NULL,
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversations_updated ON conversations(updated_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS messages (
+			id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
 			role TEXT NOT NULL CHECK(role IN ('user','assistant','system')),
-			content TEXT NOT NULL,
-			created_at TEXT NOT NULL,
-			provider_id TEXT NOT NULL DEFAULT '',
-			model_id TEXT NOT NULL DEFAULT '',
-			input_tokens INTEGER NOT NULL DEFAULT 0,
-			output_tokens INTEGER NOT NULL DEFAULT 0,
+			content TEXT NOT NULL, created_at TEXT NOT NULL,
+			provider_id TEXT NOT NULL DEFAULT '', model_id TEXT NOT NULL DEFAULT '',
+			input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
 			FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
-		);
-		CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at);
-	`); err != nil {
-		return fail(fmt.Errorf("initialize conversation database: %w", err))
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			return fail(fmt.Errorf("initialize conversation database: %w", err))
+		}
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		return fail(fmt.Errorf("restrict conversation database permissions: %w", err))

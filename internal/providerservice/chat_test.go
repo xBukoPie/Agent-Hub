@@ -1,0 +1,78 @@
+package providerservice
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
+)
+
+func TestGenerateChatRequiresApprovalBeforeSendingUnknownCostRequest(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Path != "/v1/chat/completions" { t.Fatalf("unexpected path: %s", r.URL.Path) }
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"content":"Hello from the model."}}],"usage":{"prompt_tokens":12,"completion_tokens":5}}`))
+	}))
+	defer server.Close()
+
+	ledger := usageledger.New()
+	service := NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")),
+		memoryCredentials{}, nil, ledger, executionpolicy.Default(),
+	)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+
+	messages := []modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hello"}}
+	approval := service.GenerateChat("test","model-a",messages,false)
+	if approval.Status != "approval_required" { t.Fatalf("approval result = %#v", approval) }
+	if requests != 0 { t.Fatalf("provider received %d requests before approval", requests) }
+	totals, err := ledger.Snapshot(time.Time{},time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 0 { t.Fatalf("unapproved request was recorded as executed: %#v", totals) }
+
+	result := service.GenerateChat("test","model-a",messages,true)
+	if result.Status != "generated" || result.Text != "Hello from the model." || result.InputTokens != 12 || result.OutputTokens != 5 {
+		t.Fatalf("generation result = %#v", result)
+	}
+	if requests != 1 { t.Fatalf("provider received %d requests, want 1", requests) }
+	totals, err = ledger.Snapshot(time.Time{},time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 1 || totals.InputTokens != 12 || totals.OutputTokens != 5 {
+		t.Fatalf("usage ledger did not replace the estimate with actual usage: %#v", totals)
+	}
+}
+
+func TestGenerateChatBudgetBlockNeverCallsProvider(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		t.Fatalf("provider should not be called after a budget block")
+	}))
+	defer server.Close()
+
+	policy := executionpolicy.Default()
+	policy.MaxTokens = 1
+	ledger := usageledger.New()
+	service := NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")),
+		memoryCredentials{}, nil, ledger, policy,
+	)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+	result := service.GenerateChat("test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hello"}},true)
+	if result.Status != "blocked" { t.Fatalf("result = %#v", result) }
+	if requests != 0 { t.Fatalf("provider received %d requests after a budget block", requests) }
+}

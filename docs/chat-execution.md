@@ -33,7 +33,7 @@ Unknown provider pricing remains unknown and is not treated as free. The existin
 
 ## Usage estimates
 
-The initial text-chat estimate is intentionally conservative and approximate: input tokens are estimated from UTF-8 byte length and a fixed output allowance is reserved. It is not a provider quote or a guarantee of actual token usage. Actual usage is recorded only when returned by the provider. If the provider does not return usage or the request fails, the estimate remains labeled as an estimate.
+The initial text-chat estimate is intentionally conservative and approximate: input tokens are estimated from UTF-8 byte length and a fixed output allowance is reserved. Combined conversation content is capped at 1 MB per request, and at most 100 previous messages are loaded into the request. It is not a provider quote or a guarantee of actual token usage. Actual usage is recorded only when returned by the provider. If the provider does not return usage or the request fails, the estimate remains labeled as an estimate.
 
 ## Limitations
 
