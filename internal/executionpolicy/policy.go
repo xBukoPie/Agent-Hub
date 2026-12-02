@@ -11,7 +11,13 @@ const (
 	ModeAutomatic Mode = "automatic"
 	ModeApproval  Mode = "approval"
 	ModeManual    Mode = "manual"
+
+	WindowLifetime BudgetWindow = "lifetime"
+	WindowDaily    BudgetWindow = "daily"
+	WindowMonthly  BudgetWindow = "monthly"
 )
+
+type BudgetWindow string
 
 var (
 	ErrInvalidPolicy       = errors.New("invalid execution policy")
@@ -28,6 +34,7 @@ type CostLimit struct {
 // Policy is a fully resolved policy. Use PolicyOverride for partial layers.
 type Policy struct {
 	Mode                           Mode       `json:"mode"`
+	BudgetWindow                   BudgetWindow `json:"budgetWindow,omitempty"`
 	AllowExternalProviders         bool       `json:"allowExternalProviders"`
 	RequireApprovalForExternalData bool       `json:"requireApprovalForExternalData"`
 	RequireApprovalForUnknownCost  bool       `json:"requireApprovalForUnknownCost"`
@@ -51,6 +58,7 @@ type PolicyOverride struct {
 func Default() Policy {
 	return Policy{
 		Mode:                           ModeAutomatic,
+		BudgetWindow:                   WindowMonthly,
 		AllowExternalProviders:         true,
 		RequireApprovalForExternalData: true,
 		RequireApprovalForUnknownCost:  true,
@@ -58,7 +66,7 @@ func Default() Policy {
 }
 
 func (p Policy) Validate() error {
-	if !validMode(p.Mode) || p.MaxRequests < 0 || p.MaxTokens < 0 {
+	if !validMode(p.Mode) || !validBudgetWindow(p.BudgetWindow) || p.MaxRequests < 0 || p.MaxTokens < 0 {
 		return ErrInvalidPolicy
 	}
 	return validateCostLimit(p.MaxEstimatedCost)
@@ -127,6 +135,10 @@ func Resolve(global Policy, project *PolicyOverride, task *PolicyOverride) (Poli
 
 func validMode(mode Mode) bool {
 	return mode == ModeAutomatic || mode == ModeApproval || mode == ModeManual
+}
+
+func validBudgetWindow(window BudgetWindow) bool {
+	return window == "" || window == WindowLifetime || window == WindowDaily || window == WindowMonthly
 }
 
 func validateCostLimit(limit *CostLimit) error {
