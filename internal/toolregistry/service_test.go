@@ -16,7 +16,9 @@ import (
 func TestServiceAuthorizesAndAuditsWithoutExecutingTool(t *testing.T) {
 	registry := NewRegistry()
 	definition := testToolDefinition()
+	executed := false
 	if err := Register[echoInput, echoInput](registry, definition, func(input echoInput) error { if input.Text == "" { return errors.New("text is required") }; return nil }, func(_ context.Context, input echoInput) (echoInput, error) {
+		executed = true
 		return input, nil
 	}); err != nil { t.Fatal(err) }
 
@@ -39,6 +41,7 @@ func TestServiceAuthorizesAndAuditsWithoutExecutingTool(t *testing.T) {
 	decision, err = service.AuthorizeToolCall("agent-a", "text.echo", `{"text":"hello"}`, true)
 	if err != nil { t.Fatal(err) }
 	if decision.Status != "authorized" { t.Fatalf("expected authorized preflight: %#v", decision) }
+	if executed { t.Fatal("authorization preflight must never invoke the tool handler") }
 
 	grants, err := service.GetAgentToolPermissions("agent-a")
 	if err != nil || len(grants) != 1 || grants[0] != "text.echo" {
