@@ -116,8 +116,8 @@ func (s InstalledSkill) Validate() error {
 			return fmt.Errorf("%w: global skills cannot have an agent ID", ErrInvalidScope)
 		}
 	case ScopeAgent:
-		if strings.TrimSpace(s.AgentID) == "" {
-			return fmt.Errorf("%w: agent-local skills require an agent ID", ErrInvalidScope)
+		if err := ValidateAgentID(s.AgentID); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidScope, err)
 		}
 	default:
 		return fmt.Errorf("%w: %q", ErrInvalidScope, s.Scope)
