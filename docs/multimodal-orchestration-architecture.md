@@ -129,6 +129,19 @@ Use typed internal task contracts for distinct operation families (text, image, 
 7. **Multimodal adapters and studios** — add one modality at a time with provider-specific contracts and artifact handling.
 8. **Swarm and workflow execution** — coordinate agents/tools over the same task graph, policy, and usage controls.
 
+
+## Implementation status: policy and usage integration
+
+The first execution-policy and usage-ledger integration is now connected to the explicit model-test operation:
+
+- The desktop app opens a persistent JSONL ledger at the user's Agent Hub configuration directory (`usage.jsonl`).
+- Every model inference test requires explicit confirmation in the UI and is independently guarded by the backend. Direct backend calls without consent are rejected.
+- Policy checks run before the provider request. Manual mode and exceeded request/token/cost ceilings block execution.
+- An estimated usage event is persisted before the request. On success, provider-reported usage replaces that estimate. If the provider fails or does not return usage, the estimate remains labeled as an estimate.
+- A ledger write failure prevents the request from being sent when recording the estimate. Failures to record returned actual usage are logged for diagnosis.
+
+This is deliberately limited to the model-test operation. A general chat/task execution runtime, configurable policy UI and policy persistence, project/task policy overrides, cancellation, and a usage dashboard are not implemented by this integration yet. The application currently supplies the default execution policy at startup. Do not interpret this milestone as full task orchestration.
+
 ## Acceptance criteria
 
 - Existing provider configuration, credentials, model discovery, and Cloudflare connection behavior remain intact.
