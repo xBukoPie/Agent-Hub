@@ -58,7 +58,7 @@ func TestLoadSkillPackageChecksumChangesWhenAnyPackageFileChanges(t *testing.T) 
 	}
 }
 
-func TestLoadSkillPackageRejectsUnsafeAndOversizedPackages(t *testing.T) {
+func TestLoadSkillPackageRejectsSymlink(t *testing.T) {
 	root := t.TempDir()
 	writeSkillFixture(t, filepath.Join(root, "SKILL.md"), "research", "Research carefully.")
 	outside := filepath.Join(t.TempDir(), "outside.txt")
@@ -71,13 +71,15 @@ func TestLoadSkillPackageRejectsUnsafeAndOversizedPackages(t *testing.T) {
 	if _, _, _, err := LoadSkillPackage(root, "research"); err == nil {
 		t.Fatal("expected symbolic link to be rejected")
 	}
+}
 
-	oversized := t.TempDir()
-	writeSkillFixture(t, filepath.Join(oversized, "SKILL.md"), "research", "Research carefully.")
-	if err := os.WriteFile(filepath.Join(oversized, "large.bin"), make([]byte, maxSkillPackageSize+1), 0o600); err != nil {
+func TestLoadSkillPackageRejectsOversizedPackages(t *testing.T) {
+	root := t.TempDir()
+	writeSkillFixture(t, filepath.Join(root, "SKILL.md"), "research", "Research carefully.")
+	if err := os.WriteFile(filepath.Join(root, "large.bin"), make([]byte, maxSkillPackageSize+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := LoadSkillPackage(oversized, "research"); err == nil {
+	if _, _, _, err := LoadSkillPackage(root, "research"); err == nil {
 		t.Fatal("expected oversized package to be rejected")
 	}
 }
