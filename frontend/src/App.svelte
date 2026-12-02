@@ -1338,27 +1338,21 @@
   }
 
 
-  function selectedChatModel(): ProviderModel | undefined {
-    if (!selectedProviderId || selectedProviderId === '__auto__' || !selectedModelId) return undefined;
-    return (providerModelsById[selectedProviderId] ?? []).find((model) => model.ref.id === selectedModelId);
-  }
-
-  function canAttachImages(): boolean {
-    const model = selectedChatModel();
-    return !!model?.capabilityDetails?.some((detail) =>
-      detail.operation === 'image-understanding' &&
-      detail.direction === 'input' &&
-      detail.modality === 'image' &&
-      (detail.verification === 'declared' || detail.verification === 'verified')
-    );
-  }
+  $: imageAttachmentEnabled = selectedProviderId !== '__auto__' &&
+    !!(providerModelsById[selectedProviderId] ?? []).find((model) => model.ref.id === selectedModelId)
+      ?.capabilityDetails?.some((detail) =>
+        detail.operation === 'image-understanding' &&
+        detail.direction === 'input' &&
+        detail.modality === 'image' &&
+        (detail.verification === 'declared' || detail.verification === 'verified')
+      );
 
   async function handleImageSelection(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = '';
     if (!files.length) return;
-    if (!canAttachImages()) {
+    if (!imageAttachmentEnabled) {
       chatError = 'Select a model with an explicit image-understanding capability declaration before attaching images.';
       return;
     }
@@ -1741,7 +1735,7 @@
               <div class="composer-footer">
                 <div class="composer-tools">
                   <input bind:this={imageInput} class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onchange={handleImageSelection} />
-                  <button class="composer-tool" aria-label="Attach images" title={canAttachImages() ? 'Attach images (PNG, JPEG, WebP, GIF)' : 'Choose a manually selected model that declares image understanding'} disabled={chatBusy || imageReadBusy || !canAttachImages()} onclick={() => imageInput?.click()}><Paperclip size={16} /></button>
+                  <button class="composer-tool" aria-label="Attach images" title={imageAttachmentEnabled ? 'Attach images (PNG, JPEG, WebP, GIF)' : 'Choose a manually selected model that declares image understanding'} disabled={chatBusy || imageReadBusy || !imageAttachmentEnabled} onclick={() => imageInput?.click()}><Paperclip size={16} /></button>
                   <span class="composer-tool-label muted-tool"><Plug size={15} /> Tools later</span>
                   <span class="composer-tool-label muted-tool"><Bot size={15} /> Agents later</span>
                 </div>
