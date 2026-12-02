@@ -948,9 +948,14 @@
         <section class="content-page settings-page">
           <div class="page-heading-row"><div><div class="eyebrow"><span></span> PREFERENCES</div><h1>Settings</h1><p>{pageMeta.settings.description}</p></div></div>
           <div class="settings-layout">
-            <div class="settings-nav"><button class="selected"><SlidersHorizontal size={16} /> Appearance</button><button onclick={() => showNotice('General settings will be added later.')}><Settings size={16} /> General</button><button onclick={() => showNotice('Privacy settings will be added later.')}><LockKeyhole size={16} /> Privacy</button><button onclick={() => showNotice('Storage settings will be added with local persistence.')}><Database size={16} /> Storage</button></div>
+            <div class="settings-nav">
+              <button class="selected" onclick={() => document.getElementById('appearance-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><SlidersHorizontal size={16} /> Appearance</button>
+              <button onclick={() => document.getElementById('execution-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><ShieldCheck size={16} /> Execution</button>
+              <button onclick={() => { navigate('activity'); void loadUsageOverview(usageWindow); }}><Activity size={16} /> Usage</button>
+              <button onclick={() => document.getElementById('application-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><Settings size={16} /> Application</button>
+            </div>
             <div class="settings-content">
-              <div class="settings-section"><span class="panel-kicker">APPEARANCE</span><h2>Interface preferences</h2><p>These preferences are stored locally in the application settings file.</p>
+              <div class="settings-section" id="appearance-settings"><span class="panel-kicker">APPEARANCE</span><h2>Interface preferences</h2><p>These preferences are stored locally in the application settings file.</p>
                 <label class="setting-row"><span><strong>Compact layout</strong><small>Reduce spacing across cards and navigation.</small></span><input type="checkbox" checked={compactMode} onchange={(event) => updatePreference('compactMode', event.currentTarget.checked)} /></label>
                 <label class="setting-row"><span><strong>Show interface hints</strong><small>Display helper text and explanatory labels.</small></span><input type="checkbox" checked={showHints} onchange={(event) => updatePreference('showHints', event.currentTarget.checked)} /></label>
                 <label class="setting-row"><span><strong>Reduce motion</strong><small>Use simpler transitions throughout the interface.</small></span><input type="checkbox" checked={reduceMotion} onchange={(event) => updatePreference('reduceMotion', event.currentTarget.checked)} /></label>
@@ -970,7 +975,7 @@
                 {#if executionPolicy.mode === 'manual'}<p class="policy-note">Manual mode currently blocks the automatic provider-test path. Full manual task orchestration will be connected with the task execution runtime.</p>{/if}
               </div>
               <div class="settings-section"><span class="panel-kicker">USAGE PROTECTION</span><h2>Usage ledger</h2><p>Usage is stored locally in an append-only ledger. Viewing usage does not send model requests.</p><div class="settings-meta"><span>Selected period</span><strong>{executionPolicy.budgetWindow}</strong></div><div class="settings-meta"><span>Requests recorded</span><strong>{usageOverview?.totals.requests.toLocaleString() ?? '—'}</strong></div><div class="settings-meta"><span>Tokens recorded</span><strong>{usageOverview ? (usageOverview.totals.inputTokens + usageOverview.totals.outputTokens).toLocaleString() : '—'}</strong></div><button class="subtle-button" onclick={() => { navigate('activity'); void loadUsageOverview(usageWindow); }}>Open usage dashboard <ArrowRight size={14} /></button></div>
-              <div class="settings-section"><span class="panel-kicker">APPLICATION</span><div class="settings-meta"><span>Desktop framework</span><strong>Wails 3</strong></div><div class="settings-meta"><span>Frontend</span><strong>Svelte + TypeScript</strong></div><div class="settings-meta"><span>Current milestone</span><strong>Policy and usage foundation</strong></div></div>
+              <div class="settings-section" id="application-settings"><span class="panel-kicker">APPLICATION</span><div class="settings-meta"><span>Desktop framework</span><strong>Wails 3</strong></div><div class="settings-meta"><span>Frontend</span><strong>Svelte + TypeScript</strong></div><div class="settings-meta"><span>Current milestone</span><strong>Policy and usage foundation</strong></div></div>
             </div>
           </div>
         </section>
