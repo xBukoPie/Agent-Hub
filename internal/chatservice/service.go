@@ -28,6 +28,8 @@ type SendMessageResult struct {
 	Status string `json:"status"`
 	Message string `json:"message"`
 	PartialText string `json:"partialText,omitempty"`
+	SelectedProviderID string `json:"selectedProviderId,omitempty"`
+	SelectedModelID string `json:"selectedModelId,omitempty"`
 	Conversation conversationstore.Conversation `json:"conversation"`
 }
 
@@ -116,14 +118,17 @@ func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, co
 	content = strings.TrimSpace(content)
 	if content == "" { return SendMessageResult{}, errors.New("message cannot be empty") }
 	if len(content) > 1_000_000 { return SendMessageResult{}, errors.New("message exceeds the 1 MB limit") }
-	if strings.TrimSpace(providerID) == "" || strings.TrimSpace(modelID) == "" {
-		return SendMessageResult{}, errors.New("select a provider and model before sending a message")
+	autoRoute := strings.TrimSpace(providerID) == "" && strings.TrimSpace(modelID) == ""
+	if (strings.TrimSpace(providerID) == "") != (strings.TrimSpace(modelID) == "") {
+		return SendMessageResult{}, errors.New("select both a provider and model, or choose automatic routing")
 	}
 
 	var history []modelgateway.Message
+	routingPreference := modelrouter.Preference("")
 	if strings.TrimSpace(conversationID) != "" {
 		conversation, err := s.store.Get(conversationID)
 		if err != nil { return SendMessageResult{}, err }
+		routingPreference = conversation.RoutingPreference
 		if len(conversation.Messages) > 100 { conversation.Messages = conversation.Messages[len(conversation.Messages)-100:] }
 		history = make([]modelgateway.Message, 0, len(conversation.Messages)+1)
 		for _, message := range conversation.Messages {
@@ -132,12 +137,20 @@ func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, co
 		}
 	}
 	history = append(history, modelgateway.Message{Role:modelgateway.RoleUser,Content:content})
-	generation := providerservice.GenerateChatStream(s.providers, ctx, providerID, modelID, history, consent, func(chunk string) {
-		s.emitStreamChunk(requestID, chunk)
-	})
-	if generation.Status != "generated" {
-		return SendMessageResult{Status:generation.Status,Message:generation.Message,PartialText:generation.Text},nil
+	var generation providerservice.ChatGenerationResult
+	stream := func(chunk string) { s.emitStreamChunk(requestID, chunk) }
+	if autoRoute {
+		generation = providerservice.GenerateAutomaticChatStream(s.providers, ctx, routingPreference, history, consent, stream)
+	} else {
+		generation = providerservice.GenerateChatStream(s.providers, ctx, providerID, modelID, history, consent, stream)
 	}
+	if generation.Status != "generated" {
+		return SendMessageResult{
+			Status:generation.Status, Message:generation.Message, PartialText:generation.Text,
+			SelectedProviderID:generation.ProviderID, SelectedModelID:generation.ModelID,
+		},nil
+	}
+	providerID, modelID = generation.ProviderID, generation.ModelID
 	saved, err := s.store.SaveExchange(conversationID,providerID,modelID,content,generation.Text,generation.InputTokens,generation.OutputTokens,time.Now().UTC())
 	if err != nil {
 		return SendMessageResult{},fmt.Errorf("the model responded, but the conversation could not be saved locally: %w",err)
