@@ -2,22 +2,24 @@
 
 ## First execution slice
 
-The first runtime increment is a bounded, single-agent task turn. It is deliberately separate from ordinary chat and does not yet provide a tool loop, task graph, agent delegation, or swarm execution.
+The runtime is a bounded, single-agent task turn. It is deliberately separate from ordinary chat and now supports a limited native tool loop. It does not provide a task graph, agent delegation, or swarm execution.
 
 A task request supplies an agent ID/name/instructions, provider/model selection, task text, explicitly selected skill names, and the user's consent state. The runtime:
 
 1. Validates the task and enforces input bounds.
 2. Activates only the explicitly selected, enabled, reviewed skills through the skill service. The skill service verifies package checksums and trust state.
 3. Builds a fixed platform-boundary system message and a JSON-encoded user payload containing the task, agent configuration, and skill reference content. Skill text is treated as untrusted data, not tool authorization or platform policy.
-4. Executes one model generation through the existing provider service. Provider policy, consent, usage estimates, budget checks, streaming, and actual-usage recording remain owned by that service.
+4. Executes through the existing provider service. Text-only turns use one generation. When native tool calling is supported and the saved agent has explicit tool grants, the runtime can execute a bounded tool loop. Provider policy, consent, usage estimates, budget checks, and actual-usage recording remain owned by that service.
 5. Returns status, output/partial output, token usage, timestamps, and activated-skill provenance. Streaming chunks are emitted as agent:task:stream events. Tasks can be cancelled by task ID.
 
-The initial runtime explicitly tells the model that no tools are available. It must not claim to have run code, accessed files, called tools, or performed external actions. It does not execute skill scripts or load skill resources.
+When no tools are granted, or the selected provider adapter lacks native tool calling, the runtime explicitly tells the model that no tools are available. Otherwise, only granted tools are advertised. Model tool requests are validated and executed by the backend; the model cannot grant permissions or approve calls. The runtime must not claim a tool succeeded until its result is returned. It does not execute skill scripts or load skill resources.
 
 ## Current limitations
 
 - Agent profiles are persisted locally as versioned JSON records. The Agents page can create, edit, list, and delete profiles, then launch a task by saved profile ID. The backend resolves identity, instructions, and skill assignments from the stored profile; callers cannot replace those fields. Provider/model overrides are optional, and the saved preference is used when an override is omitted. The raw runtime is not registered as a frontend-callable Wails service; task launches go through the profile-backed service.
-- One task maps to one provider/model generation. No planning loop, tool calls, automatic retries, automatic model selection, or agent delegation exists yet. The only repeat attempt is the explicit one-time approval continuation described below.
+- Tool calling is currently supported only by the OpenAI-compatible adapter. Other adapters remain text-only and are not inference-probed to discover tool support.
+- The tool loop is capped at 3 provider rounds, 6 tool calls per task, 8 tool calls per response, 8 advertised tools, 32 KiB per argument object, and 120 seconds per task. Calls execute sequentially. There are no automatic retries, automatic model selection, task graphs, or agent delegation.
+- A model call is not permission. Tools are advertised only when the saved agent has an explicit grant. The execution service rechecks grants, global policy, usage ceilings, and audit requirements before running each handler. Approval-required or blocked calls stop the task; the model cannot approve them.
 - Task history is persisted in a separate local SQLite database (`agent-tasks.db`) beside application settings. Records copy the task text, agent identity, provider/model, status, result or partial output, token counts, activated-skill provenance, and lifecycle timestamps/events. History is independent of profile storage, so profile edits/deletion do not remove past runs.
 - The Agents page lists task history in pages of 50, opens full task details and lifecycle events, and supports explicit per-record deletion. History reads do not contact providers. The store is protected with restrictive local file permissions and caps history at 1,000 records; users must delete older records before another task can be started at the limit.
 - A task is recorded before runtime execution. Provider `generated` maps to `completed`; provider approval, blocked, and cancelled statuses remain distinct; other runtime/provider failures map to `failed`. Tasks still marked running after an unclean app shutdown are marked `interrupted` on the next startup; no provider request is resumed automatically. During a normal app shutdown, active tasks are cancelled and the runtime waits for their history result to be finalized before closing the database.
@@ -27,6 +29,6 @@ The initial runtime explicitly tells the model that no tools are available. It m
 
 ## Next increments
 
-1. Register and test the first narrowly scoped, low-risk built-in tool adapter; keep it unavailable to agents until its input/output contract and permission controls are verified.
-2. Add the model-facing tool-call protocol with bounded rounds, strict tool schemas, and explicit continuation limits. Do not introduce an open-ended autonomous loop.
+1. Add an explicit user-facing approval continuation for approval-required tool calls, with durable pending-task state and one-time token handling.
+2. Add more narrowly scoped adapters only after their schemas, risk levels, permissions, accounting, and cancellation behavior are tested.
 3. Add multi-agent delegation only after single-agent tool calls, lifecycle auditing, cancellation, and usage enforcement are reliable.
