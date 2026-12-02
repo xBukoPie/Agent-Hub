@@ -186,8 +186,7 @@ image-understanding input during Auto candidate selection, approval
 revalidation, and every fallback attempt. Models without explicit declared or
 runtime-verified image input support are excluded. If no compatible model is
 available, Auto fails closed without sending the image to a text-only model.
-Image-aware routing currently covers image input; audio and video attachments
-are not implemented in the chat composer.
+Image-aware routing covers image input. Audio attachments are also available: the composer accepts WAV/MP3 only when an enabled OpenAI-compatible adapter and a model with explicit audio-input metadata are available. The adapter independently validates the MIME/container and sends the original bytes. Cloudflare Workers AI rejects audio. Video assets can be imported and previewed locally, but the composer blocks submission because neither current adapter has native video transport. Model-declared video capability metadata does not override this adapter-level limitation.
 
 ## Audio and video attachment routing
 
