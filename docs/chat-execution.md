@@ -35,7 +35,7 @@ Image attachments are stored in the local SQLite conversation database alongside
 
 The chat service validates the data URL and decoded size, then requires an explicit provider-declared or runtime-verified image-understanding input capability for the selected model. The OpenAI-compatible adapter sends images as chat-completions content parts. The Cloudflare Workers AI adapter rejects image attachments rather than silently dropping them.
 
-Image messages currently require a manually selected model. Auto routing does not yet filter candidates by image capability and is blocked for conversations containing images. Provider capability declarations are not a runtime guarantee that every endpoint accepts a particular image format or size; an endpoint may still reject a request. Image token usage is estimated conservatively for budget preflight and reconciled against provider usage when available.
+Image messages currently require a manually selected model. Auto routing does not yet filter candidates by image capability and is blocked for conversations containing images. Provider capability declarations are not a runtime guarantee that every endpoint accepts a particular image format or size; an endpoint may still reject a request. Image token usage uses a fixed per-image estimate for budget preflight and is reconciled against provider usage when available; actual image tokenization varies by provider and image dimensions.
 
 ## Approval behavior
 
@@ -43,7 +43,7 @@ Unknown provider pricing remains unknown and is not treated as free. The existin
 
 ## Usage estimates
 
-The initial text-chat estimate is intentionally conservative and approximate: input tokens are estimated from UTF-8 byte length and a fixed output allowance is reserved. Combined conversation content is capped at 1 MB per request, and at most 100 previous messages are loaded into the request. It is not a provider quote or a guarantee of actual token usage. Actual usage is recorded only when returned by the provider. If the provider does not return usage or the request fails, the estimate remains labeled as an estimate.
+The initial chat estimate is approximate: text input tokens are estimated from UTF-8 byte length, a fixed image allowance is added per attached image, and a fixed output allowance is reserved. Text context is capped at 1 MB, image data URLs are capped at 14 MiB, and at most 100 previous messages are loaded into the request. This is not a provider quote or a guarantee of actual token usage. Actual usage is recorded only when returned by the provider. If the provider does not return usage or the request fails, the estimate remains labeled as an estimate.
 
 ## Limitations
 
