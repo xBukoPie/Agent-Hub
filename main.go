@@ -175,7 +175,14 @@ func main() {
 	agentRuntimeService.SetAutomaticModelSelector(func(ctx context.Context, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool, pinnedProviderID, pinnedModelID string) providerservice.AutomaticModelSelectionResult {
 		return providerservice.SelectAutomaticModel(providerService, ctx, "", messages, tools, consent, pinnedProviderID, pinnedModelID)
 	})
-	swarmService := swarm.NewService(swarmDefinitionStore, swarmRunStore, profileStore, agentProfileTaskService, taskHistoryStore)
+	swarmPlanGenerator := swarm.PlanGenerator(func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool) swarm.PlanGenerationResult {
+		generated := providerService.GenerateChat(ctx, providerID, modelID, messages, consent)
+		return swarm.PlanGenerationResult{
+			Status: generated.Status, Message: generated.Message, Text: generated.Text,
+			ProviderID: generated.ProviderID, ModelID: generated.ModelID,
+		}
+	})
+	swarmService := swarm.NewService(swarmDefinitionStore, swarmRunStore, profileStore, agentProfileTaskService, taskHistoryStore, swarmPlanGenerator)
 
 	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
 		if app != nil {
