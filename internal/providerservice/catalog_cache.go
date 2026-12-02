@@ -80,9 +80,17 @@ func (s *Service) providerModels(ctx context.Context, provider providerconfig.Pr
 		if adapterErr == nil {
 			s.mu.RLock()
 			current, ok := s.providers[provider.ID]
-			if ok {
+			switch {
+			case !ok:
+				adapterErr = errors.New("provider was removed while its model catalog was loading")
+			default:
 				currentFingerprint, fingerprintErr := s.providerCatalogFingerprint(current)
-				if fingerprintErr == nil && currentFingerprint == fingerprint {
+				switch {
+				case fingerprintErr != nil:
+					adapterErr = fmt.Errorf("revalidate provider catalog: %w", fingerprintErr)
+				case currentFingerprint != fingerprint:
+					adapterErr = errors.New("provider configuration changed while its model catalog was loading; retry discovery")
+				default:
 					s.catalogMu.Lock()
 					s.catalogCache[provider.ID] = modelCatalogCacheEntry{
 						fingerprint: fingerprint,
@@ -93,7 +101,8 @@ func (s *Service) providerModels(ctx context.Context, provider providerconfig.Pr
 				}
 			}
 			s.mu.RUnlock()
-		} else if forceRefresh {
+		}
+		if adapterErr != nil && forceRefresh {
 			// A failed explicit refresh must not leave an older entry available
 			// to a later automatic-routing request.
 			s.catalogMu.Lock()

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -13,25 +14,25 @@ import (
 )
 
 func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
-	firstRequests := 0
+	var firstRequests atomic.Int32
 	firstServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
 		}
-		firstRequests++
+		firstRequests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":[{"id":"model-first"}]}`))
 	}))
 	defer firstServer.Close()
 
-	secondRequests := 0
+	var secondRequests atomic.Int32
 	secondServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
 		}
-		secondRequests++
+		secondRequests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":[{"id":"model-second"}]}`))
 	}))
@@ -58,8 +59,8 @@ func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
 			t.Fatalf("cached model listing %d = %#v, %v", i, models, err)
 		}
 	}
-	if firstRequests != 1 {
-		t.Fatalf("first provider received %d catalog requests, want 1", firstRequests)
+	if firstRequests.Load() != 1 {
+		t.Fatalf("first provider received %d catalog requests, want 1", firstRequests.Load())
 	}
 
 	// Credential rotation changes the fingerprint and forces a new discovery.
@@ -67,8 +68,8 @@ func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
 	if _, err := service.ListProviderModels("test"); err != nil {
 		t.Fatalf("model listing after credential rotation: %v", err)
 	}
-	if firstRequests != 2 {
-		t.Fatalf("credential rotation left the cache active; requests = %d, want 2", firstRequests)
+	if firstRequests.Load() != 2 {
+		t.Fatalf("credential rotation left the cache active; requests = %d, want 2", firstRequests.Load())
 	}
 
 	// An explicit connection test must refresh the catalog instead of trusting
@@ -76,8 +77,8 @@ func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
 	if result := service.TestProviderConnection("test"); result.Status != "connected" {
 		t.Fatalf("connection test = %#v", result)
 	}
-	if firstRequests != 3 {
-		t.Fatalf("connection test made %d catalog requests, want 3", firstRequests)
+	if firstRequests.Load() != 3 {
+		t.Fatalf("connection test made %d catalog requests, want 3", firstRequests.Load())
 	}
 
 	// Saving changed provider configuration invalidates its previous catalog.
@@ -90,8 +91,8 @@ func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
 	if err != nil || len(models) != 1 || models[0].Ref.ID != "model-second" {
 		t.Fatalf("model listing after provider update = %#v, %v", models, err)
 	}
-	if secondRequests != 1 {
-		t.Fatalf("updated provider received %d catalog requests, want 1", secondRequests)
+	if secondRequests.Load() != 1 {
+		t.Fatalf("updated provider received %d catalog requests, want 1", secondRequests.Load())
 	}
 
 	// Enable/disable changes also invalidate the cache.
@@ -107,7 +108,7 @@ func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
 	if _, err := service.ListProviderModels("test"); err != nil {
 		t.Fatalf("model listing after re-enabling provider: %v", err)
 	}
-	if secondRequests != 2 {
-		t.Fatalf("re-enabled provider received %d catalog requests, want 2", secondRequests)
+	if secondRequests.Load() != 2 {
+		t.Fatalf("re-enabled provider received %d catalog requests, want 2", secondRequests.Load())
 	}
 }
