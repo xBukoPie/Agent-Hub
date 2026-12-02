@@ -38,7 +38,7 @@ type TaskHistorySummary struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	StartedAt time.Time `json:"startedAt"`
-	FinishedAt time.Time `json:"finishedAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
 
 type TaskHistoryRecord struct {
@@ -307,7 +307,9 @@ func (s *TaskHistoryStore) Get(taskID string) (TaskHistoryRecord, error) {
 	if item.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil { return TaskHistoryRecord{}, err }
 	if item.StartedAt, err = time.Parse(time.RFC3339Nano, started); err != nil { return TaskHistoryRecord{}, err }
 	if finished != "" {
-		if item.FinishedAt, err = time.Parse(time.RFC3339Nano, finished); err != nil { return TaskHistoryRecord{}, err }
+		parsed, parseErr := time.Parse(time.RFC3339Nano, finished)
+		if parseErr != nil { return TaskHistoryRecord{}, parseErr }
+		item.FinishedAt = &parsed
 	}
 	if err := json.Unmarshal([]byte(skillsJSON), &item.Skills); err != nil {
 		return TaskHistoryRecord{}, fmt.Errorf("decode task skill provenance: %w", err)
@@ -393,7 +395,9 @@ func scanTaskSummary(row taskSummaryScanner) (TaskHistorySummary, error) {
 	if item.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil { return TaskHistorySummary{}, err }
 	if item.StartedAt, err = time.Parse(time.RFC3339Nano, started); err != nil { return TaskHistorySummary{}, err }
 	if finished != "" {
-		if item.FinishedAt, err = time.Parse(time.RFC3339Nano, finished); err != nil { return TaskHistorySummary{}, err }
+		parsed, parseErr := time.Parse(time.RFC3339Nano, finished)
+		if parseErr != nil { return TaskHistorySummary{}, parseErr }
+		item.FinishedAt = &parsed
 	}
 	return item, nil
 }
