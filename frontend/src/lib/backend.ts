@@ -96,6 +96,10 @@ export async function listInstalledSkills(): Promise<InstalledSkill[]> {
   return await Call.ByName(`${skillService}.ListInstalledSkills`) as InstalledSkill[];
 }
 
+export async function getAgentSkillAssignments(agentId: string): Promise<AgentSkillAssignments> {
+  return await Call.ByName(`${skillService}.GetAgentSkillAssignments`, agentId) as AgentSkillAssignments;
+}
+
 export async function getAgentSkills(agentId: string): Promise<InstalledSkill[]> {
   return await Call.ByName(`${skillService}.GetAgentSkills`, agentId) as InstalledSkill[];
 }
