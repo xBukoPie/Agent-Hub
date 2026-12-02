@@ -66,6 +66,9 @@ func (s *Store) AssignmentsPath() string {
 }
 
 func (s *Store) LoadRegistry() (Registry, error) {
+	if strings.TrimSpace(s.root) == "" {
+		return Registry{}, fmt.Errorf("%w: storage root is required", ErrInvalidRegistry)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.loadRegistry()
@@ -92,6 +95,9 @@ func (s *Store) loadRegistry() (Registry, error) {
 }
 
 func (s *Store) SaveRegistry(doc Registry) error {
+	if strings.TrimSpace(s.root) == "" {
+		return fmt.Errorf("%w: storage root is required", ErrInvalidRegistry)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if doc.SchemaVersion == 0 {
@@ -128,6 +134,9 @@ func validateRegistry(doc Registry) error {
 }
 
 func (s *Store) LoadAssignments() ([]AgentAssignments, error) {
+	if strings.TrimSpace(s.root) == "" {
+		return nil, fmt.Errorf("%w: storage root is required", ErrInvalidAssignments)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.loadAssignments()
@@ -154,6 +163,9 @@ func (s *Store) loadAssignments() ([]AgentAssignments, error) {
 }
 
 func (s *Store) SaveAssignments(assignments []AgentAssignments) error {
+	if strings.TrimSpace(s.root) == "" {
+		return fmt.Errorf("%w: storage root is required", ErrInvalidAssignments)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if assignments == nil {
@@ -172,6 +184,9 @@ func (s *Store) UpdateAssignments(agentID string, update func(*AgentAssignments)
 	agentID = strings.TrimSpace(agentID)
 	if !validAgentID(agentID) {
 		return AgentAssignments{}, fmt.Errorf("%w: invalid agent ID", ErrInvalidAssignments)
+	}
+	if strings.TrimSpace(s.root) == "" {
+		return AgentAssignments{}, fmt.Errorf("%w: storage root is required", ErrInvalidAssignments)
 	}
 	if update == nil {
 		return AgentAssignments{}, fmt.Errorf("%w: update callback is required", ErrInvalidAssignments)
