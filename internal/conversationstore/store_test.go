@@ -81,3 +81,26 @@ func TestOpenMigratesLegacyConversationTable(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if got.RoutingPreference != "" { t.Fatalf("legacy override = %q, want inherited default", got.RoutingPreference) }
 }
+
+
+func TestStorePersistsImageAttachments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "conversations.db")
+	store, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	attachment := Attachment{Name:"sample.png", MIMEType:"image/png", DataURL:"data:image/png;base64,aGVsbG8="}
+	saved, err := store.SaveExchangeWithAttachments("", "provider-a", "vision-model", "", "Image received.", []Attachment{attachment}, 12, 4, time.Now().UTC())
+	if err != nil { t.Fatal(err) }
+	if len(saved.Messages) != 2 || len(saved.Messages[0].Attachments) != 1 || saved.Messages[0].Attachments[0].DataURL != attachment.DataURL {
+		t.Fatalf("saved image attachments = %#v", saved.Messages)
+	}
+	id := saved.ID
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	reopened, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	loaded, err := reopened.Get(id)
+	if err != nil { t.Fatal(err) }
+	if len(loaded.Messages) != 2 || len(loaded.Messages[0].Attachments) != 1 || loaded.Messages[0].Attachments[0].Name != "sample.png" {
+		t.Fatalf("reloaded image attachments = %#v", loaded.Messages)
+	}
+}
