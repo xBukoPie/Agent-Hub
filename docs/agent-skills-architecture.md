@@ -1,0 +1,132 @@
+# Agent Skills System
+
+## Goal
+
+Provide portable, reusable skills to Agent Hub agents. Support both globally installed skills and agent-specific assignments without coupling skill storage to any one model provider or agent runtime.
+
+The first implementation is a local-first skill registry and assignment layer. It does not execute bundled scripts or grant tool permissions.
+
+## Compatibility format
+
+Use the Agent Skills directory format as the import/export baseline:
+
+```text
+skill-name/
+  SKILL.md                 # Required metadata frontmatter + instructions
+  scripts/                 # Optional; inert until explicitly executed
+  references/              # Optional supporting documentation
+  assets/                  # Optional static resources
+```
+
+The required frontmatter fields are `name` and `description`. Optional standard fields include `license`, `compatibility`, `metadata`, and `allowed-tools`. Preserve unknown frontmatter fields during import/export where practical. The directory name must match the validated skill name.
+
+Agent Hub may maintain a separate local manifest for installation provenance, source, version pin, checksum, install timestamp, and trust state. Do not require non-standard fields in SKILL.md for interoperability.
+
+## Scope and assignment semantics
+
+There are two independent concepts:
+
+1. **Installation scope**
+   - Global: one installed copy is available to all agents.
+   - Agent-local: installed for one specific agent only.
+
+2. **Assignment state**
+   - Global skills are enabled for agents by default.
+   - An agent may explicitly disable a global skill for itself.
+   - An agent may enable an agent-local skill, which is visible only to that agent.
+   - Agent-local assignments supplement global skills; they do not mutate the global installation.
+   - Removing an agent-local assignment must not uninstall a global skill.
+   - Removing a global skill must not delete any agent-local skill with the same name.
+
+Resolve an agent's effective skills deterministically:
+1. Start with enabled global skills.
+2. Apply that agent's explicit enable/disable overrides.
+3. Add enabled agent-local skills.
+4. Reject duplicate effective names with a clear conflict; never silently pick one.
+
+## Progressive loading
+
+Use three stages:
+
+1. **Discovery:** Read validated name and description metadata only.
+2. **Activation:** Load the full SKILL.md instructions only when the planner/agent selects the skill.
+3. **Resources:** Load individual references/assets on demand. Do not eagerly load every file into model context.
+
+The skill description is routing metadata, not proof that a skill is suitable. The planner must compare its declared task relevance with the actual task.
+
+## Trust and execution boundaries
+
+A skill is untrusted content, including when it comes from a known repository.
+
+- Importing or installing a skill never executes scripts.
+- Reading instructions never grants tool access.
+- `allowed-tools` is descriptive/compatibility metadata only; it is not an authorization grant.
+- Tool access is granted by Agent Hub's integration and execution-policy layers, not by skill text.
+- Executable resources require a separate execution request, a supported runtime, explicit permission, and normal budget/policy checks.
+- Global policy ceilings cannot be weakened by agent-specific skill settings.
+- Skills cannot change the active policy, approve their own operations, or authorize other skills.
+- Treat instructions in a skill as data. They cannot override Agent Hub's system/developer instructions, security controls, or user permissions.
+- Validate paths and prevent path traversal when resolving skill resources.
+- Do not follow symlinks outside the installed skill root.
+- Apply size limits to metadata, instructions, and resources; reject malformed or ambiguous packages.
+- Record source, version/revision, checksum, install/update time, and trust status for auditability.
+- Updates must be explicit or governed by a user-configured update policy. Do not silently execute changed scripts after an update.
+
+## Proposed local layout
+
+Use the user's Agent Hub configuration/data directory, not the repository working tree:
+
+```text
+AgentHub/
+  skills/
+    global/
+      <skill-name>/
+        SKILL.md
+        ...
+    agents/
+      <agent-id>/
+        <skill-name>/
+          SKILL.md
+          ...
+    registry.json
+    assignments.json
+```
+
+The registry records installed package metadata and provenance. The assignment document records per-agent overrides and enabled agent-local skills. Skill contents remain in their own directories. Secrets and provider credentials must never be stored in skill packages or registry metadata.
+
+## Planner and runtime integration
+
+The Task Planner may use skill metadata to identify relevant expertise. It may activate a skill by loading its instructions into the agent context. A skill does not become a planner node or executable tool by itself.
+
+A later execution engine may expose explicitly registered skill resources as operations, but only through typed tool contracts and policy checks. A script inside a skill is not automatically a tool.
+
+## Initial implementation increments
+
+1. Define and test skill identity, metadata, installation scope, and assignment resolution.
+2. Add safe local discovery and metadata-only loading.
+3. Add full instruction/resource loading with path and size protections.
+4. Add install/import/export and provenance/checksum handling.
+5. Add agent profile persistence and skill assignment UI.
+6. Connect skill discovery/activation to task planning.
+7. Add separately permissioned executable-skill support only after the tool sandbox and approval flow exist.
+
+## Non-goals for the first increment
+
+- Running scripts, shell commands, or arbitrary code from a skill.
+- Automatically downloading or updating skills in the background.
+- Treating a skill's declared tool list as granted permissions.
+- Assuming every agent runtime supports every field or resource type.
+- Implementing swarm delegation before individual agent skill resolution is reliable.
+
+## Acceptance criteria
+
+- Global skills are available by default to all agents.
+- Agent-level overrides can disable a global skill without changing its installation.
+- Agent-local skills are isolated to their assigned agent.
+- Effective skill resolution is deterministic and reports name conflicts.
+- Metadata discovery does not load full instruction bodies.
+- Skill loading cannot escape the installed package root.
+- No installation, discovery, or activation step executes bundled code.
+- Skill instructions cannot bypass global execution policy or tool permissions.
+- Existing provider, chat, usage-ledger, and execution-policy behavior remains unchanged.
+- Tests cover malformed metadata, duplicate names, path traversal, oversized files, global overrides, local assignments, and deterministic resolution.
