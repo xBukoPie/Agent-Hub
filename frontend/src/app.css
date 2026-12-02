@@ -1093,3 +1093,63 @@ html, body, #app {
   .skills-agent-picker input { width:100%; }
   .skill-row { align-items:flex-start; flex-direction:column; }
 }
+
+
+/* Skill instruction review and preview */
+.skills-manager .skill-row { flex-wrap: wrap; }
+.skill-preview-button { flex: 0 0 auto; }
+.skill-preview-panel {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--line, rgba(255,255,255,.1));
+  border-radius: 14px;
+  background: var(--panel, rgba(255,255,255,.025));
+}
+.skill-preview-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.skill-preview-heading h3 { margin: 5px 0; }
+.skill-preview-heading p { margin: 0; color: var(--muted, #9aa5a3); }
+.skill-preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 14px 0;
+  color: var(--muted, #9aa5a3);
+  font-size: 11px;
+  letter-spacing: .06em;
+}
+.skill-instructions {
+  max-height: 420px;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--line, rgba(255,255,255,.1));
+  border-radius: 10px;
+  background: rgba(0,0,0,.18);
+  color: var(--text, #e8eeec);
+  font: 12px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.skill-preview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+}
+.skill-loaded-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted, #9aa5a3);
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .skill-preview-heading { flex-direction: column; }
+  .skill-preview-meta { flex-direction: column; }
+  .skill-preview-actions { align-items: flex-start; flex-direction: column; }
+}
