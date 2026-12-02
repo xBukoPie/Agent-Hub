@@ -2,10 +2,22 @@ package chatservice
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
+	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
+	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
 func TestMediaAssetStoreIntegrationPreservesBytesAndReferenceMetadata(t *testing.T) {
@@ -49,5 +61,105 @@ func TestMediaAssetOperationsFailWhenStoreIsNotInjected(t *testing.T) {
 	}
 	if _, _, err := service.ReadMediaAsset("0123456789abcdef0123456789abcdef"); err == nil {
 		t.Fatal("expected read to fail without an injected media asset store")
+	}
+}
+
+
+func TestSendMessageWithMediaAssetsTransportsAudioAndPersistsOnlyReference(t *testing.T) {
+	original := []byte("original mp3 file bytes")
+	requestError := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"audio-model","architecture":{"input_modalities":["text","audio"]}}]}`))
+		case "/v1/chat/completions":
+			var payload struct {
+				Messages []struct {
+					Content []struct {
+						Type string `json:"type"`
+						InputAudio struct {
+							Data string `json:"data"`
+							Format string `json:"format"`
+						} `json:"input_audio"`
+					} `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				requestError <- "decode request: " + err.Error()
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if len(payload.Messages) != 1 || len(payload.Messages[0].Content) != 2 {
+				requestError <- "unexpected message content structure"
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			audio := payload.Messages[0].Content[1]
+			decoded, err := base64.StdEncoding.DecodeString(audio.InputAudio.Data)
+			if err != nil || audio.Type != "input_audio" || audio.InputAudio.Format != "mp3" || !bytes.Equal(decoded, original) {
+				requestError <- "audio payload did not preserve original MP3 bytes"
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(`{"model":"audio-model","choices":[{"message":{"content":"The recording contains a meeting."}}],"usage":{"prompt_tokens":12,"completion_tokens":7}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	providerService := providerservice.NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")),
+		testCredentials{}, nil, usageledger.New(), executionpolicy.Default(),
+	)
+	if err := providerService.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := providerService.SaveProvider(providerservice.SaveProviderInput{
+		ID: "audio-provider", Name: "Audio Provider", BaseURL: server.URL + "/v1", Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	conversationDB, err := conversationstore.Open(filepath.Join(t.TempDir(), "conversations.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conversationDB.Close()
+	assetStore, err := mediaasset.Open(filepath.Join(t.TempDir(), "media-assets"), 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := New(conversationDB, providerService)
+	service.SetMediaAssetStore(assetStore)
+
+	reference, err := service.ImportMediaAsset("meeting.mp3", "audio/mpeg", "audio", original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.SendMessageWithMediaAssets(
+		"audio-request", "", "audio-provider", "audio-model",
+		"Summarize this recording.", []conversationstore.MediaAssetReference{reference}, true,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "generated" || result.Conversation.ID == "" {
+		t.Fatalf("send result = %#v", result)
+	}
+	if len(result.Conversation.Messages) != 2 || len(result.Conversation.Messages[0].MediaAssets) != 1 {
+		t.Fatalf("persisted conversation messages = %#v", result.Conversation.Messages)
+	}
+	if result.Conversation.Messages[0].MediaAssets[0].ID != reference.ID {
+		t.Fatalf("persisted media reference = %#v, want %#v", result.Conversation.Messages[0].MediaAssets[0], reference)
+	}
+	if len(result.Conversation.Messages[1].MediaAssets) != 0 {
+		t.Fatalf("assistant message unexpectedly contains media bytes or references: %#v", result.Conversation.Messages[1].MediaAssets)
+	}
+	select {
+	case message := <-requestError:
+		t.Fatal(message)
+	default:
 	}
 }
