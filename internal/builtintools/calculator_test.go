@@ -70,7 +70,7 @@ func TestEvaluateHonorsCancellation(t *testing.T) {
 	}
 }
 
-func TestRegisterExposesOnlyBoundedReadOnlyCalculator(t *testing.T) {
+func TestRegisterExposesBoundedReadOnlyUtilities(t *testing.T) {
 	registry := toolregistry.NewRegistry()
 	if err := Register(registry); err != nil {
 		t.Fatal(err)
