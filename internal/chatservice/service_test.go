@@ -81,6 +81,49 @@ func TestCancelMessageStopsActiveGeneration(t *testing.T) {
 	_ = store.Close()
 }
 
+
+func TestSendMessageEmitsProviderStreamEvents(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" { http.NotFound(w,r); return }
+		w.Header().Set("Content-Type","text/event-stream")
+		_,_ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"live \"}}]}\n\n"))
+		_,_ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"text\"}}]}\n\n"))
+		_,_ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	provider := providerservice.NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(),"providers.json")),
+		testCredentials{},nil,usageledger.New(),executionpolicy.Default(),
+	)
+	if err := provider.ServiceStartup(context.Background(),application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _,err := provider.SaveProvider(providerservice.SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+
+	store,err := conversationstore.Open(filepath.Join(t.TempDir(),"conversations.db"))
+	if err != nil { t.Fatal(err) }
+	service := New(store,provider)
+	var eventNames []string
+	var eventChunks []string
+	service.SetStreamEmitter(func(name string, data any) {
+		eventNames = append(eventNames,name)
+		payload,ok := data.(map[string]string)
+		if !ok { t.Errorf("event payload type = %T",data); return }
+		if payload["requestId"] != "stream-test" { t.Errorf("request ID = %q",payload["requestId"]) }
+		eventChunks = append(eventChunks,payload["chunk"])
+	})
+
+	result,err := service.SendMessage("stream-test","","test","model-a","Stream this.",true)
+	if err != nil { t.Fatal(err) }
+	if result.Status != "generated" { t.Fatalf("result = %#v",result) }
+	if strings.Join(eventChunks,"") != "live text" || len(eventNames) != 2 {
+		t.Fatalf("events = %#v, chunks = %#v",eventNames,eventChunks)
+	}
+	if len(result.Conversation.Messages) != 2 || result.Conversation.Messages[1].Content != "live text" {
+		t.Fatalf("saved conversation = %#v",result.Conversation)
+	}
+	_ = store.Close()
+}
+
 func TestSendMessageApprovalAndLocalRestore(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" { http.NotFound(w,r); return }
