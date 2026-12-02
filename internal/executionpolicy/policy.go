@@ -71,7 +71,7 @@ func (p PolicyOverride) Validate() error {
 	if p.MaxRequests != nil && *p.MaxRequests <= 0 {
 		return ErrInvalidPolicy
 	}
-	if p.MaxTokens != nil && *p.MaxTokens < 0 {
+	if p.MaxTokens != nil && *p.MaxTokens <= 0 {
 		return ErrInvalidPolicy
 	}
 	return validateCostLimit(p.MaxEstimatedCost)
