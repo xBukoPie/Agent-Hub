@@ -40,7 +40,11 @@ func (s *Service) PreviewSkillInstructions(agentID string, scope skills.Scope, s
 	if err := skills.ValidateAgentID(agentID); err != nil {
 		return SkillPreview{}, err
 	}
-	item, err := s.findSkill(scope, agentID, skillName)
+
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+
+	item, index, registry, err := s.findSkillLocked(scope, agentID, skillName)
 	if err != nil {
 		return SkillPreview{}, err
 	}
@@ -49,15 +53,28 @@ func (s *Service) PreviewSkillInstructions(agentID string, scope skills.Scope, s
 	}
 	metadata, instructions, checksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
 	if err != nil {
+		if item.Trust == skills.TrustReviewed {
+			if resetErr := s.persistUnreviewed(registry, index, item); resetErr != nil {
+				return SkillPreview{}, fmt.Errorf("skill package could not be read (%v); failed to reset trust: %w", err, resetErr)
+			}
+		}
 		return SkillPreview{}, err
 	}
 	if !reflect.DeepEqual(metadata, item.Metadata) {
+		if item.Trust == skills.TrustReviewed {
+			if resetErr := s.persistUnreviewed(registry, index, item); resetErr != nil {
+				return SkillPreview{}, resetErr
+			}
+		}
 		return SkillPreview{}, errors.New("skill metadata changed; refresh installed skills before reviewing")
 	}
+
 	trust := item.Trust
 	if trust == skills.TrustReviewed && item.Checksum != checksum {
-		// The current package no longer matches the reviewed snapshot. Present
-		// it as unreviewed so the user must explicitly review the new content.
+		item, err = s.persistUnreviewed(registry, index, item)
+		if err != nil {
+			return SkillPreview{}, err
+		}
 		trust = skills.TrustUnreviewed
 	}
 	return SkillPreview{
@@ -158,6 +175,19 @@ func (s *Service) LoadSkillInstructions(agentID string, scope skills.Scope, skil
 		Metadata: metadata, Scope: item.Scope, AgentID: item.AgentID,
 		Instructions: instructions, Checksum: checksum,
 	}, nil
+}
+
+func (s *Service) persistUnreviewed(registry skills.Registry, index int, item skills.InstalledSkill) (skills.InstalledSkill, error) {
+	item.Trust = skills.TrustUnreviewed
+	item.Checksum = ""
+	registry.Skills[index] = item
+	if err := s.store.SaveRegistry(registry); err != nil {
+		return skills.InstalledSkill{}, fmt.Errorf("persist skill trust reset: %w", err)
+	}
+	s.mu.Lock()
+	s.registry = registry
+	s.mu.Unlock()
+	return item, nil
 }
 
 func (s *Service) findSkill(scope skills.Scope, agentID, skillName string) (skills.InstalledSkill, error) {
