@@ -166,17 +166,23 @@ func readSkillMetadataFile(path, directoryName string) (Metadata, error) {
 
 	reader := bufio.NewReaderSize(file, 4096)
 	var frontmatter bytes.Buffer
+	lineNumber := 0
 	for {
 		line, readErr := reader.ReadSlice('\n')
 		if frontmatter.Len()+len(line) > maxFrontmatterSize {
 			return Metadata{}, fmt.Errorf("%w: frontmatter exceeds %d bytes", ErrInvalidSkillFile, maxFrontmatterSize)
 		}
+		marker := strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
+		if lineNumber == 0 && marker != "---" {
+			return Metadata{}, fmt.Errorf("%w: YAML frontmatter must start with ---", ErrInvalidSkillFile)
+		}
 		_, _ = frontmatter.Write(line)
-		if strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r") == "---" {
+		lineNumber++
+		if lineNumber > 1 && marker == "---" {
 			break
 		}
 		if readErr != nil && readErr != bufio.ErrBufferFull {
-			return Metadata{}, fmt.Errorf("%w: incomplete YAML frontmatter", ErrInvalidSkillFile)
+			return Metadata{}, fmt.Errorf("%w: YAML frontmatter has no closing ---", ErrInvalidSkillFile)
 		}
 	}
 
