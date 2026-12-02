@@ -59,6 +59,51 @@ export type Health = {
   timestamp: string;
 };
 
+export type SkillScope = 'global' | 'agent';
+export type SkillTrust = 'unreviewed' | 'reviewed' | 'blocked';
+export type InstalledSkill = {
+  metadata: {
+    name: string;
+    description: string;
+    license?: string;
+    compatibility?: string;
+    metadata?: Record<string, string>;
+    allowedTools?: string[];
+  };
+  scope: SkillScope;
+  agentId?: string;
+  root: string;
+  source?: string;
+  version?: string;
+  revision?: string;
+  checksum?: string;
+  trust: SkillTrust;
+  installedAt: string;
+};
+export type AgentSkillAssignments = {
+  agentId: string;
+  globalEnabled?: Record<string, boolean>;
+  localEnabled?: Record<string, boolean>;
+};
+
+const skillService = 'github.com/xBukoPie/Agent-Hub/internal/skillservice.Service';
+
+export async function listInstalledSkills(): Promise<InstalledSkill[]> {
+  return await Call.ByName(`${skillService}.ListInstalledSkills`) as InstalledSkill[];
+}
+
+export async function getAgentSkills(agentId: string): Promise<InstalledSkill[]> {
+  return await Call.ByName(`${skillService}.GetAgentSkills`, agentId) as InstalledSkill[];
+}
+
+export async function setGlobalSkillEnabled(agentId: string, skillName: string, enabled: boolean): Promise<AgentSkillAssignments> {
+  return await Call.ByName(`${skillService}.SetGlobalSkillEnabled`, agentId, skillName, enabled) as AgentSkillAssignments;
+}
+
+export async function setAgentSkillEnabled(agentId: string, skillName: string, enabled: boolean): Promise<AgentSkillAssignments> {
+  return await Call.ByName(`${skillService}.SetAgentSkillEnabled`, agentId, skillName, enabled) as AgentSkillAssignments;
+}
+
 const service = 'github.com/xBukoPie/Agent-Hub/internal/appservice.Service';
 
 export async function getHealth(): Promise<Health> {
