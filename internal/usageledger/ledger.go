@@ -247,8 +247,6 @@ func (l *Ledger) Records(start, end time.Time) ([]Record, error) {
 	return out, nil
 }
 
-// EffectiveRecords omits estimates that have been superseded by provider-reported
-// actual usage, matching the records counted by Snapshot.
 // ReserveEstimate evaluates and durably appends an estimate while holding the
 // ledger lock. This prevents concurrent tool invocations from both passing the
 // same request/token/cost ceiling before either reservation becomes visible.
@@ -320,6 +318,8 @@ func (l *Ledger) ReserveEstimate(policy executionpolicy.Policy, start, end time.
 	return decision, nil
 }
 
+// EffectiveRecords omits estimates that have been superseded by provider-reported
+// actual usage, matching the records counted by Snapshot.
 func (l *Ledger) EffectiveRecords(start, end time.Time) ([]Record, error) {
 	records, err := l.Records(start, end)
 	if err != nil {
