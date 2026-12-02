@@ -247,6 +247,16 @@ func (l *Ledger) Records(start, end time.Time) ([]Record, error) {
 	return out, nil
 }
 
+// EffectiveRecords omits estimates that have been superseded by provider-reported
+// actual usage, matching the records counted by Snapshot.
+func (l *Ledger) EffectiveRecords(start, end time.Time) ([]Record, error) {
+	records, err := l.Records(start, end)
+	if err != nil {
+		return nil, err
+	}
+	return effectiveRecords(records), nil
+}
+
 func (l *Ledger) Snapshot(start, end time.Time) (Totals, error) {
 	records, err := l.Records(start, end)
 	if err != nil {
