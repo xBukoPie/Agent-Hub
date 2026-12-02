@@ -618,7 +618,12 @@ export async function cancelToolExecution(executionId: string): Promise<boolean>
 }
 
 export function onToolExecutionUpdated(handler: (result: ToolExecutionResult) => void): () => void {
-  return Events.On('tool:execution:updated', (event) => {
-    handler(event.data as ToolExecutionResult);
-  });
+  try {
+    return Events.On('tool:execution:updated', (event) => {
+      handler(event.data as ToolExecutionResult);
+    });
+  } catch {
+    // Browser preview does not provide the desktop event bridge.
+    return () => {};
+  }
 }
