@@ -72,6 +72,14 @@ func TestResolveRejectsIncompatibleCostUnits(t *testing.T) {
 	}
 }
 
+func TestResolveRejectsZeroRequestOverride(t *testing.T) {
+	global := Default()
+	project := &PolicyOverride{MaxRequests: intPtr(0)}
+	if _, err := Resolve(global, project, nil); !errors.Is(err, ErrInvalidPolicy) {
+		t.Fatalf("error = %v, want ErrInvalidPolicy", err)
+	}
+}
+
 func TestResolveRejectsInvalidPolicy(t *testing.T) {
 	global := Default()
 	project := &PolicyOverride{MaxTokens: intPtr(-1)}
