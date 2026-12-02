@@ -1205,7 +1205,8 @@
               <label for="skills-agent-id">Agent ID</label>
               <input id="skills-agent-id" bind:value={skillAgentId} maxlength="128" placeholder="e.g. agent-a" />
               <button class="subtle-button" disabled={!backendAvailable || skillsLoading || !skillAgentId.trim()} onclick={() => void loadSkillData()}>{skillsLoading ? 'Loading…' : 'Load assignments'}</button>
-            </div>            <div class="skills-agent-picker skill-import-row">
+            </div>
+            <div class="skills-agent-picker skill-import-row">
               <label for="skill-import-path">Local skill folder</label>
               <input id="skill-import-path" bind:value={skillImportPath} placeholder="Paste folder path containing SKILL.md" />
               <select aria-label="Installation scope" bind:value={skillImportScope}>
