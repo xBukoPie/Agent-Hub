@@ -1946,7 +1946,12 @@
                           <div class="chat-message-media-item">
                             <span title={asset.name}>{#if asset.kind === 'audio'}<FileAudio size={14} />{:else}<Video size={14} />{/if} {asset.name}</span>
                             {#if mediaSources[asset.id]}
-                              {#if asset.kind === 'audio'}<audio controls preload="metadata" src={mediaSources[asset.id]}></audio>{:else}<video controls preload="metadata" src={mediaSources[asset.id]}></video>{/if}
+                              {#if asset.kind === 'audio'}
+                                <audio controls preload="metadata" src={mediaSources[asset.id]}></audio>
+                              {:else}
+                                <!-- svelte-ignore a11y_media_has_caption: Imported local videos do not currently include caption tracks; do not fabricate captions. -->
+                                <video controls preload="metadata" src={mediaSources[asset.id]} aria-label={asset.name}></video>
+                              {/if}
                             {:else}
                               <small>Local media preview unavailable</small>
                             {/if}
@@ -2025,7 +2030,12 @@
                       <div class="composer-audio-heading">{#if item.asset.kind === 'audio'}<FileAudio size={15} />{:else}<Video size={15} />{/if}<span title={item.asset.name}>{item.asset.name}</span><small>{(item.asset.sizeBytes / (1024 * 1024)).toFixed(1)} MB</small>
                         <button type="button" aria-label="Remove {item.asset.name}" onclick={() => removeSelectedMedia(item.asset.id)} disabled={chatBusy}><X size={13} /></button>
                       </div>
-                      {#if item.asset.kind === 'audio'}<audio controls preload="metadata" src={item.previewURL}></audio>{:else}<video controls preload="metadata" src={item.previewURL}></video>{/if}
+                      {#if item.asset.kind === 'audio'}
+                        <audio controls preload="metadata" src={item.previewURL}></audio>
+                      {:else}
+                        <!-- svelte-ignore a11y_media_has_caption: Imported local videos do not currently include caption tracks; do not fabricate captions. -->
+                        <video controls preload="metadata" src={item.previewURL} aria-label={item.asset.name}></video>
+                      {/if}
                     </div>
                   {/each}
                 </div>
