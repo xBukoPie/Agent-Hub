@@ -214,7 +214,7 @@ func (s *Service) GetUsageOverview(window string) (UsageOverview, error) {
 	if err != nil {
 		return UsageOverview{}, err
 	}
-	records, err := s.ledger.Records(start, end)
+	records, err := s.ledger.EffectiveRecords(start, end)
 	if err != nil {
 		return UsageOverview{}, err
 	}
