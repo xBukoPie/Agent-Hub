@@ -102,6 +102,8 @@ export type SkillInstructions = {
 export type SkillUpdateFileChange = {
   path: string;
   status: 'added' | 'removed' | 'modified';
+  hadOld: boolean;
+  hasNew: boolean;
   oldSize?: number;
   newSize?: number;
   oldText?: string;
