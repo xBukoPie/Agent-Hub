@@ -36,7 +36,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	applicationService := appservice.New(config.NewStore(settingsPath), logger)
+	settingsStore := config.NewStore(settingsPath)
+	applicationService := appservice.New(settingsStore, logger)
 
 	providerConfigPath, err := providerconfig.DefaultPath()
 	if err != nil {
@@ -56,6 +57,7 @@ func main() {
 		usageLedger,
 		executionpolicy.Default(),
 	)
+	providerService.SetSettingsStore(settingsStore)
 
 	app := application.New(application.Options{
 		Name:        "Agent Hub",
