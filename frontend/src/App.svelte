@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -156,6 +156,7 @@
   let selectedTaskAgentId = '';
   let taskPrompt = '';
   let agentTaskBusy = false;
+  let agentTaskApprovalBusy = false;
   let activeAgentTaskId = '';
   let agentTaskStream = '';
   let agentTaskResult: AgentTaskResult | null = null;
@@ -627,6 +628,37 @@
       if (!requested) agentTaskError = 'The task has already completed.';
     } catch (error) {
       agentTaskError = error instanceof Error ? error.message : 'Could not cancel the agent task.';
+    }
+  }
+
+  async function approvePendingToolTask() {
+    if (!agentTaskResult?.taskId || agentTaskApprovalBusy) return;
+    agentTaskApprovalBusy = true;
+    agentTaskError = '';
+    try {
+      agentTaskResult = await approveToolTask(agentTaskResult.taskId);
+      if (agentTaskResult.status === 'generated') taskPrompt = '';
+      else if (agentTaskResult.status !== 'approval_required') agentTaskError = agentTaskResult.message;
+    } catch (error) {
+      agentTaskError = error instanceof Error ? error.message : 'Could not resume the approved tool task.';
+    } finally {
+      agentTaskApprovalBusy = false;
+      await loadTaskHistory();
+    }
+  }
+
+  async function rejectPendingToolTask() {
+    if (!agentTaskResult?.taskId || agentTaskApprovalBusy) return;
+    agentTaskApprovalBusy = true;
+    agentTaskError = '';
+    try {
+      agentTaskResult = await rejectToolTask(agentTaskResult.taskId);
+      agentTaskError = '';
+    } catch (error) {
+      agentTaskError = error instanceof Error ? error.message : 'Could not reject the pending tool call.';
+    } finally {
+      agentTaskApprovalBusy = false;
+      await loadTaskHistory();
     }
   }
 
@@ -1559,6 +1591,13 @@
             {#if agentTaskResult}
               <div class="agent-task-result"><div class="section-toolbar"><span>TASK RESULT · {agentTaskResult.status.toUpperCase()}</span><small>{agentTaskResult.agentName} · {agentTaskResult.providerId}/{agentTaskResult.modelId}</small></div>
                 {#if agentTaskResult.output}<pre class="skill-instructions agent-task-output">{agentTaskResult.output}</pre>{:else if agentTaskResult.partialOutput}<pre class="skill-instructions agent-task-output">{agentTaskResult.partialOutput}</pre>{:else}<p>{agentTaskResult.message}</p>{/if}
+                {#if agentTaskResult.status === 'approval_required'}
+                  <div class="skill-preview-actions">
+                    <button class="primary-action" disabled={agentTaskApprovalBusy} onclick={() => void approvePendingToolTask()}>{agentTaskApprovalBusy ? 'Resuming…' : 'Approve tool & resume'}</button>
+                    <button class="subtle-button" disabled={agentTaskApprovalBusy} onclick={() => void rejectPendingToolTask()}>Reject tool call</button>
+                  </div>
+                  <small>Approval applies only to the pending tool call. The backend rechecks permissions and policy before execution.</small>
+                {/if}
                 <div class="skill-preview-meta"><span>{agentTaskResult.inputTokens ?? 0} INPUT TOKENS</span><span>{agentTaskResult.outputTokens ?? 0} OUTPUT TOKENS</span><span>{agentTaskResult.skills.length} SKILLS ACTIVATED</span></div>
                 {#if agentTaskResult.toolExecutions?.length}
                   <div class="tool-execution-trace"><span class="panel-kicker">TOOL EXECUTION</span>{#each agentTaskResult.toolExecutions as execution}<div class="tool-execution-trace-row"><strong>{execution.toolId}</strong><span class="task-status {execution.status}">{taskStatusLabel(execution.status)}</span>{#if execution.durationMillis !== undefined}<small>{execution.durationMillis} ms</small>{/if}</div>{/each}</div>
