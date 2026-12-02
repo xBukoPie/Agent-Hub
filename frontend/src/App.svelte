@@ -583,7 +583,7 @@
         skillPreview.scope === preview.scope &&
         skillPreview.agentId === preview.agentId &&
         skillPreview.metadata.name === preview.metadata.name;
-      if (stillShowingSameSkill && (!current || current.trust !== 'reviewed')) {
+      if (skillPreview && stillShowingSameSkill && (!current || current.trust !== 'reviewed')) {
         skillPreview = { ...skillPreview, trust: current?.trust ?? 'unreviewed' };
         loadedSkillInstructions = null;
         skillResources = [];
