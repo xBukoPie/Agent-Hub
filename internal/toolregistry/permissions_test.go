@@ -1,7 +1,6 @@
 package toolregistry
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,5 +34,4 @@ func TestPermissionStoreRejectsMalformedOrUnsupportedDocument(t *testing.T) {
 	if _, err := OpenPermissionStore(path); err == nil {
 		t.Fatal("unsupported permission schema should fail closed")
 	}
-	if !errors.Is(os.ErrNotExist, os.ErrNotExist) { t.Fatal("unreachable") }
 }
