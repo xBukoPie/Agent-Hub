@@ -2,7 +2,6 @@ package agentruntime
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,7 +10,6 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
-	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
 	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
@@ -113,8 +111,6 @@ func TestRunTaskRejectsModelRequestedToolOutsideGrantedCatalog(t *testing.T) {
 }
 
 func TestRunTaskStopsWhenToolRequiresApproval(t *testing.T) {
-	toolService := newCalculatorToolService(t)
-	if err := toolService.SetAgentToolPermission("research-agent", "utility.calculator", true); err != nil { t.Fatal(err) }
 	policy := executionpolicy.Default()
 	policy.Mode = executionpolicy.ModeApproval
 	// A calculator is read-only, but approval mode requires explicit approval.
@@ -145,6 +141,4 @@ func TestRunTaskStopsWhenToolRequiresApproval(t *testing.T) {
 		result.ToolExecutions[0].Status != "approval_required" {
 		t.Fatalf("approval gate was bypassed: %#v", result)
 	}
-	_ = json.Valid
-	_ = skillservice.AgentSkillContext{}
 }
