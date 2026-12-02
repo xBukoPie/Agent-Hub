@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/xBukoPie/Agent-Hub/internal/skills"
@@ -29,6 +30,9 @@ type ProfileTaskService struct {
 	profiles *ProfileStore
 	runtime *Service
 	history *TaskHistoryStore
+	mu sync.Mutex
+	wg sync.WaitGroup
+	closed bool
 }
 
 func NewProfileTaskService(profiles *ProfileStore, runtime *Service, history *TaskHistoryStore) *ProfileTaskService {
@@ -46,10 +50,14 @@ func (s *ProfileTaskService) ServiceShutdown() error {
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
 	var shutdownErr error
 	if s.runtime != nil {
 		shutdownErr = s.runtime.ServiceShutdown()
 	}
+	s.wg.Wait()
 	if s.history != nil {
 		shutdownErr = errors.Join(shutdownErr, s.history.Close())
 	}
@@ -60,6 +68,15 @@ func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult,
 	if s == nil || s.profiles == nil || s.runtime == nil || s.history == nil {
 		return TaskResult{}, errors.New("profile task service is unavailable")
 	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return TaskResult{}, errors.New("profile task service is shutting down")
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	defer s.wg.Done()
+
 	agentID := strings.TrimSpace(input.AgentID)
 	if err := skills.ValidateAgentID(agentID); err != nil {
 		return TaskResult{}, errors.New("a valid saved agent profile ID is required")
