@@ -79,7 +79,7 @@ func TestProfileTaskServiceRequiresResolvedModelAndExistingProfile(t *testing.T)
 	if !errors.Is(err, ErrAgentProfileNotFound) { t.Fatalf("expected missing profile error, got %v", err) }
 }
 
-func TestProfileTaskServiceDoesNotAcceptCallerSkillOverrides(t *testing.T) {
+type recordingSkillPreparer struct { names []string }\n\nfunc (r *recordingSkillPreparer) PrepareAgentSkillContext(agentID string, names []string) (skillservice.AgentSkillContext, error) {\n\tr.names = append([]string(nil), names...)\n\treturn skillservice.AgentSkillContext{AgentID: agentID, Skills: []skillservice.AgentSkillContextItem{}}, nil\n}\n\nfunc TestProfileTaskServiceUsesOnlySavedSkillAssignments(t *testing.T) {
 	store := NewProfileStore(filepath.Join(t.TempDir(), "agents.json"))
 	_, err := store.Save(AgentProfile{ID: "minimal", Name: "Minimal", ProviderID: "p", ModelID: "m"})
 	if err != nil { t.Fatal(err) }
