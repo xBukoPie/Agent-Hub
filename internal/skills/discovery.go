@@ -1,10 +1,10 @@
 package skills
 
 import (
-	"errors"
-	"fmt"
 	"bufio"
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
