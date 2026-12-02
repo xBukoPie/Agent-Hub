@@ -79,6 +79,8 @@ export type InstalledSkill = {
   checksum?: string;
   trust: SkillTrust;
   installedAt: string;
+  updatedAt?: string;
+  pendingUpdate?: { metadata: InstalledSkill['metadata']; checksum: string; revision: string; stagedAt: string };
 };
 export type SkillPreview = {
   metadata: InstalledSkill['metadata'];
@@ -97,6 +99,30 @@ export type SkillInstructions = {
   checksum: string;
 };
 
+export type SkillUpdateFileChange = {
+  path: string;
+  status: 'added' | 'removed' | 'modified';
+  oldSize?: number;
+  newSize?: number;
+  oldText?: string;
+  newText?: string;
+  textOmitted?: boolean;
+};
+
+export type SkillUpdatePreview = {
+  metadata: InstalledSkill['metadata'];
+  proposedMetadata: InstalledSkill['metadata'];
+  scope: SkillScope;
+  agentId?: string;
+  currentInstructions: string;
+  proposedInstructions: string;
+  currentChecksum: string;
+  checksum: string;
+  revision: string;
+  stagedAt: string;
+  files: SkillUpdateFileChange[];
+};
+
 export type AgentSkillAssignments = {
   agentId: string;
   globalEnabled?: Record<string, boolean>;
@@ -111,6 +137,22 @@ export async function importSkillFromZIP(archivePath: string, scope: SkillScope,
 
 export async function importSkillFromGitHub(repositoryURL: string, ref: string, scope: SkillScope, agentId: string): Promise<InstalledSkill> {
   return await Call.ByName(`${skillService}.ImportSkillFromGitHub`, repositoryURL, ref, scope, agentId) as InstalledSkill;
+}
+
+export async function stageSkillUpdate(agentId: string, scope: SkillScope, skillName: string): Promise<SkillUpdatePreview> {
+  return await Call.ByName(`${skillService}.StageSkillUpdate`, agentId, scope, skillName) as SkillUpdatePreview;
+}
+
+export async function getStagedSkillUpdate(agentId: string, scope: SkillScope, skillName: string): Promise<SkillUpdatePreview> {
+  return await Call.ByName(`${skillService}.GetStagedSkillUpdate`, agentId, scope, skillName) as SkillUpdatePreview;
+}
+
+export async function applyStagedSkillUpdate(agentId: string, scope: SkillScope, skillName: string, checksum: string): Promise<InstalledSkill> {
+  return await Call.ByName(`${skillService}.ApplyStagedSkillUpdate`, agentId, scope, skillName, checksum) as InstalledSkill;
+}
+
+export async function discardStagedSkillUpdate(agentId: string, scope: SkillScope, skillName: string): Promise<void> {
+  await Call.ByName(`${skillService}.DiscardStagedSkillUpdate`, agentId, scope, skillName);
 }
 export async function installSkillFromDirectory(sourcePath: string, scope: SkillScope, agentId: string): Promise<InstalledSkill> {
   return await Call.ByName(`${skillService}.InstallSkillFromDirectory`, sourcePath, scope, agentId) as InstalledSkill;
