@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendAutoChatMessage, cancelChatMessage, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -75,6 +75,9 @@
   let chatStreamStarted = false;
   let chatError = '';
   let composer = '';
+  let selectedImages: ImageAttachment[] = [];
+  let imageInput: HTMLInputElement | undefined;
+  let imageReadBusy = false;
   let notice = '';
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let compactMode = false;
@@ -1332,9 +1335,73 @@
     }
   }
 
+
+  function selectedChatModel(): ProviderModel | undefined {
+    if (!selectedProviderId || selectedProviderId === '__auto__' || !selectedModelId) return undefined;
+    return (providerModelsById[selectedProviderId] ?? []).find((model) => model.ref.id === selectedModelId);
+  }
+
+  function canAttachImages(): boolean {
+    const model = selectedChatModel();
+    return !!model?.capabilityDetails?.some((detail) =>
+      detail.operation === 'image-understanding' &&
+      detail.direction === 'input' &&
+      detail.modality === 'image' &&
+      (detail.verification === 'declared' || detail.verification === 'verified')
+    );
+  }
+
+  async function handleImageSelection(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length) return;
+    if (!canAttachImages()) {
+      chatError = 'Select a model with an explicit image-understanding capability declaration before attaching images.';
+      return;
+    }
+    if (selectedImages.length + files.length > 4) {
+      chatError = 'Attach no more than 4 images per message.';
+      return;
+    }
+    imageReadBusy = true;
+    chatError = '';
+    try {
+      const next = [...selectedImages];
+      for (const file of files) {
+        if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+          throw new Error('Only PNG, JPEG, WebP, and GIF images are supported.');
+        }
+        if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+          throw new Error('Each image must be between 1 byte and 5 MB.');
+        }
+        const currentBytes = next.reduce((total, item) => total + Math.max(0, Math.floor((item.dataUrl.length - item.dataUrl.indexOf(',') - 1) * 3 / 4)), 0);
+        if (currentBytes + file.size > 10 * 1024 * 1024) {
+          throw new Error('Combined image size must be 10 MB or smaller.');
+        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read image file.'));
+          reader.onerror = () => reject(new Error('Could not read image file.'));
+          reader.readAsDataURL(file);
+        });
+        next.push({ name: file.name.slice(0, 180), mimeType: file.type, dataUrl });
+      }
+      selectedImages = next;
+    } catch (error) {
+      chatError = error instanceof Error ? error.message : 'Could not attach the selected images.';
+    } finally {
+      imageReadBusy = false;
+    }
+  }
+
+  function removeSelectedImage(index: number) {
+    selectedImages = selectedImages.filter((_, itemIndex) => itemIndex !== index);
+  }
+
   async function submitDraft() {
     const value = composer.trim();
-    if (!value || chatBusy) return;
+    if ((!value && selectedImages.length === 0) || chatBusy || imageReadBusy) return;
     if (!backendAvailable) {
       chatError = 'The desktop backend is unavailable. Chat cannot run in browser preview mode.';
       return;
@@ -1346,6 +1413,7 @@
     }
     const requestProviderId = automaticRouting ? '' : selectedProviderId;
     const requestModelId = automaticRouting ? '' : selectedModelId;
+    const requestAttachments = [...selectedImages];
     chatBusy = true;
     chatStreamStarted = false;
     chatError = '';
@@ -1356,11 +1424,14 @@
       id: 'pending-' + requestId,
       role: 'user',
       content: value,
+      attachments: requestAttachments,
       createdAt: new Date().toISOString()
     };
     chatMessages = [...previousMessages, pendingUserMessage];
     try {
-      let result = await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, false);
+      let result = requestAttachments.length > 0
+        ? await sendChatMessageWithAttachments(requestId, activeConversationId, requestProviderId, requestModelId, value, requestAttachments, false)
+        : await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, false);
       if (result.status === 'approval_required') {
         chatMessages = previousMessages;
         const chosenProviderId = result.selectedProviderId || requestProviderId;
@@ -1377,9 +1448,13 @@
         chatMessages = [...previousMessages, pendingUserMessage];
         // Bind approval to the exact provider/model presented in the confirmation.
         if (automaticRouting) {
-          result = await sendAutoChatMessage(requestId, activeConversationId, chosenProviderId, chosenModelId, value, true);
+          result = requestAttachments.length > 0
+            ? await sendChatMessageWithAttachments(requestId, activeConversationId, chosenProviderId, chosenModelId, value, requestAttachments, true)
+            : await sendAutoChatMessage(requestId, activeConversationId, chosenProviderId, chosenModelId, value, true);
         } else {
-          result = await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, true);
+          result = requestAttachments.length > 0
+            ? await sendChatMessageWithAttachments(requestId, activeConversationId, requestProviderId, requestModelId, value, requestAttachments, true)
+            : await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, true);
         }
       }
       if (result.status !== 'generated') {
@@ -1407,6 +1482,7 @@
       activeConversationId = result.conversation.id;
       chatMessages = result.conversation.messages;
       composer = '';
+      selectedImages = [];
       conversations = await listConversations();
     } catch (error) {
       chatMessages = chatMessages.map((message) => message.id === 'stream-' + requestId
@@ -1599,7 +1675,14 @@
                 {#each chatMessages as message}
                   <article class:assistant-message={message.role === 'assistant'} class:user-message={message.role === 'user'} class="chat-message">
                     <span>{message.role === 'assistant' ? 'AGENT HUB' : 'YOU'}</span>
-                    <p>{message.content}</p>
+                    {#if message.attachments?.length}
+                      <div class="chat-message-images">
+                        {#each message.attachments as attachment}
+                          <img src={attachment.dataUrl} alt={attachment.name || 'Attached image'} loading="lazy" />
+                        {/each}
+                      </div>
+                    {/if}
+                    {#if message.content}<p>{message.content}</p>{/if}
                     {#if message.streaming}<small>STREAMING RESPONSE</small>{:else if message.incomplete}<small>INCOMPLETE · This response was not saved to conversation history</small>{:else if message.role === 'assistant' && (message.inputTokens || message.outputTokens)}<small>{message.inputTokens ?? 0} input · {message.outputTokens ?? 0} output tokens</small>{/if}
                   </article>
                 {/each}
@@ -1637,17 +1720,29 @@
 
             {#if chatError}<p class="chat-error" role="alert">{chatError}</p>{/if}
             <div class="composer-wrap">
+              {#if selectedImages.length > 0}
+                <div class="composer-image-list">
+                  {#each selectedImages as attachment, index}
+                    <div class="composer-image-item">
+                      <img src={attachment.dataUrl} alt={attachment.name} />
+                      <span title={attachment.name}>{attachment.name}</span>
+                      <button type="button" aria-label="Remove {attachment.name}" onclick={() => removeSelectedImage(index)} disabled={chatBusy}><X size={13} /></button>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
               <textarea bind:value={composer} rows="2" placeholder="Message Agent Hub..." aria-label="Message Agent Hub" disabled={chatBusy} onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submitDraft(); } }}></textarea>
               <div class="composer-footer">
                 <div class="composer-tools">
-                  <button class="composer-tool" aria-label="Attachments unavailable in this milestone" disabled title="File attachments are not supported yet"><Paperclip size={16} /></button>
+                  <input bind:this={imageInput} class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onchange={handleImageSelection} />
+                  <button class="composer-tool" aria-label="Attach images" title={canAttachImages() ? 'Attach images (PNG, JPEG, WebP, GIF)' : 'Choose a manually selected model that declares image understanding'} disabled={chatBusy || imageReadBusy || !canAttachImages()} onclick={() => imageInput?.click()}><Paperclip size={16} /></button>
                   <span class="composer-tool-label muted-tool"><Plug size={15} /> Tools later</span>
                   <span class="composer-tool-label muted-tool"><Bot size={15} /> Agents later</span>
                 </div>
-                <button class="send-button" disabled={chatBusy ? !activeChatRequestId : !composer.trim() || !backendAvailable} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
+                <button class="send-button" disabled={chatBusy ? !activeChatRequestId : (!composer.trim() && selectedImages.length === 0) || !backendAvailable || imageReadBusy} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
               </div>
             </div>
-            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Local history · Live provider streaming · Cancellable text generation' : 'Desktop backend required · Browser preview does not send requests'}</div>
+            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Local history · Image attachments · Live provider streaming' : 'Desktop backend required · Browser preview does not send requests'}</div>
           </div>
 
           <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Automatic or manual model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
