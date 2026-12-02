@@ -365,6 +365,8 @@ type ChatGenerationResult struct {
 	Status string `json:"status"`
 	Message string `json:"message"`
 	Text string `json:"text,omitempty"`
+	ProviderID string `json:"providerId,omitempty"`
+	ModelID string `json:"modelId,omitempty"`
 	InputTokens int `json:"inputTokens,omitempty"`
 	OutputTokens int `json:"outputTokens,omitempty"`
 }
@@ -387,6 +389,10 @@ func GenerateChatStream(s *Service, parent context.Context, providerID, modelID 
 // generateChatStream streams provider chunks when the adapter supports it.
 // Providers without the optional streaming interface retain ordinary generation.
 func (s *Service) generateChatStream(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) ChatGenerationResult {
+	return s.generateChatStreamWithCost(parent, providerID, modelID, messages, consent, onChunk, nil)
+}
+
+func (s *Service) generateChatStreamWithCost(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string), estimatedCost *usageledger.Cost) ChatGenerationResult {
 	result := ChatGenerationResult{Status:"error"}
 	if parent == nil {
 		parent = context.Background()
@@ -458,7 +464,7 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 		ID: estimateID, OccurredAt: now, ProviderID: providerID, ModelID: modelID,
 		Operation: "chat", Source: usageledger.SourceEstimate, Requests: 1,
 		InputTokens: int64(inputEstimate), OutputTokens: maxOutputTokens,
-		ExternalProvider: external, ExternalData: external,
+		ExternalProvider: external, ExternalData: external, Cost: estimatedCost,
 	}
 	policy := s.GetExecutionPolicy()
 	windowStart, windowEnd, _, windowErr := usageWindowBounds(string(policy.BudgetWindow), now)
@@ -588,6 +594,8 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 	result.Status = "generated"
 	result.Message = "Generation completed."
 	result.Text = response.Text
+	result.ProviderID = providerID
+	result.ModelID = modelID
 	result.InputTokens = response.Usage.InputTokens
 	result.OutputTokens = response.Usage.OutputTokens
 	return result
