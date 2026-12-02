@@ -13,7 +13,7 @@ import (
 func prepareStagedUpdate(t *testing.T, service *Service, root, name string) (skills.InstalledSkill, string) {
 	t.Helper()
 	currentRoot := filepath.Join(root, "global", name)
-	currentMetadata, _, currentChecksum, err := skills.LoadSkillPackage(currentRoot, name)
+	_, _, currentChecksum, err := skills.LoadSkillPackage(currentRoot, name)
 	if err != nil { t.Fatal(err) }
 	registry, err := service.store.LoadRegistry()
 	if err != nil { t.Fatal(err) }
@@ -27,7 +27,7 @@ func prepareStagedUpdate(t *testing.T, service *Service, root, name string) (ski
 	item.Revision = "main"
 	if err := os.MkdirAll(filepath.Join(item.Root, "references"), 0o700); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(filepath.Join(item.Root, "references", "guide.md"), []byte("old guide\n"), 0o600); err != nil { t.Fatal(err) }
-	currentMetadata, _, currentChecksum, err = skills.LoadSkillPackage(item.Root, name)
+	_, _, currentChecksum, err = skills.LoadSkillPackage(item.Root, name)
 	if err != nil { t.Fatal(err) }
 
 	stageRoot := service.skillUpdateStageRoot(item)
