@@ -1426,3 +1426,34 @@ html, body, #app {
   width: 100%;
   justify-content: center;
 }
+
+
+/* Agent tool execution trace */
+.tool-execution-trace {
+  display: grid;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.tool-execution-trace-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--line-soft);
+}
+.tool-execution-trace-row strong {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.tool-execution-trace-row small {
+  color: var(--text-muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
