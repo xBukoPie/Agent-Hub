@@ -130,6 +130,9 @@ func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRe
 	}
 	messages := make([]chatMessage, 0, len(request.Messages))
 	for _, message := range request.Messages {
+		if len(message.Attachments) > 0 {
+			return modelgateway.GenerateResponse{}, errors.New("Cloudflare Workers AI adapter does not currently support image attachments")
+		}
 		messages = append(messages, chatMessage{Role: string(message.Role), Content: message.Content})
 	}
 	body := chatCompletionRequest{
