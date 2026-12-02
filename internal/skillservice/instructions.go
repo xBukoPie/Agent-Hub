@@ -54,9 +54,15 @@ func (s *Service) PreviewSkillInstructions(agentID string, scope skills.Scope, s
 	if !reflect.DeepEqual(metadata, item.Metadata) {
 		return SkillPreview{}, errors.New("skill metadata changed; refresh installed skills before reviewing")
 	}
+	trust := item.Trust
+	if trust == skills.TrustReviewed && item.Checksum != checksum {
+		// The current package no longer matches the reviewed snapshot. Present
+		// it as unreviewed so the user must explicitly review the new content.
+		trust = skills.TrustUnreviewed
+	}
 	return SkillPreview{
 		Metadata: metadata, Scope: item.Scope, AgentID: item.AgentID,
-		Trust: item.Trust, Instructions: instructions, Checksum: checksum,
+		Trust: trust, Instructions: instructions, Checksum: checksum,
 	}, nil
 }
 
@@ -125,6 +131,15 @@ func (s *Service) LoadSkillInstructions(agentID string, scope skills.Scope, skil
 
 	metadata, instructions, checksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
 	if err != nil {
+		item.Trust = skills.TrustUnreviewed
+		item.Checksum = ""
+		registry.Skills[index] = item
+		if saveErr := s.store.SaveRegistry(registry); saveErr != nil {
+			return SkillInstructions{}, fmt.Errorf("skill package is unsafe or unreadable (%v); additionally failed to persist trust reset: %w", err, saveErr)
+		}
+		s.mu.Lock()
+		s.registry = registry
+		s.mu.Unlock()
 		return SkillInstructions{}, err
 	}
 	if checksum != item.Checksum || !reflect.DeepEqual(metadata, item.Metadata) {
