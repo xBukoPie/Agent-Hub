@@ -119,7 +119,7 @@ func OpenTaskHistoryStore(path string) (*TaskHistoryStore, error) {
 			return fail(fmt.Errorf("initialize agent task history: %w", err))
 		}
 	}
-	if err := ensureTaskHistoryColumn(db, "tool_executions_json", "TEXT NOT NULL DEFAULT '[]'"); err != nil {
+	if err := ensureTaskHistoryColumn(db, "tool_executions_json"); err != nil {
 		return fail(fmt.Errorf("migrate agent task tool trace history: %w", err))
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
@@ -424,7 +424,7 @@ func scanTaskSummary(row taskSummaryScanner) (TaskHistorySummary, error) {
 }
 
 
-func ensureTaskHistoryColumn(db *sql.DB, columnName, definition string) error {
+func ensureTaskHistoryColumn(db *sql.DB, columnName string) error {
 	rows, err := db.Query("PRAGMA table_info(agent_tasks)")
 	if err != nil { return err }
 	found := false
