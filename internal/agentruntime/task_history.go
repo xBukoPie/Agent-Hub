@@ -47,6 +47,7 @@ type TaskHistoryRecord struct {
 	Output string `json:"output,omitempty"`
 	PartialOutput string `json:"partialOutput,omitempty"`
 	Skills []SkillActivation `json:"skills"`
+	ToolExecutions []ToolExecutionSummary `json:"toolExecutions"`
 	Events []TaskHistoryEvent `json:"events"`
 }
 
@@ -93,6 +94,7 @@ func OpenTaskHistoryStore(path string) (*TaskHistoryStore, error) {
 			output TEXT NOT NULL DEFAULT '',
 			partial_output TEXT NOT NULL DEFAULT '',
 			skills_json TEXT NOT NULL DEFAULT '[]',
+			tool_executions_json TEXT NOT NULL DEFAULT '[]',
 			input_tokens INTEGER NOT NULL DEFAULT 0,
 			output_tokens INTEGER NOT NULL DEFAULT 0,
 			created_at TEXT NOT NULL,
@@ -116,6 +118,9 @@ func OpenTaskHistoryStore(path string) (*TaskHistoryStore, error) {
 		if _, err := db.Exec(statement); err != nil {
 			return fail(fmt.Errorf("initialize agent task history: %w", err))
 		}
+	}
+	if err := ensureTaskHistoryColumn(db, "tool_executions_json", "TEXT NOT NULL DEFAULT '[]'"); err != nil {
+		return fail(fmt.Errorf("migrate agent task tool trace history: %w", err))
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		return fail(fmt.Errorf("restrict agent task history permissions: %w", err))
@@ -219,6 +224,10 @@ func (s *TaskHistoryStore) Finish(taskID string, result TaskResult, runErr error
 	if err != nil {
 		return fmt.Errorf("encode task skill provenance: %w", err)
 	}
+	toolExecutionsJSON, err := json.Marshal(result.ToolExecutions)
+	if err != nil {
+		return fmt.Errorf("encode task tool execution trace: %w", err)
+	}
 	now := time.Now().UTC()
 	finished := result.FinishedAt
 	if finished.IsZero() {
@@ -230,9 +239,9 @@ func (s *TaskHistoryStore) Finish(taskID string, result TaskResult, runErr error
 	}
 	defer tx.Rollback()
 	update, err := tx.Exec(`UPDATE agent_tasks SET status=?,message=?,output=?,partial_output=?,
-		skills_json=?,input_tokens=?,output_tokens=?,updated_at=?,finished_at=?
+		skills_json=?,tool_executions_json=?,input_tokens=?,output_tokens=?,updated_at=?,finished_at=?
 		WHERE task_id=? AND status='running'`,
-		status, message, result.Output, result.PartialOutput, string(skillsJSON),
+		status, message, result.Output, result.PartialOutput, string(skillsJSON), string(toolExecutionsJSON),
 		result.InputTokens, result.OutputTokens, now.Format(time.RFC3339Nano),
 		finished.UTC().Format(time.RFC3339Nano), taskID,
 	)
@@ -290,14 +299,14 @@ func (s *TaskHistoryStore) Get(taskID string) (TaskHistoryRecord, error) {
 		return TaskHistoryRecord{}, ErrTaskHistoryNotFound
 	}
 	row := s.db.QueryRow(`SELECT task_id,agent_id,agent_name,provider_id,model_id,task_text,status,message,
-		input_tokens,output_tokens,created_at,updated_at,started_at,finished_at,output,partial_output,skills_json
+		input_tokens,output_tokens,created_at,updated_at,started_at,finished_at,output,partial_output,skills_json,tool_executions_json
 		FROM agent_tasks WHERE task_id=?`, taskID)
 	var item TaskHistoryRecord
-	var created, updated, started, finished, skillsJSON string
+	var created, updated, started, finished, skillsJSON, toolExecutionsJSON string
 	err := row.Scan(
 		&item.TaskID, &item.AgentID, &item.AgentName, &item.ProviderID, &item.ModelID, &item.Task,
 		&item.Status, &item.Message, &item.InputTokens, &item.OutputTokens,
-		&created, &updated, &started, &finished, &item.Output, &item.PartialOutput, &skillsJSON,
+		&created, &updated, &started, &finished, &item.Output, &item.PartialOutput, &skillsJSON, &toolExecutionsJSON,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TaskHistoryRecord{}, ErrTaskHistoryNotFound
@@ -317,6 +326,10 @@ func (s *TaskHistoryStore) Get(taskID string) (TaskHistoryRecord, error) {
 		return TaskHistoryRecord{}, fmt.Errorf("decode task skill provenance: %w", err)
 	}
 	if item.Skills == nil { item.Skills = []SkillActivation{} }
+	if err := json.Unmarshal([]byte(toolExecutionsJSON), &item.ToolExecutions); err != nil {
+		return TaskHistoryRecord{}, fmt.Errorf("decode task tool execution trace: %w", err)
+	}
+	if item.ToolExecutions == nil { item.ToolExecutions = []ToolExecutionSummary{} }
 	item.Events, err = s.listEvents(taskID)
 	if err != nil { return TaskHistoryRecord{}, err }
 	return item, nil
@@ -408,6 +421,29 @@ func scanTaskSummary(row taskSummaryScanner) (TaskHistorySummary, error) {
 		item.FinishedAt = &parsed
 	}
 	return item, nil
+}
+
+
+func ensureTaskHistoryColumn(db *sql.DB, columnName, definition string) error {
+	rows, err := db.Query("PRAGMA table_info(agent_tasks)")
+	if err != nil { return err }
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, columnType string
+		var notNull, primaryKey int
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == columnName { found = true }
+	}
+	if err := rows.Err(); err != nil { rows.Close(); return err }
+	if err := rows.Close(); err != nil { return err }
+	if found { return nil }
+	_, err = db.Exec("ALTER TABLE agent_tasks ADD COLUMN tool_executions_json TEXT NOT NULL DEFAULT '[]'")
+	return err
 }
 
 func appendTaskEvent(tx *sql.Tx, taskID, status, message, occurredAt string) error {
