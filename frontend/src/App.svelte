@@ -9,6 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
+  import Swarms from './lib/Swarms.svelte';
   import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
@@ -2415,25 +2416,7 @@
         </section>
 
       {:else if activePage === 'swarms'}
-        <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> COLLABORATIVE EXECUTION</div><h1>Swarm workspace</h1><p>{pageMeta.swarms.description}</p></div><button class="primary-action" onclick={() => showNotice('Swarm creation is a visual preview only.')}><Plus size={16} /> New swarm</button></div>
-          <div class="swarm-intro"><div><span class="panel-kicker">TASK COORDINATION</span><h2>One objective. Specialized agents.</h2><p>Inspect delegation, dependencies, approvals, and results from one execution view.</p></div><span class="preview-tag">NOT RUNNING</span></div>
-          <div class="swarm-board">
-            <div class="swarm-board-header"><div><span class="status-dot muted"></span><strong>Example workflow</strong><small>Illustrative structure · No agents are executing</small></div><button class="subtle-button" onclick={() => showNotice('Execution controls will be added with the Swarm Engine.')}><MoreHorizontal size={17} /> Options</button></div>
-            <div class="swarm-flow">
-              <div class="swarm-node coordinator"><span class="node-icon"><Network size={19} /></span><div><small>COORDINATOR</small><strong>Task planner</strong><span>Break down the objective</span></div><span class="node-state">PLANNED</span></div>
-              <div class="flow-connector"><span></span><i></i><span></span></div>
-              <div class="swarm-lanes">
-                <div class="swarm-node"><span class="node-icon mint"><BookOpen size={18} /></span><div><small>SUBAGENT 01</small><strong>Research</strong><span>Gather relevant context</span></div><span class="node-state">QUEUED</span></div>
-                <div class="swarm-node"><span class="node-icon blue"><GitBranch size={18} /></span><div><small>SUBAGENT 02</small><strong>Architecture</strong><span>Map system boundaries</span></div><span class="node-state">QUEUED</span></div>
-                <div class="swarm-node"><span class="node-icon amber"><Layers3 size={18} /></span><div><small>SUBAGENT 03</small><strong>Design review</strong><span>Check user experience</span></div><span class="node-state">QUEUED</span></div>
-              </div>
-              <div class="flow-merge"><span></span><i></i><span></span></div>
-              <div class="swarm-result"><Check size={17} /><div><strong>Result consolidation</strong><small>Coordinator verifies and combines the outputs</small></div><span>WAITING</span></div>
-            </div>
-          </div>
-          <div class="swarm-notes"><div><ShieldCheck size={17} /><span><strong>Human control</strong><small>Pause, approve, redirect, or cancel execution.</small></span></div><div><LockKeyhole size={17} /><span><strong>Scoped permissions</strong><small>Each subagent receives only the access it needs.</small></span></div><div><Activity size={17} /><span><strong>Visible lifecycle</strong><small>Handoffs, retries, and failures remain inspectable.</small></span></div></div>
-        </section>
+        <section class="content-page"><Swarms /></section>
 
       {:else if activePage === 'integrations'}
         <section class="content-page">

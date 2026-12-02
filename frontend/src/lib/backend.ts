@@ -845,3 +845,93 @@ export function onToolExecutionUpdated(handler: (result: ToolExecutionResult) =>
     return () => {};
   }
 }
+
+
+export type SwarmTask = {
+  id: string;
+  title: string;
+  agentId: string;
+  prompt: string;
+  dependsOn: string[];
+};
+
+export type SwarmDefinition = {
+  id: string;
+  name: string;
+  description?: string;
+  memberIds: string[];
+  tasks: SwarmTask[];
+};
+
+export type SwarmRunNode = {
+  taskId: string;
+  status: string;
+  childTaskId?: string;
+  message?: string;
+  startedAt?: string;
+  finishedAt?: string;
+};
+
+export type SwarmRun = {
+  id: string;
+  definitionId: string;
+  definitionName: string;
+  definition: SwarmDefinition;
+  status: string;
+  currentNodeId?: string;
+  message?: string;
+  nodes: SwarmRunNode[];
+  createdAt: string;
+  updatedAt: string;
+  startedAt: string;
+  finishedAt?: string;
+};
+
+export type PendingToolApproval = {
+  toolId: string;
+  toolName: string;
+  description: string;
+  arguments: string;
+};
+
+const swarmService = 'github.com/xBukoPie/Agent-Hub/internal/swarm.Service';
+
+export async function listSwarmDefinitions(): Promise<SwarmDefinition[]> {
+  return await Call.ByName(`${swarmService}.ListSwarmDefinitions`) as SwarmDefinition[];
+}
+
+export async function getSwarmDefinition(id: string): Promise<SwarmDefinition> {
+  return await Call.ByName(`${swarmService}.GetSwarmDefinition`, id) as SwarmDefinition;
+}
+
+export async function saveSwarmDefinition(definition: SwarmDefinition): Promise<SwarmDefinition> {
+  return await Call.ByName(`${swarmService}.SaveSwarmDefinition`, definition) as SwarmDefinition;
+}
+
+export async function deleteSwarmDefinition(id: string): Promise<void> {
+  await Call.ByName(`${swarmService}.DeleteSwarmDefinition`, id);
+}
+
+export async function startSwarmRun(definitionId: string): Promise<SwarmRun> {
+  return await Call.ByName(`${swarmService}.StartSwarmRun`, definitionId) as SwarmRun;
+}
+
+export async function continueSwarmRun(runId: string, approveProvider: boolean): Promise<SwarmRun> {
+  return await Call.ByName(`${swarmService}.ContinueSwarmRun`, runId, approveProvider) as SwarmRun;
+}
+
+export async function cancelSwarmRun(runId: string): Promise<SwarmRun> {
+  return await Call.ByName(`${swarmService}.CancelSwarmRun`, runId) as SwarmRun;
+}
+
+export async function getSwarmRun(runId: string): Promise<SwarmRun> {
+  return await Call.ByName(`${swarmService}.GetSwarmRun`, runId) as SwarmRun;
+}
+
+export async function listSwarmRuns(limit = 50): Promise<SwarmRun[]> {
+  return await Call.ByName(`${swarmService}.ListSwarmRuns`, limit) as SwarmRun[];
+}
+
+export async function getPendingToolApproval(taskId: string): Promise<{ pending: boolean; approval: PendingToolApproval }> {
+  return await Call.ByName(`${agentProfileTaskService}.GetPendingToolApproval`, taskId) as { pending: boolean; approval: PendingToolApproval };
+}
