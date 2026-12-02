@@ -1339,14 +1339,16 @@
   }
 
 
+  $: selectedImageCapabilityDetails = (providerModelsById[selectedProviderId] ?? [])
+    .find((model) => model.ref.id === selectedModelId)
+    ?.capabilityDetails?.filter((detail) =>
+      detail.operation === 'image-understanding' &&
+      detail.direction === 'input' &&
+      detail.modality === 'image'
+    ) ?? [];
   $: imageAttachmentEnabled = selectedProviderId === '__auto__' ||
-    !!(providerModelsById[selectedProviderId] ?? []).find((model) => model.ref.id === selectedModelId)
-      ?.capabilityDetails?.some((detail) =>
-        detail.operation === 'image-understanding' &&
-        detail.direction === 'input' &&
-        detail.modality === 'image' &&
-        (detail.verification === 'declared' || detail.verification === 'verified')
-      );
+    (selectedImageCapabilityDetails.some((detail) => detail.verification === 'declared' || detail.verification === 'verified') &&
+      !selectedImageCapabilityDetails.some((detail) => detail.verification === 'unsupported' || detail.verification === 'stale'));
 
   async function handleImageSelection(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
