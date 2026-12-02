@@ -87,3 +87,12 @@ func TestResolveRejectsInvalidPolicy(t *testing.T) {
 		t.Fatalf("error = %v, want ErrInvalidPolicy", err)
 	}
 }
+
+
+func TestValidateRejectsUnknownBudgetWindow(t *testing.T) {
+	policy := Default()
+	policy.BudgetWindow = "weekly"
+	if err := policy.Validate(); !errors.Is(err, ErrInvalidPolicy) {
+		t.Fatalf("Validate() error = %v, want ErrInvalidPolicy", err)
+	}
+}
