@@ -434,3 +434,46 @@ export async function saveAgentProfile(profile: Omit<AgentProfile, 'createdAt' |
 export async function deleteAgentProfile(agentId: string): Promise<void> {
   await Call.ByName(`${agentProfileService}.DeleteAgentProfile`, agentId);
 }
+
+
+export type ProfileTaskInput = {
+  taskId: string;
+  agentId: string;
+  task: string;
+  providerId?: string;
+  modelId?: string;
+  consent: boolean;
+};
+
+export type AgentTaskResult = {
+  taskId: string;
+  agentId: string;
+  agentName: string;
+  providerId: string;
+  modelId: string;
+  status: 'generated' | 'approval_required' | 'blocked' | 'error' | 'cancelled' | string;
+  message: string;
+  output?: string;
+  partialOutput?: string;
+  skills: Array<{
+    name: string;
+    source?: string;
+    version?: string;
+    revision?: string;
+    checksum: string;
+  }>;
+  inputTokens?: number;
+  outputTokens?: number;
+  startedAt: string;
+  finishedAt: string;
+};
+
+const agentProfileTaskService = 'github.com/xBukoPie/Agent-Hub/internal/agentruntime.ProfileTaskService';
+
+export async function runProfileTask(input: ProfileTaskInput): Promise<AgentTaskResult> {
+  return await Call.ByName(`${agentProfileTaskService}.RunProfileTask`, input) as AgentTaskResult;
+}
+
+export async function cancelProfileTask(taskId: string): Promise<boolean> {
+  return await Call.ByName(`${agentProfileTaskService}.CancelProfileTask`, taskId) as boolean;
+}
