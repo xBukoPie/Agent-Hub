@@ -498,6 +498,12 @@ func (s *Service) GenerateChatStream(parent context.Context, providerID, modelID
 	}
 	if streaming, ok := adapter.(modelgateway.StreamingProvider); ok {
 		response, err = streaming.GenerateStream(ctx, request, streamChunk)
+		if errors.Is(err, modelgateway.ErrStreamingUnsupported) && ctx.Err() == nil {
+			// The endpoint explicitly rejected stream mode before returning a
+			// completion, so one ordinary generation attempt is safe.
+			response, err = adapter.Generate(ctx, request)
+			if err == nil { streamChunk(response.Text) }
+		}
 	} else {
 		response, err = adapter.Generate(ctx, request)
 		if err == nil { streamChunk(response.Text) }
