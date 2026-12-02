@@ -83,6 +83,9 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 	})
+	chatService.SetStreamEmitter(func(name string, data any) {
+		app.Event.Emit(name, data)
+	})
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
