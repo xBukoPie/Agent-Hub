@@ -88,8 +88,8 @@ func ParseSkillFile(data []byte, directoryName string) (Metadata, string, error)
 	}
 
 	body := bytes.Join(lines[closing+1:], []byte("\n"))
+	body = bytes.TrimPrefix(body, []byte("\r\n"))
 	body = bytes.TrimPrefix(body, []byte("\n"))
-	body = bytes.TrimPrefix(body, []byte("\r"))
 	return metadata, string(body), nil
 }
 
