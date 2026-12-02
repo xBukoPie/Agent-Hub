@@ -85,7 +85,7 @@
     }
     try {
       const result = await getSwarmPendingToolApproval(run.id);
-      pendingApproval = result.pending ? result.approval : null;
+      pendingApproval = result.pending ? (result.approval ?? null) : null;
       pendingApprovalTaskId = result.pending ? node.childTaskId : '';
     } catch {
       pendingApproval = null;
@@ -324,17 +324,18 @@
                   <div class="swarm-run-details">
                     {#each run.definition.tasks as task}
                       {@const node = run.nodes.find((item) => item.taskId === task.id)}
+                      {@const childTaskId = node?.childTaskId ?? ''}
                       {@const NodeIcon = statusIcon(node?.status ?? 'pending')}
                       <div class="swarm-task-row">
                         <span class="swarm-task-status {node?.status ?? 'pending'}"><NodeIcon size={14}/></span>
                         <span><strong>{task.title}</strong><small>{profileName(task.agentId)}{task.dependsOn.length ? ' · depends on ' + task.dependsOn.join(', ') : ''}</small></span>
                         <em>{statusLabel(node?.status ?? 'pending')}</em>
                       </div>
-                      {#if node?.childTaskId}
-                        <button class="swarm-history-toggle" onclick={() => void toggleTaskDetails(node.childTaskId)}><FileText size={13}/>{taskDetailOpenId === node.childTaskId ? 'Hide child task history' : 'Inspect child task history'}</button>
-                        {#if taskDetailOpenId === node.childTaskId && taskDetails[node.childTaskId]}
+                      {#if childTaskId}
+                        <button class="swarm-history-toggle" onclick={() => void toggleTaskDetails(childTaskId)}><FileText size={13}/>{taskDetailOpenId === childTaskId ? 'Hide child task history' : 'Inspect child task history'}</button>
+                        {#if taskDetailOpenId === childTaskId && taskDetails[childTaskId]}
                           <div class="swarm-child-history">
-                            <div><span>{taskDetails[node.childTaskId].providerId || 'Auto route'} / {taskDetails[node.childTaskId].modelId || 'Selected model'}</span><span>{taskDetails[node.childTaskId].inputTokens} input · {taskDetails[node.childTaskId].outputTokens} output tokens</span></div>
+                            <div><span>{taskDetails[childTaskId].providerId || 'Auto route'} / {taskDetails[node.childTaskId].modelId || 'Selected model'}</span><span>{taskDetails[node.childTaskId].inputTokens} input · {taskDetails[node.childTaskId].outputTokens} output tokens</span></div>
                             <strong>Task prompt</strong><pre>{taskDetails[node.childTaskId].task}</pre>
                             <strong>Output</strong><pre>{taskDetails[node.childTaskId].output || taskDetails[node.childTaskId].partialOutput || taskDetails[node.childTaskId].message || 'No output recorded.'}</pre>
                             {#if taskDetails[node.childTaskId].toolExecutions?.length}
