@@ -361,7 +361,7 @@ func (s *TaskHistoryStore) RecoverInterrupted() error {
 	if s == nil || s.db == nil {
 		return errors.New("agent task history is unavailable")
 	}
-	rows, err := s.db.Query(`SELECT task_id FROM agent_tasks WHERE status='running'`)
+	rows, err := s.db.Query(`SELECT task_id FROM agent_tasks WHERE status IN ('running','approval_required')`)
 	if err != nil { return fmt.Errorf("find interrupted agent tasks: %w", err) }
 	var ids []string
 	for rows.Next() {
@@ -378,7 +378,7 @@ func (s *TaskHistoryStore) RecoverInterrupted() error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, id := range ids {
 		message := "Application closed before this task completed."
-		if _, err := tx.Exec(`UPDATE agent_tasks SET status='interrupted',message=?,updated_at=?,finished_at=? WHERE task_id=? AND status='running'`, message, now, now, id); err != nil {
+		if _, err := tx.Exec(`UPDATE agent_tasks SET status='interrupted',message=?,updated_at=?,finished_at=? WHERE task_id=? AND status IN ('running','approval_required')`, message, now, now, id); err != nil {
 			return fmt.Errorf("mark interrupted agent task: %w", err)
 		}
 		if err := appendTaskEvent(tx, id, "interrupted", message, now); err != nil { return err }
