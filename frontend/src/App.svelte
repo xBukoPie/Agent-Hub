@@ -253,7 +253,7 @@
         selectedProviderId = availableProviders[0]?.id ?? '';
       }
       const availableModels = (providerModelsById[selectedProviderId] ?? []).filter(canUseText);
-      if (!availableModels.some((model) => model.ref.id === selectedModelId)) {
+      if (selectedProviderId !== '__auto__' && !availableModels.some((model) => model.ref.id === selectedModelId)) {
         selectedModelId = availableModels[0]?.ref.id ?? '';
       }
     } catch (error) {
@@ -1272,10 +1272,13 @@
       chatError = 'The desktop backend is unavailable. Chat cannot run in browser preview mode.';
       return;
     }
-    if (!selectedProviderId || !selectedModelId) {
-      chatError = 'Add a provider, discover its models, and select a text model before sending.';
+    const automaticRouting = selectedProviderId === '__auto__';
+    if (!automaticRouting && (!selectedProviderId || !selectedModelId)) {
+      chatError = 'Choose Auto routing, or select a provider and text model before sending.';
       return;
     }
+    const requestProviderId = automaticRouting ? '' : selectedProviderId;
+    const requestModelId = automaticRouting ? '' : selectedModelId;
     chatBusy = true;
     chatStreamStarted = false;
     chatError = '';
@@ -1290,17 +1293,22 @@
     };
     chatMessages = [...previousMessages, pendingUserMessage];
     try {
-      let result = await sendChatMessage(requestId, activeConversationId, selectedProviderId, selectedModelId, value, false);
+      let result = await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, false);
       if (result.status === 'approval_required') {
         chatMessages = previousMessages;
-        const provider = providers.find((item) => item.id === selectedProviderId);
+        const chosenProviderId = result.selectedProviderId || requestProviderId;
+        const chosenModelId = result.selectedModelId || requestModelId;
+        const provider = providers.find((item) => item.id === chosenProviderId);
+        const routeDescription = automaticRouting
+          ? 'Auto routing selected ' + (provider?.name ?? chosenProviderId || 'a provider') + ' · ' + (chosenModelId || 'a compatible model')
+          : (provider?.name ?? chosenProviderId) + ' using ' + chosenModelId;
         const approved = window.confirm(
-          'This message and the conversation context will be sent to ' + (provider?.name ?? selectedProviderId) +
-          ' using ' + selectedModelId + '. Pricing or provider data handling may be unknown. The request may consume quota or incur charges. Continue?'
+          'This message and conversation context will be sent to ' + routeDescription +
+          '. Pricing or provider data handling may be unknown. The request may consume quota or incur charges. Continue?'
         );
         if (!approved) return;
         chatMessages = [...previousMessages, pendingUserMessage];
-        result = await sendChatMessage(requestId, activeConversationId, selectedProviderId, selectedModelId, value, true);
+        result = await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, true);
       }
       if (result.status !== 'generated') {
         if (result.partialText) {
@@ -1496,11 +1504,12 @@
                 <strong>{activeConversation?.title ?? 'General workspace'}</strong>
               </div>
               <div class="chat-controls chat-model-controls">
-                <label><span>PROVIDER</span><select bind:value={selectedProviderId} disabled={!selectableProviders.length || chatBusy} onchange={() => { selectedModelId = selectedProviderModels[0]?.ref.id ?? ''; }}>
+                <label><span>PROVIDER</span><select bind:value={selectedProviderId} disabled={chatBusy} onchange={() => { selectedModelId = selectedProviderId === '__auto__' ? '' : (selectedProviderModels[0]?.ref.id ?? ''); }}>
+                  <option value="__auto__">Auto · {routingPreference}</option>
                   <option value="">Select provider</option>
                   {#each selectableProviders as provider}<option value={provider.id}>{provider.name}</option>{/each}
                 </select></label>
-                <label><span>MODEL</span><select bind:value={selectedModelId} disabled={!selectedProviderModels.length || chatBusy}>
+                <label><span>MODEL</span><select bind:value={selectedModelId} disabled={selectedProviderId === '__auto__' || !selectedProviderModels.length || chatBusy}>
                   <option value="">Select model</option>
                   {#each selectedProviderModels as model}<option value={model.ref.id}>{model.name}</option>{/each}
                 </select></label>
@@ -1526,7 +1535,7 @@
               <div class="prompt-area">
                 <div class="prompt-orbit"><div><Sparkles size={23} /></div><i></i><b></b></div>
                 <h2>What are we working on?</h2>
-                <p>Select a provider and model, then send your first message.</p>
+                <p>Choose Auto to route by your preference, or select a provider and model manually.</p>
                 <div class="suggestion-grid">
                   <button class="suggestion-card" onclick={() => addPrompt('Help me plan the architecture for a new application.')}>
                     <span class="suggestion-icon mint"><Layers3 size={17} /></span>
@@ -1567,7 +1576,7 @@
             <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Local history · Live provider streaming · Cancellable text generation' : 'Desktop backend required · Browser preview does not send requests'}</div>
           </div>
 
-          <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Explicit model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
+          <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Automatic or manual model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
         </section>
 
       {:else if activePage === 'projects'}
