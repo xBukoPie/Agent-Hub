@@ -83,6 +83,61 @@ func TestCancelMessageStopsActiveGeneration(t *testing.T) {
 }
 
 
+
+func TestCancelStreamReturnsPartialTextWithoutSavingExchange(t *testing.T) {
+	started := make(chan struct{},1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" { http.NotFound(w,r); return }
+		w.Header().Set("Content-Type","text/event-stream")
+		flusher,ok := w.(http.Flusher)
+		if !ok { t.Fatal("response writer does not support flushing") }
+		_,_ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"partial answer\"}}]}\n\n"))
+		flusher.Flush()
+		started <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	provider := providerservice.NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(),"providers.json")),
+		testCredentials{},nil,usageledger.New(),executionpolicy.Default(),
+	)
+	if err := provider.ServiceStartup(context.Background(),application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _,err := provider.SaveProvider(providerservice.SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+	store,err := conversationstore.Open(filepath.Join(t.TempDir(),"conversations.db"))
+	if err != nil { t.Fatal(err) }
+	service := New(store,provider)
+
+	resultCh := make(chan SendMessageResult,1)
+	errCh := make(chan error,1)
+	go func() {
+		result,sendErr := service.SendMessage("partial-cancel","","test","model-a","Please stream.",true)
+		resultCh <- result
+		errCh <- sendErr
+	}()
+	select {
+	case <-started:
+	case <-time.After(3*time.Second):
+		t.Fatal("first response chunk was not received")
+	}
+	if !service.CancelMessage("partial-cancel") { t.Fatal("active streaming request could not be cancelled") }
+	select {
+	case result := <-resultCh:
+		if result.Status != "cancelled" || result.PartialText != "partial answer" {
+			t.Fatalf("cancelled result = %#v",result)
+		}
+	case <-time.After(3*time.Second):
+		t.Fatal("cancelled streaming request did not return")
+	}
+	if err := <-errCh; err != nil { t.Fatal(err) }
+	if summaries,err := service.ListConversations(); err != nil {
+		t.Fatal(err)
+	} else if len(summaries) != 0 {
+		t.Fatalf("partial response should not be saved as a completed exchange: %#v",summaries)
+	}
+	_ = store.Close()
+}
+
 func TestSendMessageEmitsProviderStreamEvents(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" { http.NotFound(w,r); return }
