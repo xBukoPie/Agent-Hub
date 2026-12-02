@@ -791,11 +791,11 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 		Messages: messages, MaxOutputTokens: &maxTokens, Tools: tools, ToolChoice: "auto",
 	})
 	if err != nil {
-		if isExplicitToolCallingUnsupported(err) {
-			s.recordToolCallingCapability(providerID, modelID, modelgateway.CapabilityUnsupported)
-		}
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 			result.Status = "cancelled"; result.Message = "Request cancelled. The provider may already have processed it."; return result
+		}
+		if isExplicitToolCallingUnsupported(err) {
+			s.recordToolCallingCapability(providerID, modelID, modelgateway.CapabilityUnsupported)
 		}
 		result.Message = safeError(err); return result
 	}

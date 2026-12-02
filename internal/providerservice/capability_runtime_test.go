@@ -81,6 +81,22 @@ func TestUserRequestedToolCallPersistsVerifiedCapability(t *testing.T) {
 	if !foundVerified {
 		t.Fatalf("successful tool call did not verify capability: %#v", models[0].CapabilityDetails)
 	}
+	selection := SelectAutomaticToolModel(
+		service,
+		context.Background(),
+		"",
+		[]modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Calculate 2 + 2."}},
+		[]modelgateway.ToolDefinition{{
+			Type: "function",
+			Function: modelgateway.ToolFunction{Name: "tool_calculator", Parameters: json.RawMessage(`{"type":"object","properties":{}}`)},
+		}},
+		true,
+		"",
+		"",
+	)
+	if selection.Status != "selected" || selection.ProviderID != "provider-a" || selection.ModelID != "tool-model" {
+		t.Fatalf("runtime-verified model was not eligible for Auto tool routing: %#v", selection)
+	}
 }
 
 func TestExplicitProviderToolRejectionPersistsUnsupportedEvidence(t *testing.T) {
@@ -148,6 +164,22 @@ func TestExplicitProviderToolRejectionPersistsUnsupportedEvidence(t *testing.T) 
 	}
 	if !foundUnsupported {
 		t.Fatalf("explicit unsupported response was not recorded: %#v", models[0].CapabilityDetails)
+	}
+	selection := SelectAutomaticToolModel(
+		service,
+		context.Background(),
+		"",
+		[]modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Use a tool."}},
+		[]modelgateway.ToolDefinition{{
+			Type: "function",
+			Function: modelgateway.ToolFunction{Name: "tool_calculator", Parameters: json.RawMessage(`{"type":"object","properties":{}}`)},
+		}},
+		true,
+		"",
+		"",
+	)
+	if selection.Status == "selected" {
+		t.Fatalf("runtime-unsupported model remained eligible for Auto tool routing: %#v", selection)
 	}
 }
 
