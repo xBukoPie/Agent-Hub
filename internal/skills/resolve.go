@@ -24,6 +24,9 @@ func ResolveEffectiveSkills(agentID string, global, agentLocal []InstalledSkill,
 		if err := skill.Validate(); err != nil {
 			return nil, err
 		}
+		if skill.Trust == TrustBlocked {
+			continue
+		}
 		if skill.Scope != ScopeGlobal {
 			return nil, fmt.Errorf("%w: %q is not global", ErrInvalidScope, skill.Metadata.Name)
 		}
@@ -39,6 +42,9 @@ func ResolveEffectiveSkills(agentID string, global, agentLocal []InstalledSkill,
 	for _, skill := range agentLocal {
 		if err := skill.Validate(); err != nil {
 			return nil, err
+		}
+		if skill.Trust == TrustBlocked {
+			continue
 		}
 		if skill.Scope != ScopeAgent || skill.AgentID != agentID {
 			continue
