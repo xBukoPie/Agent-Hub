@@ -502,11 +502,9 @@ func (s *Service) GenerateChatStream(parent context.Context, providerID, modelID
 			// The endpoint explicitly rejected stream mode before returning a
 			// completion, so one ordinary generation attempt is safe.
 			response, err = adapter.Generate(ctx, request)
-			if err == nil { streamChunk(response.Text) }
 		}
 	} else {
 		response, err = adapter.Generate(ctx, request)
-		if err == nil { streamChunk(response.Text) }
 	}
 	if err != nil {
 		result.Text = partial.String()
