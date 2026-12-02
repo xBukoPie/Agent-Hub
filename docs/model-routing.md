@@ -144,6 +144,8 @@ operation and are exposed through the provider service's
 `ListCapabilityEvidence` method. `ClearCapabilityEvidence` removes local
 runtime observations for one model or a provider; it does not alter the
 provider's catalog. Saving or deleting a provider clears its prior runtime
-observations so changed provider configurations do not inherit stale evidence. This verification currently covers native tool calling
+observations. Each observation is also bound to a fingerprint of the provider
+configuration and credential, so a changed endpoint or rotated credential will
+not reuse old evidence. This verification currently covers native tool calling
 only. Other modalities and operations remain unknown until their real
 execution paths exist and can produce reliable evidence.
