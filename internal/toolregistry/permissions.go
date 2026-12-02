@@ -45,13 +45,18 @@ func OpenPermissionStore(path string) (*PermissionStore, error) {
 		path: path,
 		doc: permissionDocument{Version: permissionSchemaVersion, Agents: make(map[string][]string)},
 	}
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := store.persistLocked(); err != nil {
 			return nil, err
 		}
 		return store, nil
 	}
+	if err != nil {
+		return nil, fmt.Errorf("open tool permissions: %w", err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxPermissionFileBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read tool permissions: %w", err)
 	}
