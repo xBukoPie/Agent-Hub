@@ -863,6 +863,20 @@ export type SwarmDefinition = {
   tasks: SwarmTask[];
 };
 
+export type SwarmPlan = {
+  name: string;
+  description?: string;
+  tasks: SwarmTask[];
+};
+
+export type SwarmPlanResult = {
+  status: string;
+  message: string;
+  plan?: SwarmPlan;
+  providerId?: string;
+  modelId?: string;
+};
+
 export type SwarmRunNode = {
   taskId: string;
   status: string;
@@ -895,6 +909,21 @@ export type PendingToolApproval = {
 };
 
 const swarmService = 'github.com/xBukoPie/Agent-Hub/internal/swarm.Service';
+
+export async function generateSwarmPlan(
+  goal: string,
+  memberIds: string[],
+  coordinatorAgentId: string,
+  consent = false
+): Promise<SwarmPlanResult> {
+  return await Call.ByName(
+    `${swarmService}.GenerateSwarmPlan`,
+    goal,
+    memberIds,
+    coordinatorAgentId,
+    consent
+  ) as SwarmPlanResult;
+}
 
 export async function listSwarmDefinitions(): Promise<SwarmDefinition[]> {
   return await Call.ByName(`${swarmService}.ListSwarmDefinitions`) as SwarmDefinition[];
