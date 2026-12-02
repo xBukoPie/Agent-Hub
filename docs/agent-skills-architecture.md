@@ -101,7 +101,7 @@ The registry records installed package metadata and provenance. The assignment d
 
 ## Planner and runtime integration
 
-The Task Planner may use skill metadata to identify relevant expertise. It may activate a skill by loading its instructions into the agent context. A skill does not become a planner node or executable tool by itself.
+The Task Planner may use skill metadata to identify relevant expertise. It may activate a skill by loading its instructions into the agent context. A skill does not become a planner node or executable tool by itself. The current application does not yet contain an agent execution runtime; direct chat requests are not agent tasks and must not receive skill instructions implicitly. The skill service now exposes `PrepareAgentSkillContext(agentID, selectedSkillNames)` as a runtime-facing boundary. The caller must explicitly select up to 16 effective skill names; the service sorts them deterministically, rejects duplicates and unavailable/disabled skills, requires reviewed trust and matching package checksums, and returns no partial context if any activation fails. Combined instruction text is capped at 1 MiB. Each item retains scope, source/version/revision, checksum, and declared tools (marked descriptive only); instructions remain separate content items with an explicit untrusted-content security note. This prepares a future agent executor without choosing skills, invoking a model, injecting prompts, granting tools, or executing scripts.
 
 A later execution engine may expose explicitly registered skill resources as operations, but only through typed tool contracts and policy checks. A script inside a skill is not automatically a tool.
 
@@ -112,7 +112,7 @@ A later execution engine may expose explicitly registered skill resources as ope
 3. Add safe instruction preview, checksum-backed trust review, and verified instruction loading. **Implemented; local build/test verification is pending.**
 4. Add resource loading and package lifecycle management. **Implemented:** bounded resource listing, reviewed on-demand reads, integrity checks, local-folder/ZIP/public GitHub imports, staged GitHub update review, and scoped uninstall. Private GitHub imports and agent-runtime context injection remain future work.
 5. Add agent profile persistence and skill assignment UI.
-6. Connect skill discovery/activation to task planning.
+6. Establish a runtime-facing skill context contract. **Partially implemented:** explicit, bounded, checksum-verified context preparation is available; there is not yet an agent executor or task planner to select and inject skills.
 7. Add separately permissioned executable-skill support only after the tool sandbox and approval flow exist.
 
 ## Non-goals for the first increment
@@ -142,5 +142,6 @@ A later execution engine may expose explicitly registered skill resources as ope
 - Applying an update resets skill trust to unreviewed and requires a fresh instruction review before activation.
 - No installation, discovery, or activation step executes bundled code.
 - Skill instructions cannot bypass global execution policy or tool permissions.
+- Agent context preparation loads only explicitly selected, effective, reviewed skills; it is bounded and all-or-nothing.
 - Existing provider, chat, usage-ledger, and execution-policy behavior remains unchanged.
 - Tests cover malformed metadata, duplicate names, path traversal, oversized files, global overrides, local assignments, and deterministic resolution.
