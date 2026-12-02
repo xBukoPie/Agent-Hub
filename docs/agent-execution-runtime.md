@@ -16,16 +16,15 @@ The initial runtime explicitly tells the model that no tools are available. It m
 
 ## Current limitations
 
-- Agent profiles are now persisted locally as versioned JSON records. The Agents page can create, edit, list, and delete profiles. The current one-turn RunTask API still accepts a supplied profile snapshot; a profile-backed task launcher is a later increment.
+- Agent profiles are persisted locally as versioned JSON records. The Agents page can create, edit, list, and delete profiles, then launch a task by saved profile ID. The backend resolves identity, instructions, and skill assignments from the stored profile; callers cannot replace those fields. Provider/model overrides are optional, and the saved preference is used when an override is omitted.
 - One task maps to one provider/model generation. No planning loop, tool calls, retries, automatic model selection, or agent delegation exists yet.
-- Task results are returned to the caller and are not yet persisted as a task-history database.
+- Task results are returned to the caller and are not yet persisted as a task-history database. The Agents page displays live stream chunks and the final/partial result for the current run only.
 - The runtime does not infer or select skills. Callers must explicitly select skill names.
 - The runtime has no independent permission system. Provider usage and consent controls remain enforced by the provider service; no tools are exposed.
 
 ## Next increments
 
-1. Persist agent profiles and assignments as first-class records.
-2. Add task history and lifecycle state, including cancellation and failure traces.
-3. Add a typed tool registry with independent per-agent permissions, approvals, and execution-policy enforcement.
-4. Add bounded plan/execute/observe loops after tool authorization and audit records are complete.
-5. Add multi-agent delegation only after individual agents and tool execution are reliable.
+1. Add persistent task history and lifecycle state, including cancellation and failure traces. Preserve task records independently of profile edits/deletion.
+2. Add a typed tool registry with independent per-agent permissions, approvals, and execution-policy enforcement.
+3. Add bounded plan/execute/observe loops after tool authorization and audit records are complete.
+4. Add multi-agent delegation only after individual agents and tool execution are reliable.
