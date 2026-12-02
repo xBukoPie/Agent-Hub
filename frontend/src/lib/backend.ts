@@ -523,3 +523,56 @@ export async function getTaskHistory(taskId: string): Promise<TaskHistoryRecord>
 export async function deleteTaskHistory(taskId: string): Promise<void> {
   await Call.ByName(`${taskHistoryService}.DeleteTaskHistory`, taskId);
 }
+
+
+export type ToolRisk = 'read' | 'write' | 'destructive';
+export type ToolDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  risk: ToolRisk;
+  externalService?: boolean;
+  externalData?: boolean;
+  requiresApproval?: boolean;
+  estimatedCost?: { amount: number; unit: string };
+  timeoutMillis: number;
+};
+
+export type ToolAuthorizationDecision = {
+  status: 'authorized' | 'approval_required' | 'blocked';
+  allowed: boolean;
+  approvalRequired: boolean;
+  blocked: boolean;
+  reasons?: string[];
+};
+
+const toolAuthorizationService = 'github.com/xBukoPie/Agent-Hub/internal/toolregistry.Service';
+
+export async function listTools(): Promise<ToolDefinition[]> {
+  return await Call.ByName(`${toolAuthorizationService}.ListTools`) as ToolDefinition[];
+}
+
+export async function getAgentToolPermissions(agentId: string): Promise<string[]> {
+  return await Call.ByName(`${toolAuthorizationService}.GetAgentToolPermissions`, agentId) as string[];
+}
+
+export async function setAgentToolPermission(agentId: string, toolId: string, allowed: boolean): Promise<void> {
+  await Call.ByName(`${toolAuthorizationService}.SetAgentToolPermission`, agentId, toolId, allowed);
+}
+
+// Preflight only: this method never invokes the tool handler.
+export async function authorizeToolCall(
+  agentId: string,
+  toolId: string,
+  inputJSON: string,
+  userApprovalGranted: boolean
+): Promise<ToolAuthorizationDecision> {
+  return await Call.ByName(
+    `${toolAuthorizationService}.AuthorizeToolCall`,
+    agentId,
+    toolId,
+    inputJSON,
+    userApprovalGranted
+  ) as ToolAuthorizationDecision;
+}
