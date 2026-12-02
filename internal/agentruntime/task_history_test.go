@@ -142,6 +142,10 @@ func TestTaskHistoryCannotDeleteRunningTask(t *testing.T) {
 	if _, err := store.Get(record.TaskID); err != nil {
 		t.Fatalf("running task record should remain available: %v", err)
 	}
+	if err := store.Finish(record.TaskID, TaskResult{Status: "approval_required", Message: "pending tool approval"}, nil); err != nil { t.Fatal(err) }
+	if err := store.Delete(record.TaskID); !errors.Is(err, ErrTaskAlreadyRunning) {
+		t.Fatalf("pending approval task must not be deletable: %v", err)
+	}
 }
 
 func TestTaskHistoryListSupportsPagination(t *testing.T) {
