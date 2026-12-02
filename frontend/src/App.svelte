@@ -1230,8 +1230,10 @@
       activeConversationId = conversation.id;
       chatMessages = conversation.messages;
       chatError = '';
-      if (conversation.providerId) selectedProviderId = conversation.providerId;
-      if (conversation.modelId) selectedModelId = conversation.modelId;
+      if (selectedProviderId !== '__auto__') {
+        if (conversation.providerId) selectedProviderId = conversation.providerId;
+        if (conversation.modelId) selectedModelId = conversation.modelId;
+      }
       navigate('chat');
     } catch (error) {
       showNotice(error instanceof Error ? error.message : 'Could not open conversation.');
