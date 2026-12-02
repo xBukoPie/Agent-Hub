@@ -42,7 +42,7 @@ type Evidence struct {
 	Reliability *float64
 	// Intelligence is a trusted benchmark aggregate from 0 to 100.
 	Intelligence *float64
-	// LatencyMillis is observed end-to-end latency from user-requested calls.
+	// LatencyMillis is observed provider-generation latency from user-requested calls.
 	LatencyMillis *float64
 }
 
