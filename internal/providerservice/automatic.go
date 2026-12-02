@@ -237,15 +237,12 @@ func (s *Service) selectAutomaticModels(
 
 	candidates := make([]modelrouter.Candidate, 0)
 	var discoveryErrors []string
-	inputBytes := 0
-	for _, message := range messages {
-		inputBytes += len(message.Content)
+	analysis, analysisErr := modelrouter.AnalyzeRequest(messages, nil, 1024)
+	if analysisErr != nil {
+		return nil, analysisErr
 	}
-	inputEstimate := (inputBytes + 3) / 4
-	if inputEstimate < 1 {
-		inputEstimate = 1
-	}
-	requiredContext := inputEstimate + 1024
+	inputEstimate := analysis.EstimatedInputTokens
+	requirements := analysis.Requirements
 
 	for _, provider := range providers {
 		if err := discoveryCtx.Err(); err != nil {
@@ -257,7 +254,7 @@ func (s *Service) selectAutomaticModels(
 			continue
 		}
 		for _, model := range models {
-			if model.ContextWindow > 0 && model.ContextWindow < requiredContext {
+			if model.ContextWindow > 0 && model.ContextWindow < analysis.RequiredContextWindow {
 				continue
 			}
 			if model.Pricing.Status == "" {
@@ -288,11 +285,10 @@ func (s *Service) selectAutomaticModels(
 		if pinnedProviderID == "" || pinnedModelID == "" {
 			return nil, errors.New("both pinned provider and model IDs are required")
 		}
-		pinnedRanked, rankErr := modelrouter.Rank(
-			preference,
-			candidates,
-			modelrouter.Requirements{AllowPaid: true, AllowUnknownPricing: true},
-		)
+		pinnedRequirements := requirements
+		pinnedRequirements.AllowPaid = true
+		pinnedRequirements.AllowUnknownPricing = true
+		pinnedRanked, rankErr := modelrouter.Rank(preference, candidates, pinnedRequirements)
 		if rankErr != nil {
 			return nil, rankErr
 		}
@@ -316,7 +312,7 @@ func (s *Service) selectAutomaticModels(
 		)
 	}
 
-	freeRanked, err := modelrouter.Rank(preference, candidates, modelrouter.Requirements{})
+	freeRanked, err := modelrouter.Rank(preference, candidates, requirements)
 	if err != nil {
 		return nil, err
 	}
@@ -334,11 +330,10 @@ func (s *Service) selectAutomaticModels(
 		return selections, nil
 	}
 
-	restrictedRanked, err := modelrouter.Rank(
-		preference,
-		candidates,
-		modelrouter.Requirements{AllowPaid: true, AllowUnknownPricing: true},
-	)
+	restrictedRequirements := requirements
+	restrictedRequirements.AllowPaid = true
+	restrictedRequirements.AllowUnknownPricing = true
+	restrictedRanked, err := modelrouter.Rank(preference, candidates, restrictedRequirements)
 	if err != nil {
 		return nil, err
 	}

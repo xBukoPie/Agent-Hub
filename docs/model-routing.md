@@ -7,14 +7,17 @@ may store an override; an empty override means inherit the global default.
 
 ## Routing stages
 
-1. Analyze the request and derive capability/context requirements.
-2. Filter candidates by provider enablement, model capabilities, context
-   window, availability, pricing permission, and execution policy.
-3. Rank only the eligible candidates using the selected preference.
-4. Execute the top candidate through the normal provider service, preserving
-   consent, budget, and usage checks.
-5. Future fallback may consider only remaining candidates that still satisfy
-   the original requirements and policy; automatic fallback is not implemented yet.
+1. Analyze the request structure and derive conservative context and tool-use
+   requirements. Do not guess image/audio requirements or task difficulty from
+   natural-language keywords.
+2. Filter candidates by provider enablement, known capability metadata,
+   known context-window limits, availability, pricing permission, and execution
+   policy. Unknown context limits are not treated as proof of incompatibility.
+3. Rank only eligible candidates using the selected preference.
+4. Execute through the normal provider service, preserving consent, budget,
+   and usage checks.
+5. For eligible known-free models, retry a bounded number of times only on
+   retryable failures before any response text has streamed.
 
 Provider identity is not a ranking preference. Any connected provider can
 supply a candidate.
@@ -33,6 +36,13 @@ supply a candidate.
 
 The pure ranking package is intentionally separate from provider adapters.
 Adapters report capabilities and metadata; they do not implement ranking.
+The request analyzer estimates token demand using a conservative bytes-per-token
+heuristic plus per-message overhead; it is not a provider tokenizer. It marks
+tool calling as required only when tool definitions or tool-call history are
+present. The current chat message schema is text-only, so image/audio
+requirements cannot yet be inferred or routed. Model capability metadata that
+is not supplied by a provider remains unknown; the router does not fabricate
+support for tool calling or multimodal input.
 
 ## Current automatic-chat integration
 

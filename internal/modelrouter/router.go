@@ -80,8 +80,9 @@ func eligible(candidate Candidate, requirements Requirements) bool {
 	if !candidate.ProviderEnabled || model.Availability == modelgateway.AvailabilityUnavailable { return false }
 	if model.Pricing.Status == modelgateway.PricingPaid && !requirements.AllowPaid { return false }
 	if model.Pricing.Status == modelgateway.PricingUnknown && !requirements.AllowUnknownPricing { return false }
+	// Unknown context metadata is not proof of incompatibility. Reject only
+	// known limits that cannot fit the analyzed request.
 	if requirements.MinimumContextWindow > 0 && model.ContextWindow > 0 && model.ContextWindow < requirements.MinimumContextWindow { return false }
-	if requirements.MinimumContextWindow > 0 && model.ContextWindow == 0 { return false }
 	if model.CapabilitiesKnown {
 		if !model.Capabilities.TextInput || !model.Capabilities.TextOutput { return false }
 		if requirements.RequireImageInput && !model.Capabilities.ImageInput { return false }
