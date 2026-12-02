@@ -65,6 +65,9 @@ func (s *Service) StageSkillUpdate(agentID string, scope skills.Scope, skillName
 	if err != nil {
 		return SkillUpdatePreview{}, err
 	}
+	if item.Trust == skills.TrustBlocked {
+		return SkillUpdatePreview{}, errors.New("blocked skills cannot be updated")
+	}
 	owner, repository, ref, err := parseInstalledGitHubSource(item.Source)
 	if err != nil {
 		return SkillUpdatePreview{}, err
@@ -175,7 +178,7 @@ func (s *Service) StageSkillUpdate(agentID string, scope skills.Scope, skillName
 	}
 
 	pending := &skills.PendingUpdate{
-		Metadata: proposedMetadata, Checksum: proposedChecksum,
+		Metadata: proposedMetadata, BaseChecksum: currentChecksum, Checksum: proposedChecksum,
 		Revision: ref, StagedAt: time.Now().UTC(),
 	}
 	item.PendingUpdate = pending
@@ -232,6 +235,16 @@ func (s *Service) ApplyStagedSkillUpdate(agentID string, scope skills.Scope, ski
 	}
 	if item.PendingUpdate == nil || item.PendingUpdate.Checksum != expectedChecksum {
 		return skills.InstalledSkill{}, errors.New("staged update changed or no longer exists; review it again before applying")
+	}
+	if item.Trust == skills.TrustBlocked {
+		return skills.InstalledSkill{}, errors.New("blocked skills cannot be updated")
+	}
+	_, _, currentChecksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
+	if err != nil {
+		return skills.InstalledSkill{}, err
+	}
+	if currentChecksum != item.PendingUpdate.BaseChecksum {
+		return skills.InstalledSkill{}, errors.New("installed package changed after staging; discard the staged update and review the current package first")
 	}
 	stageRoot := s.skillUpdateStageRoot(item)
 	proposedMetadata, _, proposedChecksum, err := skills.LoadSkillPackage(stageRoot, item.Metadata.Name)
@@ -396,6 +409,9 @@ func buildSkillUpdatePreview(item skills.InstalledSkill, currentInstructions, cu
 	if checksum != item.PendingUpdate.Checksum || !reflectMetadataEqual(proposedMetadata, item.PendingUpdate.Metadata) {
 		return SkillUpdatePreview{}, errors.New("staged update package changed; discard it and stage again")
 	}
+	if currentChecksum != item.PendingUpdate.BaseChecksum {
+		return SkillUpdatePreview{}, errors.New("installed package changed after staging; discard the staged update and stage it again")
+	}
 	oldFiles, err := readSkillPackageFiles(item.Root)
 	if err != nil {
 		return SkillUpdatePreview{}, err
@@ -424,12 +440,15 @@ func buildSkillUpdatePreview(item skills.InstalledSkill, currentInstructions, cu
 		}
 		if hadOld { change.OldSize = int64(len(oldData)) }
 		if hasNew { change.NewSize = int64(len(newData)) }
-		if hadOld && hasNew && utf8.Valid(oldData) && utf8.Valid(newData) && !bytes.Contains(oldData, []byte{0}) && !bytes.Contains(newData, []byte{0}) &&
-			len(oldData) <= maxSkillUpdatePreviewText && len(newData) <= maxSkillUpdatePreviewText &&
-			previewBytes+len(oldData)+len(newData) <= maxSkillUpdatePreviewTotal {
-			change.OldText = string(oldData)
-			change.NewText = string(newData)
-			previewBytes += len(oldData)+len(newData)
+		oldTextOK := !hadOld || (utf8.Valid(oldData) && !bytes.Contains(oldData, []byte{0}) && len(oldData) <= maxSkillUpdatePreviewText)
+		newTextOK := !hasNew || (utf8.Valid(newData) && !bytes.Contains(newData, []byte{0}) && len(newData) <= maxSkillUpdatePreviewText)
+		oldTextSize, newTextSize := 0, 0
+		if hadOld { oldTextSize = len(oldData) }
+		if hasNew { newTextSize = len(newData) }
+		if oldTextOK && newTextOK && previewBytes+oldTextSize+newTextSize <= maxSkillUpdatePreviewTotal {
+			if hadOld { change.OldText = string(oldData) }
+			if hasNew { change.NewText = string(newData) }
+			previewBytes += oldTextSize + newTextSize
 		} else if (hadOld && len(oldData) > 0) || (hasNew && len(newData) > 0) {
 			change.TextOmitted = true
 		}
