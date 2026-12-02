@@ -3,11 +3,11 @@
     Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Bot, Check, ChevronDown,
     ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FolderKanban,
     GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
-    Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings,
+    Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings, Square,
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -74,6 +74,7 @@
   let activeConversation: Conversation | null = null;
   let chatMessages: ConversationMessage[] = [];
   let chatBusy = false;
+  let activeChatRequestId = '';
   let chatError = '';
   let composer = '';
   let notice = '';
@@ -560,6 +561,18 @@
     }
   }
 
+  async function stopChat() {
+    if (!activeChatRequestId) return;
+    try {
+      const requested = await cancelChatMessage(activeChatRequestId);
+      showNotice(requested
+        ? 'Cancellation requested. The provider may still process the request.'
+        : 'The request has already completed.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not cancel the chat request.');
+    }
+  }
+
   async function submitDraft() {
     const value = composer.trim();
     if (!value || chatBusy) return;
@@ -573,8 +586,10 @@
     }
     chatBusy = true;
     chatError = '';
+    const requestId = crypto.randomUUID();
+    activeChatRequestId = requestId;
     try {
-      let result = await sendChatMessage(activeConversationId, selectedProviderId, selectedModelId, value, false);
+      let result = await sendChatMessage(requestId, activeConversationId, selectedProviderId, selectedModelId, value, false);
       if (result.status === 'approval_required') {
         const provider = providers.find((item) => item.id === selectedProviderId);
         const approved = window.confirm(
@@ -582,7 +597,7 @@
           ' using ' + selectedModelId + '. Pricing or provider data handling may be unknown. The request may consume quota or incur charges. Continue?'
         );
         if (!approved) return;
-        result = await sendChatMessage(activeConversationId, selectedProviderId, selectedModelId, value, true);
+        result = await sendChatMessage(requestId, activeConversationId, selectedProviderId, selectedModelId, value, true);
       }
       if (result.status !== 'generated') {
         chatError = result.message || 'The request was not executed.';
@@ -597,6 +612,7 @@
       chatError = error instanceof Error ? error.message : 'The chat request failed.';
     } finally {
       chatBusy = false;
+      activeChatRequestId = '';
     }
   }
 
@@ -779,7 +795,7 @@
                     {#if message.role === 'assistant' && (message.inputTokens || message.outputTokens)}<small>{message.inputTokens ?? 0} input · {message.outputTokens ?? 0} output tokens</small>{/if}
                   </article>
                 {/each}
-                {#if chatBusy}<div class="chat-pending">Waiting for the selected provider…</div>{/if}
+                {#if chatBusy}<div class="chat-pending">Generating response…</div>{/if}
               </div>
             {:else}
               <div class="prompt-area">
@@ -820,10 +836,10 @@
                   <span class="composer-tool-label muted-tool"><Plug size={15} /> Tools later</span>
                   <span class="composer-tool-label muted-tool"><Bot size={15} /> Agents later</span>
                 </div>
-                <button class="send-button" disabled={!composer.trim() || chatBusy || !backendAvailable} onclick={() => void submitDraft()}>{#if chatBusy}<span class="spinner"></span><span>Sending</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
+                <button class="send-button" disabled={chatBusy ? !activeChatRequestId : !composer.trim() || !backendAvailable} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
               </div>
             </div>
-            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Local history · Provider requests are policy-checked · Non-streaming text chat' : 'Desktop backend required · Browser preview does not send requests'}</div>
+            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Local history · Policy-checked requests · Cancellable text generation' : 'Desktop backend required · Browser preview does not send requests'}</div>
           </div>
 
           <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Explicit model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
