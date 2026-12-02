@@ -451,8 +451,8 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		for _, attachment := range message.Attachments {
 			inputBytes += len(attachment.DataURL)
 		}
-		if inputBytes > 12*1024*1024 {
-			result.Message = "Conversation context exceeds the 12 MB multimodal request limit."
+		if inputBytes > 14*1024*1024 {
+			result.Message = "Conversation context exceeds the 14 MB multimodal request limit."
 			return result
 		}
 	}
