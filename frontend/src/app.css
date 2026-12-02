@@ -922,3 +922,88 @@ html, body, #app {
     justify-content: flex-start;
   }
 }
+
+/* Compact desktop sidebar: reduce chrome and vertical gaps without shrinking labels. */
+@media (min-width: 821px) {
+  .sidebar {
+    width: 238px;
+    min-width: 238px;
+    flex-basis: 238px;
+    padding: 16px 12px 12px;
+  }
+
+  .app-shell.collapsed .sidebar {
+    width: 76px;
+    min-width: 76px;
+    flex-basis: 76px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .brand-row {
+    min-height: 34px;
+    gap: 8px;
+    padding-right: 2px;
+    padding-left: 2px;
+  }
+
+  .brand-mark {
+    width: 29px;
+    height: 29px;
+    flex-basis: 29px;
+  }
+
+  .workspace-switch {
+    gap: 8px;
+    margin-top: 17px;
+    padding: 7px 8px;
+  }
+
+  .workspace-avatar {
+    width: 27px;
+    height: 27px;
+    flex-basis: 27px;
+  }
+
+  .new-chat-button {
+    min-height: 35px;
+    margin-top: 9px;
+    padding-right: 9px;
+    padding-left: 9px;
+  }
+
+  .navigation {
+    gap: 14px;
+    margin-top: 19px;
+  }
+
+  .nav-group {
+    gap: 2px;
+  }
+
+  .nav-group-label {
+    padding: 0 9px 5px;
+  }
+
+  .nav-item {
+    min-height: 34px;
+    gap: 10px;
+    padding-right: 9px;
+    padding-left: 9px;
+  }
+
+  .nav-item > svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .sidebar-bottom {
+    gap: 10px;
+    padding-top: 11px;
+  }
+
+  .profile-row {
+    padding: 0 3px;
+  }
+}
+
