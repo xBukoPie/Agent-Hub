@@ -32,8 +32,10 @@ func TestUninstallGlobalSkillPreservesAgentLocalCopiesAndCleansGlobalOverrides(t
 		if _, exists := assignments.GlobalEnabled["research"]; exists {
 			t.Fatalf("global override should be removed for %s: %#v", agentID, assignments)
 		}
-		if agentID == "agent-a" && assignments.LocalEnabled["research"] {
-			t.Fatalf("agent-local override must remain unchanged: %#v", assignments)
+		if agentID == "agent-a" {
+			if enabled, exists := assignments.LocalEnabled["research"]; !exists || enabled {
+				t.Fatalf("agent-local override must remain unchanged: %#v", assignments)
+			}
 		}
 	}
 	installed, err := service.ListInstalledSkills()
@@ -43,9 +45,11 @@ func TestUninstallGlobalSkillPreservesAgentLocalCopiesAndCleansGlobalOverrides(t
 
 func TestUninstallAgentLocalSkillAffectsOnlySelectedAgent(t *testing.T) {
 	root := t.TempDir()
+	writeSkill(t, root, "global", "", "game-dev", "Global game development.")
 	writeSkill(t, root, "agents", "agent-a", "game-dev", "Agent A game development.")
 	writeSkill(t, root, "agents", "agent-b", "game-dev", "Agent B game development.")
 	service := startTestService(t, root)
+	if _, err := service.SetGlobalSkillEnabled("agent-a", "game-dev", false); err != nil { t.Fatal(err) }
 	if _, err := service.SetAgentSkillEnabled("agent-a", "game-dev", false); err != nil { t.Fatal(err) }
 	if _, err := service.SetAgentSkillEnabled("agent-b", "game-dev", true); err != nil { t.Fatal(err) }
 
@@ -56,10 +60,16 @@ func TestUninstallAgentLocalSkillAffectsOnlySelectedAgent(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "agents", "agent-b", "game-dev", "SKILL.md")); err != nil {
 		t.Fatalf("other agent package must remain: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(root, "global", "game-dev", "SKILL.md")); err != nil {
+		t.Fatalf("global copy must remain: %v", err)
+	}
 	aAssignments, err := service.GetAgentSkillAssignments("agent-a")
 	if err != nil { t.Fatal(err) }
 	if _, exists := aAssignments.LocalEnabled["game-dev"]; exists {
 		t.Fatalf("selected agent's local override should be removed: %#v", aAssignments)
+	}
+	if enabled, exists := aAssignments.GlobalEnabled["game-dev"]; !exists || enabled {
+		t.Fatalf("global override must remain after local uninstall: %#v", aAssignments)
 	}
 	bAssignments, err := service.GetAgentSkillAssignments("agent-b")
 	if err != nil { t.Fatal(err) }
