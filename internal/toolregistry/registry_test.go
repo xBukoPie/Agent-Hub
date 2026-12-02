@@ -61,7 +61,7 @@ func TestRegistryRejectsDuplicateAndInvalidDefinitions(t *testing.T) {
 	}
 	invalid = definition
 	invalid.InputSchema = json.RawMessage(`{"type":"array"}`)
-	if err := Register[echoInput, echoInput](registry, invalid, nil, handler); err == nil {
+	if err := Register[echoInput, echoInput](registry, invalid, validator, handler); err == nil {
 		t.Fatal("non-object input schema should be rejected")
 	}
 }
