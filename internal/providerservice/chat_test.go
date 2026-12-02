@@ -88,6 +88,41 @@ func TestGenerateChatFallsBackWhenStreamingIsExplicitlyUnsupported(t *testing.T)
 	}
 }
 
+
+func TestGenerateChatFallbackCannotExceedRequestBudget(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+		requests++
+		w.Header().Set("Content-Type","application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_,_ = w.Write([]byte(`{"error":{"message":"streaming is not supported"}}`))
+	}))
+	defer server.Close()
+
+	policy := executionpolicy.Default()
+	policy.MaxRequests = 1
+	ledger := usageledger.New()
+	service := NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(),"providers.json")),
+		memoryCredentials{},nil,ledger,policy,
+	)
+	if err := service.ServiceStartup(context.Background(),application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _,err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+
+	result := GenerateChatStream(service,context.Background(),"test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},true,nil)
+	if result.Status != "blocked" {
+		t.Fatalf("fallback should be blocked by the request ceiling: %#v",result)
+	}
+	if requests != 1 {
+		t.Fatalf("provider received %d requests; fallback must not run after the ceiling is reached",requests)
+	}
+	totals,err := ledger.Snapshot(time.Time{},time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 1 {
+		t.Fatalf("ledger requests = %d, want 1",totals.Requests)
+	}
+}
+
 func TestGenerateChatRequiresApprovalBeforeSendingUnknownCostRequest(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
