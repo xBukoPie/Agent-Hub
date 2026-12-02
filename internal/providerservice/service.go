@@ -438,6 +438,8 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		return result
 	}
 	inputBytes := 0
+	imagePayloadBytes := 0
+	imageCount := 0
 	for _, message := range messages {
 		if strings.TrimSpace(message.Content) == "" && len(message.Attachments) == 0 {
 			result.Message = "A message must contain text or an attachment."
@@ -449,10 +451,11 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		}
 		inputBytes += len(message.Content)
 		for _, attachment := range message.Attachments {
-			inputBytes += len(attachment.DataURL)
+			imagePayloadBytes += len(attachment.DataURL)
+			imageCount++
 		}
-		if inputBytes > 14*1024*1024 {
-			result.Message = "Conversation context exceeds the 14 MB multimodal request limit."
+		if inputBytes > 1_000_000 || imagePayloadBytes > 14*1024*1024 {
+			result.Message = "Conversation text or image payload exceeds the supported request limit."
 			return result
 		}
 	}
@@ -482,7 +485,7 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		return result
 	}
 
-	inputEstimate := (inputBytes + 3) / 4
+	inputEstimate := (inputBytes + 3) / 4 + imageCount*2048
 	if inputEstimate < 1 { inputEstimate = 1 }
 	const maxOutputTokens = 1024
 	estimateID, err := usageRecordID()
