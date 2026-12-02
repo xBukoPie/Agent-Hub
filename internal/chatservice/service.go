@@ -99,6 +99,29 @@ func (s *Service) ReadMediaAsset(id string) (mediaasset.Asset, []byte, error) {
 	return s.mediaAssets.Read(id)
 }
 
+type MediaAssetContent struct {
+	Asset mediaasset.Asset `json:"asset"`
+	Data []byte `json:"data"`
+}
+
+// GetMediaAssetContent returns a media asset for local playback. It does not
+// send the asset to a provider.
+func (s *Service) GetMediaAssetContent(id string) (MediaAssetContent, error) {
+	asset, data, err := s.ReadMediaAsset(id)
+	if err != nil {
+		return MediaAssetContent{}, err
+	}
+	return MediaAssetContent{Asset: asset, Data: data}, nil
+}
+
+// DeleteMediaAsset removes an asset that has not been retained by a conversation.
+func (s *Service) DeleteMediaAsset(id string) error {
+	if s == nil || s.mediaAssets == nil {
+		return errors.New("media asset store is unavailable")
+	}
+	return s.mediaAssets.Delete(id)
+}
+
 func (s *Service) emitStreamChunk(requestID, chunk string) {
 	if s.streamEmitter == nil || chunk == "" { return }
 	s.streamEmitter("chat:stream", map[string]string{"requestId": requestID, "chunk": chunk})
@@ -186,6 +209,12 @@ func (s *Service) SendMessageAutoWithMediaAssets(requestID, conversationID, pinn
 // SendMessageWithAttachmentsAndMediaAssets supports image and audio files together.
 func (s *Service) SendMessageWithAttachmentsAndMediaAssets(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, mediaAssets []conversationstore.MediaAssetReference, consent bool) (SendMessageResult, error) {
 	return s.sendMessage(requestID, conversationID, providerID, modelID, content, attachments, mediaAssets, consent, "", "")
+}
+
+// SendMessageAutoWithAttachmentsAndMediaAssets supports mixed image and audio
+// attachments while preserving the exact-model approval pin for automatic routing.
+func (s *Service) SendMessageAutoWithAttachmentsAndMediaAssets(requestID, conversationID, pinnedProviderID, pinnedModelID, content string, attachments []conversationstore.Attachment, mediaAssets []conversationstore.MediaAssetReference, consent bool) (SendMessageResult, error) {
+	return s.sendMessage(requestID, conversationID, "", "", content, attachments, mediaAssets, consent, pinnedProviderID, pinnedModelID)
 }
 
 func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, mediaAssets []conversationstore.MediaAssetReference, consent bool, pinnedProviderID, pinnedModelID string) (SendMessageResult, error) {
