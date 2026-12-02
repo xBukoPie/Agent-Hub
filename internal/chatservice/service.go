@@ -338,6 +338,9 @@ func validateImageAttachments(attachments []conversationstore.Attachment) error 
 
 func (s *Service) toGatewayAudioAttachments(references []conversationstore.MediaAssetReference) ([]modelgateway.AudioAttachment, error) {
 	if len(references) == 0 { return nil, nil }
+	if len(references) > 4 {
+		return nil, errors.New("attach no more than 4 audio files per message")
+	}
 	if s == nil || s.mediaAssets == nil {
 		return nil, errors.New("media asset store is unavailable")
 	}
