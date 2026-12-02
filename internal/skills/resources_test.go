@@ -91,7 +91,7 @@ func TestBinaryResourceWithValidUTF8RemainsBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := []byte("plain ASCII bytes stored in a .bin file")
-	if err := os.WriteFile(filepath.Join(root, "payload.bin"), payload, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "payload.png"), payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	resources, err := ListSkillResources(root)
@@ -101,7 +101,7 @@ func TestBinaryResourceWithValidUTF8RemainsBinary(t *testing.T) {
 	if len(resources) != 1 || resources[0].IsText {
 		t.Fatalf("binary extension was incorrectly classified as text: %#v", resources)
 	}
-	data, err := ReadSkillResource(root, "payload.bin")
+	data, err := ReadSkillResource(root, "payload.png")
 	if err != nil {
 		t.Fatal(err)
 	}
