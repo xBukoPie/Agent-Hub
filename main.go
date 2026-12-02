@@ -82,6 +82,15 @@ func main() {
 	var app *application.App
 	profileStore := agentruntime.NewProfileStore(agentruntime.DefaultProfileStorePath(settingsPath))
 	agentProfileService := agentruntime.NewProfileService(profileStore)
+	taskHistoryPath := filepath.Join(filepath.Dir(settingsPath), "agent-tasks.db")
+	taskHistoryStore, err := agentruntime.OpenTaskHistoryStore(taskHistoryPath)
+	if err != nil {
+		logger.Error("could not open agent task history database", "error", err)
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	taskHistoryService := agentruntime.NewTaskHistoryService(taskHistoryStore)
 	agentRuntimeService := agentruntime.New(skillService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) providerservice.ChatGenerationResult {
 		return providerservice.GenerateChatStream(providerService, ctx, providerID, modelID, messages, consent, onChunk)
 	}, func(name string, data any) {
@@ -89,7 +98,7 @@ func main() {
 			app.Event.Emit(name, data)
 		}
 	})
-	agentProfileTaskService := agentruntime.NewProfileTaskService(profileStore, agentRuntimeService)
+	agentProfileTaskService := agentruntime.NewProfileTaskService(profileStore, agentRuntimeService, taskHistoryStore)
 	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
 		if app != nil {
 			app.Event.Emit(name, data)
@@ -108,6 +117,7 @@ func main() {
 			application.NewService(agentRuntimeService),
 			application.NewService(agentProfileService),
 			application.NewService(agentProfileTaskService),
+			application.NewService(taskHistoryService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
