@@ -25,9 +25,16 @@ type CapabilityEvidence struct {
 	Detail     modelgateway.CapabilityDetail  `json:"detail"`
 }
 
+type capabilityEvidenceRecord struct {
+	ProviderID          string                        `json:"providerId"`
+	ModelID             string                        `json:"modelId"`
+	ProviderFingerprint string                        `json:"providerFingerprint"`
+	Detail              modelgateway.CapabilityDetail `json:"detail"`
+}
+
 type capabilityEvidenceDocument struct {
-	SchemaVersion int                 `json:"schemaVersion"`
-	Evidence      []CapabilityEvidence `json:"evidence"`
+	SchemaVersion int                       `json:"schemaVersion"`
+	Evidence      []capabilityEvidenceRecord `json:"evidence"`
 }
 
 // CapabilityEvidenceStore persists runtime observations separately from
@@ -35,7 +42,7 @@ type capabilityEvidenceDocument struct {
 type CapabilityEvidenceStore struct {
 	mu      sync.RWMutex
 	path    string
-	entries map[string]CapabilityEvidence
+	entries map[string]capabilityEvidenceRecord
 }
 
 func OpenCapabilityEvidenceStore(path string) (*CapabilityEvidenceStore, error) {
@@ -43,7 +50,7 @@ func OpenCapabilityEvidenceStore(path string) (*CapabilityEvidenceStore, error) 
 	if path == "" {
 		return nil, errors.New("capability evidence path is required")
 	}
-	store := &CapabilityEvidenceStore{path: path, entries: make(map[string]CapabilityEvidence)}
+	store := &CapabilityEvidenceStore{path: path, entries: make(map[string]capabilityEvidenceRecord)}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return store, nil
@@ -59,24 +66,27 @@ func OpenCapabilityEvidenceStore(path string) (*CapabilityEvidenceStore, error) 
 		return nil, fmt.Errorf("capability evidence schema %d is newer than supported schema %d", document.SchemaVersion, capabilityEvidenceSchemaVersion)
 	}
 	for _, evidence := range document.Evidence {
-		if err := validateCapabilityEvidence(evidence); err != nil {
+		if err := validateCapabilityEvidenceRecord(evidence); err != nil {
 			return nil, fmt.Errorf("invalid saved capability evidence: %w", err)
 		}
 		key := capabilityEvidenceKey(evidence.ProviderID, evidence.ModelID, evidence.Detail.Operation, evidence.Detail.Direction)
 		if _, exists := store.entries[key]; exists {
 			return nil, fmt.Errorf("duplicate saved capability evidence for provider %q model %q", evidence.ProviderID, evidence.ModelID)
 		}
-		store.entries[key] = cloneCapabilityEvidence(evidence)
+		store.entries[key] = cloneCapabilityEvidenceRecord(evidence)
 	}
 	return store, nil
 }
 
-func validateCapabilityEvidence(evidence CapabilityEvidence) error {
+func validateCapabilityEvidenceRecord(evidence capabilityEvidenceRecord) error {
 	if strings.TrimSpace(evidence.ProviderID) == "" || len(evidence.ProviderID) > 128 {
 		return errors.New("provider ID is required and must not exceed 128 characters")
 	}
 	if strings.TrimSpace(evidence.ModelID) == "" || len(evidence.ModelID) > 256 {
 		return errors.New("model ID is required and must not exceed 256 characters")
+	}
+	if strings.TrimSpace(evidence.ProviderFingerprint) == "" || len(evidence.ProviderFingerprint) > 128 {
+		return errors.New("provider configuration fingerprint is required")
 	}
 	if err := evidence.Detail.Validate(); err != nil {
 		return err
@@ -103,7 +113,7 @@ func capabilityEvidenceKey(providerID, modelID string, operation modelgateway.Ca
 	return providerID + "\x00" + modelID + "\x00" + string(operation) + "\x00" + string(direction)
 }
 
-func cloneCapabilityEvidence(evidence CapabilityEvidence) CapabilityEvidence {
+func cloneCapabilityEvidenceRecord(evidence capabilityEvidenceRecord) capabilityEvidenceRecord {
 	if evidence.Detail.LastObservedAt != nil {
 		observed := *evidence.Detail.LastObservedAt
 		evidence.Detail.LastObservedAt = &observed
@@ -111,22 +121,27 @@ func cloneCapabilityEvidence(evidence CapabilityEvidence) CapabilityEvidence {
 	return evidence
 }
 
-func (s *CapabilityEvidenceStore) Record(providerID, modelID string, detail modelgateway.CapabilityDetail) error {
+func (s *CapabilityEvidenceStore) Record(providerID, modelID, providerFingerprint string, detail modelgateway.CapabilityDetail) error {
 	if s == nil {
 		return errors.New("capability evidence store is unavailable")
 	}
-	evidence := CapabilityEvidence{ProviderID: strings.TrimSpace(providerID), ModelID: strings.TrimSpace(modelID), Detail: detail}
-	if err := validateCapabilityEvidence(evidence); err != nil {
+	evidence := capabilityEvidenceRecord{
+		ProviderID: strings.TrimSpace(providerID),
+		ModelID: strings.TrimSpace(modelID),
+		ProviderFingerprint: strings.TrimSpace(providerFingerprint),
+		Detail: detail,
+	}
+	if err := validateCapabilityEvidenceRecord(evidence); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := make(map[string]CapabilityEvidence, len(s.entries)+1)
+	next := make(map[string]capabilityEvidenceRecord, len(s.entries)+1)
 	for key, value := range s.entries {
-		next[key] = cloneCapabilityEvidence(value)
+		next[key] = cloneCapabilityEvidenceRecord(value)
 	}
 	key := capabilityEvidenceKey(evidence.ProviderID, evidence.ModelID, detail.Operation, detail.Direction)
-	next[key] = cloneCapabilityEvidence(evidence)
+	next[key] = cloneCapabilityEvidenceRecord(evidence)
 	if err := s.saveLocked(next); err != nil {
 		return err
 	}
@@ -134,7 +149,7 @@ func (s *CapabilityEvidenceStore) Record(providerID, modelID string, detail mode
 	return nil
 }
 
-func (s *CapabilityEvidenceStore) ForModel(providerID, modelID string) []modelgateway.CapabilityDetail {
+func (s *CapabilityEvidenceStore) ForModel(providerID, modelID, providerFingerprint string) []modelgateway.CapabilityDetail {
 	if s == nil {
 		return nil
 	}
@@ -142,8 +157,9 @@ func (s *CapabilityEvidenceStore) ForModel(providerID, modelID string) []modelga
 	defer s.mu.RUnlock()
 	result := make([]modelgateway.CapabilityDetail, 0, 1)
 	for _, evidence := range s.entries {
-		if evidence.ProviderID == providerID && evidence.ModelID == modelID {
-			result = append(result, cloneCapabilityEvidence(evidence).Detail)
+		if evidence.ProviderID == providerID && evidence.ModelID == modelID &&
+			evidence.ProviderFingerprint == providerFingerprint {
+			result = append(result, cloneCapabilityEvidenceRecord(evidence).Detail)
 		}
 	}
 	return result
@@ -157,7 +173,11 @@ func (s *CapabilityEvidenceStore) List() []CapabilityEvidence {
 	defer s.mu.RUnlock()
 	result := make([]CapabilityEvidence, 0, len(s.entries))
 	for _, evidence := range s.entries {
-		result = append(result, cloneCapabilityEvidence(evidence))
+		result = append(result, CapabilityEvidence{
+			ProviderID: evidence.ProviderID,
+			ModelID: evidence.ModelID,
+			Detail: cloneCapabilityEvidenceRecord(evidence).Detail,
+		})
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].ProviderID != result[j].ProviderID {
@@ -184,14 +204,14 @@ func (s *CapabilityEvidenceStore) Clear(providerID, modelID string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := make(map[string]CapabilityEvidence, len(s.entries))
+	next := make(map[string]capabilityEvidenceRecord, len(s.entries))
 	changed := false
 	for key, evidence := range s.entries {
 		if evidence.ProviderID == providerID && (modelID == "" || evidence.ModelID == modelID) {
 			changed = true
 			continue
 		}
-		next[key] = cloneCapabilityEvidence(evidence)
+		next[key] = cloneCapabilityEvidenceRecord(evidence)
 	}
 	if !changed {
 		return nil
@@ -203,10 +223,10 @@ func (s *CapabilityEvidenceStore) Clear(providerID, modelID string) error {
 	return nil
 }
 
-func (s *CapabilityEvidenceStore) saveLocked(entries map[string]CapabilityEvidence) error {
-	document := capabilityEvidenceDocument{SchemaVersion: capabilityEvidenceSchemaVersion, Evidence: make([]CapabilityEvidence, 0, len(entries))}
+func (s *CapabilityEvidenceStore) saveLocked(entries map[string]capabilityEvidenceRecord) error {
+	document := capabilityEvidenceDocument{SchemaVersion: capabilityEvidenceSchemaVersion, Evidence: make([]capabilityEvidenceRecord, 0, len(entries))}
 	for _, evidence := range entries {
-		document.Evidence = append(document.Evidence, cloneCapabilityEvidence(evidence))
+		document.Evidence = append(document.Evidence, cloneCapabilityEvidenceRecord(evidence))
 	}
 	sort.Slice(document.Evidence, func(i, j int) bool {
 		if document.Evidence[i].ProviderID != document.Evidence[j].ProviderID {
@@ -256,17 +276,17 @@ func (s *Service) capabilityEvidenceSnapshot() *CapabilityEvidenceStore {
 	return s.capabilityEvidence
 }
 
-func (s *Service) applyRuntimeCapabilityEvidence(providerID string, models []modelgateway.Model) []modelgateway.Model {
+func (s *Service) applyRuntimeCapabilityEvidence(providerID, providerFingerprint string, models []modelgateway.Model) []modelgateway.Model {
 	cloned := cloneModelCatalog(models)
 	store := s.capabilityEvidenceSnapshot()
-	if store == nil {
+	if store == nil || providerFingerprint == "" {
 		return cloned
 	}
 	for i := range cloned {
 		if string(cloned[i].Ref.ProviderID) != providerID {
 			continue
 		}
-		evidence := store.ForModel(providerID, cloned[i].Ref.ID)
+		evidence := store.ForModel(providerID, cloned[i].Ref.ID, providerFingerprint)
 		for _, runtimeDetail := range evidence {
 			for j := range cloned[i].CapabilityDetails {
 				existing := &cloned[i].CapabilityDetails[j]
@@ -284,9 +304,19 @@ func (s *Service) applyRuntimeCapabilityEvidence(providerID string, models []mod
 	return cloned
 }
 
-func (s *Service) recordToolCallingCapability(providerID, modelID string, verification modelgateway.CapabilityVerification) {
-	store := s.capabilityEvidenceSnapshot()
-	if store == nil {
+func (s *Service) recordToolCallingCapability(providerID, modelID, providerFingerprint string, verification modelgateway.CapabilityVerification) {
+	if providerFingerprint == "" {
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	provider, ok := s.providers[providerID]
+	store := s.capabilityEvidence
+	if !ok || store == nil {
+		return
+	}
+	currentFingerprint, err := s.providerCatalogFingerprint(provider)
+	if err != nil || currentFingerprint != providerFingerprint {
 		return
 	}
 	observed := time.Now().UTC()
@@ -298,7 +328,7 @@ func (s *Service) recordToolCallingCapability(providerID, modelID string, verifi
 		Source: modelgateway.CapabilitySourceRuntime,
 		LastObservedAt: &observed,
 	}
-	if err := store.Record(providerID, modelID, detail); err != nil && s.logger != nil {
+	if err := store.Record(providerID, modelID, providerFingerprint, detail); err != nil && s.logger != nil {
 		s.logger.Error("could not persist runtime model capability evidence", "provider_id", providerID, "model_id", modelID, "error", err)
 	}
 }

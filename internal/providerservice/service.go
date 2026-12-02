@@ -740,6 +740,10 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 	if !provider.Enabled { result.Status = "blocked"; result.Message = "The selected provider is disabled."; return result }
 	adapter, err := s.adapter(provider)
 	if err != nil { result.Message = safeError(err); return result }
+	providerFingerprint, fingerprintErr := s.providerCatalogFingerprint(provider)
+	if fingerprintErr != nil && s.logger != nil {
+		s.logger.Warn("could not fingerprint provider for runtime capability evidence", "provider_id", providerID, "error", fingerprintErr)
+	}
 	toolProvider, ok := adapter.(modelgateway.ToolCallingProvider)
 	if !ok {
 		result.Status = "unsupported"
@@ -795,12 +799,12 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 			result.Status = "cancelled"; result.Message = "Request cancelled. The provider may already have processed it."; return result
 		}
 		if isExplicitToolCallingUnsupported(err) {
-			s.recordToolCallingCapability(providerID, modelID, modelgateway.CapabilityUnsupported)
+			s.recordToolCallingCapability(providerID, modelID, providerFingerprint, modelgateway.CapabilityUnsupported)
 		}
 		result.Message = safeError(err); return result
 	}
 	if hasValidToolCallEnvelope(response.ToolCalls) {
-		s.recordToolCallingCapability(providerID, modelID, modelgateway.CapabilityVerified)
+		s.recordToolCallingCapability(providerID, modelID, providerFingerprint, modelgateway.CapabilityVerified)
 	}
 	if len(response.ToolCalls) > 8 {
 		result.Message = "The model returned more than the 8-call per-turn limit."; return result

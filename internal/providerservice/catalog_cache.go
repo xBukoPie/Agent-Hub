@@ -52,7 +52,7 @@ func (s *Service) providerModels(ctx context.Context, provider providerconfig.Pr
 				entry.fingerprint == fingerprint && time.Now().Before(entry.expiresAt) {
 				models := cloneModelCatalog(entry.models)
 				s.catalogMu.Unlock()
-				return s.applyRuntimeCapabilityEvidence(provider.ID, models), nil
+				return s.applyRuntimeCapabilityEvidence(provider.ID, fingerprint, models), nil
 			}
 		}
 		if flight, ok := s.catalogFlights[flightKey]; ok {
@@ -120,7 +120,7 @@ func (s *Service) providerModels(ctx context.Context, provider providerconfig.Pr
 		if adapterErr != nil {
 			return nil, adapterErr
 		}
-		return s.applyRuntimeCapabilityEvidence(provider.ID, models), nil
+		return s.applyRuntimeCapabilityEvidence(provider.ID, fingerprint, models), nil
 	}
 }
 

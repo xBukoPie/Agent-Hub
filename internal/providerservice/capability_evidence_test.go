@@ -23,7 +23,7 @@ func TestCapabilityEvidenceStorePersistsAndClearsRuntimeEvidence(t *testing.T) {
 		Source: modelgateway.CapabilitySourceRuntime,
 		LastObservedAt: &observed,
 	}
-	if err := store.Record("provider-a", "model-a", detail); err != nil {
+	if err := store.Record("provider-a", "model-a", "test-fingerprint", detail); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := OpenCapabilityEvidenceStore(path)
@@ -34,8 +34,11 @@ func TestCapabilityEvidenceStorePersistsAndClearsRuntimeEvidence(t *testing.T) {
 	if len(evidence) != 1 || evidence[0].ProviderID != "provider-a" || evidence[0].ModelID != "model-a" {
 		t.Fatalf("persisted evidence = %#v", evidence)
 	}
-	if got := reopened.ForModel("provider-a", "model-a"); len(got) != 1 || got[0].Verification != modelgateway.CapabilityVerified {
+	if got := reopened.ForModel("provider-a", "model-a", "test-fingerprint"); len(got) != 1 || got[0].Verification != modelgateway.CapabilityVerified {
 		t.Fatalf("model evidence = %#v", got)
+	}
+	if got := reopened.ForModel("provider-a", "model-a", "rotated-fingerprint"); len(got) != 0 {
+		t.Fatalf("evidence from a different provider credential/configuration must not apply: %#v", got)
 	}
 	if err := reopened.Clear("provider-a", "model-a"); err != nil {
 		t.Fatal(err)
@@ -57,7 +60,7 @@ func TestCapabilityEvidenceRejectsUnverifiedOrNonRuntimeClaims(t *testing.T) {
 		Verification: modelgateway.CapabilityDeclared,
 		Source: modelgateway.CapabilitySourceProviderAPI,
 	}
-	if err := store.Record("provider-a", "model-a", detail); err == nil {
+	if err := store.Record("provider-a", "model-a", "test-fingerprint", detail); err == nil {
 		t.Fatal("provider declarations must not be stored as runtime evidence")
 	}
 }
