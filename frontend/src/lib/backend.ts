@@ -403,3 +403,34 @@ export async function sendChatMessage(
 export async function cancelChatMessage(requestId: string): Promise<boolean> {
   return await Call.ByName(`${chatService}.CancelMessage`, requestId) as boolean;
 }
+
+
+export type AgentProfile = {
+  id: string;
+  name: string;
+  description?: string;
+  instructions?: string;
+  providerId?: string;
+  modelId?: string;
+  skillNames?: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+const agentProfileService = 'github.com/xBukoPie/Agent-Hub/internal/agentruntime.ProfileService';
+
+export async function listAgentProfiles(): Promise<AgentProfile[]> {
+  return await Call.ByName(`${agentProfileService}.ListAgentProfiles`) as AgentProfile[];
+}
+
+export async function getAgentProfile(agentId: string): Promise<AgentProfile> {
+  return await Call.ByName(`${agentProfileService}.GetAgentProfile`, agentId) as AgentProfile;
+}
+
+export async function saveAgentProfile(profile: Omit<AgentProfile, 'createdAt' | 'updatedAt'>): Promise<AgentProfile> {
+  return await Call.ByName(`${agentProfileService}.SaveAgentProfile`, profile) as AgentProfile;
+}
+
+export async function deleteAgentProfile(agentId: string): Promise<void> {
+  await Call.ByName(`${agentProfileService}.DeleteAgentProfile`, agentId);
+}
