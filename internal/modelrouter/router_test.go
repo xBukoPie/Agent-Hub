@@ -136,13 +136,13 @@ func TestRankRejectsConflictingToolCapabilityMetadata(t *testing.T) {
 
 func TestRankFiltersByExplicitMultimodalDirection(t *testing.T) {
 	vision := candidate("p", "vision", Evidence{})
-	vision.Model.CapabilitiesKnown = false
+	vision.Model.CapabilitiesKnown = true
 	vision.Model.CapabilityDetails = []modelgateway.CapabilityDetail{
 		{Operation:modelgateway.OperationImageUnderstanding, Direction:modelgateway.CapabilityInput, Modality:modelgateway.ModalityImage, Verification:modelgateway.CapabilityDeclared, Source:modelgateway.CapabilitySourceProviderAPI},
 		{Operation:modelgateway.OperationSpeechGeneration, Direction:modelgateway.CapabilityOutput, Modality:modelgateway.ModalityAudio, Verification:modelgateway.CapabilityDeclared, Source:modelgateway.CapabilitySourceProviderAPI},
 	}
 	imageOutput := candidate("p", "image-output", Evidence{})
-	imageOutput.Model.CapabilitiesKnown = false
+	imageOutput.Model.CapabilitiesKnown = true
 	imageOutput.Model.CapabilityDetails = []modelgateway.CapabilityDetail{
 		{Operation:modelgateway.OperationImageGeneration, Direction:modelgateway.CapabilityOutput, Modality:modelgateway.ModalityImage, Verification:modelgateway.CapabilityDeclared, Source:modelgateway.CapabilitySourceProviderAPI},
 	}
