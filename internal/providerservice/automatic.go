@@ -34,11 +34,13 @@ func GenerateAutomaticChatStream(
 	messages []modelgateway.Message,
 	consent bool,
 	onChunk func(string),
+	pinnedProviderID string,
+	pinnedModelID string,
 ) ChatGenerationResult {
 	if s == nil {
 		return ChatGenerationResult{Status: "error", Message: "Provider service is unavailable."}
 	}
-	selection, err := s.selectAutomaticModel(parent, preferenceOverride, messages, consent)
+	selection, err := s.selectAutomaticModel(parent, preferenceOverride, messages, consent, pinnedProviderID, pinnedModelID)
 	if err != nil {
 		return ChatGenerationResult{Status: "error", Message: err.Error()}
 	}
@@ -61,6 +63,8 @@ func (s *Service) selectAutomaticModel(
 	preferenceOverride modelrouter.Preference,
 	messages []modelgateway.Message,
 	consent bool,
+	pinnedProviderID string,
+	pinnedModelID string,
 ) (automaticModelSelection, error) {
 	if parent == nil { parent = context.Background() }
 	if len(messages) == 0 { return automaticModelSelection{}, errors.New("at least one message is required") }
@@ -141,6 +145,25 @@ func (s *Service) selectAutomaticModel(
 	if len(candidates) == 0 {
 		if len(discoveryErrors) > 0 { return automaticModelSelection{}, fmt.Errorf("%w; provider discovery errors: %s", errNoAutomaticModel, strings.Join(discoveryErrors, "; ")) }
 		return automaticModelSelection{}, errNoAutomaticModel
+	}
+
+	if pinnedProviderID != "" || pinnedModelID != "" {
+		if pinnedProviderID == "" || pinnedModelID == "" {
+			return automaticModelSelection{}, errors.New("both pinned provider and model IDs are required")
+		}
+		pinnedRanked, rankErr := modelrouter.Rank(preference, candidates, modelrouter.Requirements{AllowPaid:true, AllowUnknownPricing:true})
+		if rankErr != nil { return automaticModelSelection{}, rankErr }
+		for _, ranked := range pinnedRanked {
+			model := ranked.Candidate.Model
+			if string(model.Ref.ProviderID) != pinnedProviderID || model.Ref.ID != pinnedModelID { continue }
+			restricted := model.Pricing.Status == modelgateway.PricingPaid || model.Pricing.Status == modelgateway.PricingUnknown
+			return automaticModelSelection{
+				ProviderID: pinnedProviderID, Model: model, Preference: preference,
+				RequiresApproval: restricted && !consent,
+				Cost: estimatedModelCost(model, inputEstimate, 1024, policy),
+			}, nil
+		}
+		return automaticModelSelection{}, errors.New("the model selected for approval is no longer eligible; choose Auto again to refresh candidates")
 	}
 
 	freeRequirements := modelrouter.Requirements{}
