@@ -242,11 +242,56 @@ func isTextMediaType(mediaType string, data []byte) bool {
 }
 
 func mediaTypeForPath(name string, data []byte) string {
-	if detected := mime.TypeByExtension(filepath.Ext(name)); detected != "" {
+	extension := strings.ToLower(filepath.Ext(name))
+	// Go's system MIME database differs across operating systems and may not
+	// include common developer-resource formats such as Markdown. Keep these
+	// mappings deterministic so resource listings behave consistently.
+	if known, ok := knownSkillResourceMediaTypes[extension]; ok {
+		return known
+	}
+	if detected := mime.TypeByExtension(extension); detected != "" {
 		return detected
 	}
 	if len(data) > 0 {
 		return http.DetectContentType(data)
 	}
 	return "application/octet-stream"
+}
+
+var knownSkillResourceMediaTypes = map[string]string{
+	".md":       "text/markdown; charset=utf-8",
+	".markdown": "text/markdown; charset=utf-8",
+	".mdown":    "text/markdown; charset=utf-8",
+	".txt":      "text/plain; charset=utf-8",
+	".text":     "text/plain; charset=utf-8",
+	".rst":      "text/plain; charset=utf-8",
+	".json":     "application/json",
+	".jsonl":    "application/json",
+	".yaml":     "application/yaml",
+	".yml":      "application/yaml",
+	".toml":     "application/toml",
+	".xml":      "application/xml",
+	".csv":      "text/csv; charset=utf-8",
+	".html":     "text/html; charset=utf-8",
+	".htm":      "text/html; charset=utf-8",
+	".css":      "text/css; charset=utf-8",
+	".js":       "text/javascript; charset=utf-8",
+	".mjs":      "text/javascript; charset=utf-8",
+	".cjs":      "text/javascript; charset=utf-8",
+	".ts":       "text/typescript; charset=utf-8",
+	".tsx":      "text/typescript; charset=utf-8",
+	".jsx":      "text/javascript; charset=utf-8",
+	".py":       "text/x-python; charset=utf-8",
+	".sh":       "text/x-shellscript; charset=utf-8",
+	".bash":     "text/x-shellscript; charset=utf-8",
+	".ps1":      "text/plain; charset=utf-8",
+	".go":       "text/plain; charset=utf-8",
+	".rs":       "text/plain; charset=utf-8",
+	".java":     "text/plain; charset=utf-8",
+	".c":        "text/plain; charset=utf-8",
+	".h":        "text/plain; charset=utf-8",
+	".cpp":      "text/plain; charset=utf-8",
+	".hpp":      "text/plain; charset=utf-8",
+	".sql":      "application/sql",
+	".svg":      "image/svg+xml",
 }
