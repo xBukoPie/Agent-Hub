@@ -81,6 +81,7 @@ func TestStartToolCallBindsApprovalToExactInputAndConsumesItOnce(t *testing.T) {
 	service, ledger, audit, events := newExecutionTestService(t, executionTestDefinition(RiskWrite, 1000),
 		func(_ context.Context, input echoInput) (echoInput, error) {
 			calls++
+			time.Sleep(10 * time.Millisecond)
 			return echoInput{Text: "processed: " + input.Text}, nil
 		}, executionpolicy.Default)
 
@@ -131,8 +132,8 @@ func TestStartToolCallBindsApprovalToExactInputAndConsumesItOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if totals.Requests != 1 {
-		t.Fatalf("expected one reserved request, got %#v", totals)
+	if totals.Requests != 1 || totals.ComputeMillis < 5 {
+		t.Fatalf("expected one reserved request and recorded handler compute, got %#v", totals)
 	}
 	if err := audit.file.Sync(); err != nil {
 		t.Fatal(err)
@@ -140,6 +141,9 @@ func TestStartToolCallBindsApprovalToExactInputAndConsumesItOnce(t *testing.T) {
 	data, err := os.ReadFile(audit.file.Name())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "hello") {
+		t.Fatal("audit log must not store raw tool input")
 	}
 	for _, status := range []string{"approval_required", "execution_started", "completed"} {
 		if !strings.Contains(string(data), `"status":"`+status+`"`) {
