@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"sort"
 
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
@@ -51,7 +53,7 @@ func registerJSON(registry *toolregistry.Registry) error {
 			var trailing any
 			if err := decoder.Decode(&trailing); err == nil {
 				return jsonOutput{}, errors.New("input must contain exactly one JSON value")
-			} else if err.Error() != "EOF" {
+			} else if !errors.Is(err, io.EOF) {
 				return jsonOutput{}, fmt.Errorf("invalid trailing JSON data: %w", err)
 			}
 			out := jsonOutput{Operation: input.Operation, Valid: true}
@@ -71,7 +73,7 @@ func registerJSON(registry *toolregistry.Registry) error {
 				if !ok { return jsonOutput{}, errors.New("keys operation requires a top-level JSON object") }
 				out.Keys = make([]string, 0, len(object))
 				for key := range object { out.Keys = append(out.Keys, key) }
-				sortStrings(out.Keys)
+				sort.Strings(out.Keys)
 			default:
 				return jsonOutput{}, errors.New("unsupported JSON operation")
 			}
@@ -92,10 +94,3 @@ func validateJSONInput(input jsonInput) error {
 	}
 }
 
-func sortStrings(values []string) {
-	for i := 1; i < len(values); i++ {
-		for j := i; j > 0 && values[j] < values[j-1]; j-- {
-			values[j], values[j-1] = values[j-1], values[j]
-		}
-	}
-}
