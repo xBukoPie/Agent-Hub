@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -134,6 +134,7 @@
   let skillError = '';
   let savingSkill = '';
   let skillPreview: SkillPreview | null = null;
+  let skillUpdatePreview: SkillUpdatePreview | null = null;
   let loadedSkillInstructions: SkillInstructions | null = null;
   let skillPreviewError = '';
   let skillActionBusy = '';
@@ -516,6 +517,60 @@
     } catch (error) { skillError = error instanceof Error ? error.message : 'Could not import GitHub skill package.'; }
     finally { skillImportBusy = false; }
   }
+  async function openSkillUpdateReview(skill: InstalledSkill) {
+    if (!backendAvailable || skillActionBusy || !skillAgentId.trim()) return;
+    const key = 'update:' + skill.scope + ':' + skill.agentId + ':' + skill.metadata.name;
+    skillActionBusy = key;
+    skillPreviewError = '';
+    skillUpdatePreview = null;
+    try {
+      skillUpdatePreview = skill.pendingUpdate
+        ? await getStagedSkillUpdate(skillAgentId.trim(), skill.scope, skill.metadata.name)
+        : await stageSkillUpdate(skillAgentId.trim(), skill.scope, skill.metadata.name);
+      showNotice('Update staged separately. Review the proposed changes before applying it.');
+    } catch (error) {
+      skillPreviewError = error instanceof Error ? error.message : 'Could not stage the GitHub skill update.';
+    } finally {
+      skillActionBusy = '';
+    }
+  }
+
+  async function applySkillUpdate() {
+    const preview = skillUpdatePreview;
+    if (!preview || !backendAvailable || skillActionBusy) return;
+    const key = 'apply-update:' + preview.scope + ':' + preview.agentId + ':' + preview.metadata.name;
+    skillActionBusy = key;
+    skillPreviewError = '';
+    try {
+      const updated = await applyStagedSkillUpdate(skillAgentId.trim(), preview.scope, preview.metadata.name, preview.checksum);
+      skillUpdatePreview = null;
+      await loadSkillData();
+      showNotice('Updated ' + updated.metadata.name + '. Review the new instructions before activation.');
+    } catch (error) {
+      skillPreviewError = error instanceof Error ? error.message : 'Could not apply the staged update.';
+    } finally {
+      skillActionBusy = '';
+    }
+  }
+
+  async function discardSkillUpdate() {
+    const preview = skillUpdatePreview;
+    if (!preview || !backendAvailable || skillActionBusy) return;
+    const key = 'discard-update:' + preview.scope + ':' + preview.agentId + ':' + preview.metadata.name;
+    skillActionBusy = key;
+    skillPreviewError = '';
+    try {
+      await discardStagedSkillUpdate(skillAgentId.trim(), preview.scope, preview.metadata.name);
+      skillUpdatePreview = null;
+      await loadSkillData();
+      showNotice('Staged update discarded. The installed skill was not changed.');
+    } catch (error) {
+      skillPreviewError = error instanceof Error ? error.message : 'Could not discard the staged update.';
+    } finally {
+      skillActionBusy = '';
+    }
+  }
+
   function isSkillEnabled(skill: InstalledSkill): boolean {
     if (skill.trust === 'blocked') return false;
     if (skill.scope === 'global') return skillAssignments.globalEnabled?.[skill.metadata.name] ?? true;
@@ -1273,8 +1328,51 @@
                     </div>
                     <label class="skill-toggle"><span>{enabled ? 'Enabled' : 'Disabled'}</span><input type="checkbox" checked={enabled} disabled={savingSkill !== '' || skill.trust === 'blocked'} onchange={(event) => void changeSkillAssignment(skill, event.currentTarget.checked)} /></label>
                     <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy || skill.trust === 'blocked'} onclick={() => void previewSkill(skill)}>{skillActionBusy === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name ? 'Loading…' : 'Preview instructions'}</button>
+                    {#if skill.source?.startsWith('github:')}
+                      <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy} onclick={() => void openSkillUpdateReview(skill)}>{skill.pendingUpdate ? 'Review staged update' : 'Check for update'}</button>
+                    {/if}
                   </article>
                 {/each}
+              </div>
+            {/if}
+            {#if skillUpdatePreview}
+              <div class="skill-preview-panel skill-update-review">
+                <div class="skill-preview-heading">
+                  <div><span class="panel-kicker">STAGED UPDATE REVIEW</span><h3>{skillUpdatePreview.metadata.name}</h3><p>Installed package versus proposed GitHub revision <strong>{skillUpdatePreview.revision}</strong>. The installed files have not been changed.</p></div>
+                  <button class="subtle-button" disabled={!!skillActionBusy} onclick={() => skillUpdatePreview = null}>Close review</button>
+                </div>
+                <div class="skill-preview-meta">
+                  <span>{skillUpdatePreview.scope === 'global' ? 'GLOBAL PACKAGE' : 'AGENT-LOCAL PACKAGE'}</span>
+                  <span>{skillUpdatePreview.files.length} changed files</span>
+                  <span>PROPOSED SHA-256: {skillUpdatePreview.checksum.slice(0, 16)}…</span>
+                </div>
+                <div class="skill-update-instructions">
+                  <section><h4>Current instructions</h4><pre class="skill-instructions">{skillUpdatePreview.currentInstructions || '(No instruction body.)'}</pre></section>
+                  <section><h4>Proposed instructions</h4><pre class="skill-instructions">{skillUpdatePreview.proposedInstructions || '(No instruction body.)'}</pre></section>
+                </div>
+                <div class="skill-update-files">
+                  <h4>Changed package files</h4>
+                  {#each skillUpdatePreview.files as change}
+                    <article class="skill-update-file">
+                      <div class="skill-update-file-heading"><strong>{change.path}</strong><span>{change.status.toUpperCase()}</span></div>
+                      <small>{change.oldSize === undefined ? 'New file' : change.oldSize.toLocaleString() + ' bytes'} → {change.newSize === undefined ? 'Removed' : change.newSize.toLocaleString() + ' bytes'}</small>
+                      {#if change.oldText !== undefined || change.newText !== undefined}
+                        <div class="skill-update-diff">
+                          {#if change.oldText !== undefined}<pre class="skill-instructions">{change.oldText}</pre>{/if}
+                          {#if change.newText !== undefined}<pre class="skill-instructions">{change.newText}</pre>{/if}
+                        </div>
+                      {:else if change.textOmitted}
+                        <p class="skills-manager-footnote">Text preview omitted because this file is binary or exceeds the preview size limit. The file is included in the staged package.</p>
+                      {/if}
+                    </article>
+                  {/each}
+                  {#if skillUpdatePreview.files.length === 0}<p class="skills-manager-footnote">No file changes were detected.</p>{/if}
+                </div>
+                <div class="skill-preview-actions">
+                  <button class="primary-action" disabled={!!skillActionBusy || skillUpdatePreview.files.length === 0} onclick={() => void applySkillUpdate()}>{skillActionBusy.startsWith('apply-update:') ? 'Applying…' : 'Apply update'}</button>
+                  <button class="subtle-button" disabled={!!skillActionBusy} onclick={() => void discardSkillUpdate()}>{skillActionBusy.startsWith('discard-update:') ? 'Discarding…' : 'Discard update'}</button>
+                  <span class="skill-loaded-status">Applying replaces the package and resets trust to UNREVIEWED. New instructions must be reviewed before activation.</span>
+                </div>
               </div>
             {/if}
             {#if skillPreview}
