@@ -37,7 +37,7 @@ func TestPrepareAgentSkillContextLoadsOnlyExplicitReviewedSkills(t *testing.T) {
 	if len(context.Skills) != 2 || context.Skills[0].Name != "game-dev" || context.Skills[1].Name != "research" {
 		t.Fatalf("expected deterministic selected-only context, got %#v", context.Skills)
 	}
-	if !strings.Contains(context.SecurityNote, "untrusted") || context.Skills[0].Trust != string(skills.TrustReviewed) {
+	if !strings.Contains(context.SecurityNote, "untrusted") || context.Skills[0].Trust != skills.TrustReviewed {
 		t.Fatalf("missing trust boundary metadata: %#v", context)
 	}
 	for _, item := range context.Skills {
