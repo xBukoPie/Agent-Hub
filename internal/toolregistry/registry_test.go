@@ -42,6 +42,28 @@ func TestRegistryRegistersTypedToolAndValidatesInput(t *testing.T) {
 	}
 }
 
+func TestRegisteredToolRunsTypedHandlerAndEncodesOutput(t *testing.T) {
+	registry := NewRegistry()
+	definition := Definition{
+		ID: "text.echo", Name: "Echo", Description: "Returns supplied text.",
+		InputSchema: json.RawMessage(`{"type":"object"}`), Risk: RiskReadOnly, TimeoutMillis: 1000,
+	}
+	err := Register[echoInput, echoInput](registry, definition, func(input echoInput) error {
+		if input.Text == "" { return errors.New("text is required") }
+		return nil
+	}, func(_ context.Context, input echoInput) (echoInput, error) {
+		return echoInput{Text: "echo: " + input.Text}, nil
+	})
+	if err != nil { t.Fatal(err) }
+	tool, ok := registry.get("text.echo")
+	if !ok { t.Fatal("registered tool was not found") }
+	output, err := tool.execute(context.Background(), json.RawMessage(`{"text":"hello"}`))
+	if err != nil { t.Fatal(err) }
+	var got echoInput
+	if err := json.Unmarshal(output, &got); err != nil { t.Fatal(err) }
+	if got.Text != "echo: hello" { t.Fatalf("unexpected typed handler output: %#v", got) }
+}
+
 func TestRegistryRejectsDuplicateAndInvalidDefinitions(t *testing.T) {
 	registry := NewRegistry()
 	definition := Definition{
