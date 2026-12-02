@@ -249,7 +249,7 @@
       }
       const canUseText = (model: ProviderModel) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput);
       const availableProviders = providers.filter((provider) => provider.enabled && (providerModelsById[provider.id] ?? []).some(canUseText));
-      if (!availableProviders.some((provider) => provider.id === selectedProviderId)) {
+      if (selectedProviderId !== '__auto__' && !availableProviders.some((provider) => provider.id === selectedProviderId)) {
         selectedProviderId = availableProviders[0]?.id ?? '';
       }
       const availableModels = (providerModelsById[selectedProviderId] ?? []).filter(canUseText);
@@ -1300,7 +1300,7 @@
         const chosenModelId = result.selectedModelId || requestModelId;
         const provider = providers.find((item) => item.id === chosenProviderId);
         const routeDescription = automaticRouting
-          ? 'Auto routing selected ' + (provider?.name ?? chosenProviderId || 'a provider') + ' · ' + (chosenModelId || 'a compatible model')
+          ? 'Auto routing selected ' + ((provider?.name ?? chosenProviderId) || 'a provider') + ' · ' + (chosenModelId || 'a compatible model')
           : (provider?.name ?? chosenProviderId) + ' using ' + chosenModelId;
         const approved = window.confirm(
           'This message and conversation context will be sent to ' + routeDescription +
