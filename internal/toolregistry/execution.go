@@ -267,7 +267,11 @@ func (s *Service) CancelToolExecution(executionID string) bool {
 
 func (s *Service) issueApprovalLocked(agentID, toolID, inputHash string, reasons []string, now time.Time) (ToolExecutionResult, error) {
 	if len(s.approvals) >= maxPendingApprovals {
-		return ToolExecutionResult{Status: "blocked", Reasons: []string{"pending-approval-limit-reached"}}, errors.New("too many pending tool approvals")
+		result := ToolExecutionResult{Status: "blocked", Reasons: []string{"pending-approval-limit-reached"}}
+		if err := s.appendAuditLocked(agentID, toolID, "", inputHash, result.Status, result.Reasons, 0); err != nil {
+			return result, fmt.Errorf("pending approval limit blocked the call and audit failed: %w", err)
+		}
+		return result, errors.New("too many pending tool approvals")
 	}
 	token, err := newApprovalToken()
 	if err != nil {
