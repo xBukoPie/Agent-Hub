@@ -389,7 +389,7 @@
 
   {#if showEditor}
     <div class="swarm-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) showEditor = false; }}>
-      <section class="swarm-editor-modal" role="dialog" aria-modal="true" aria-labelledby="swarm-editor-title">
+      <dialog open class="swarm-editor-modal" aria-modal="true" aria-labelledby="swarm-editor-title">
         <header><div><span class="swarm-eyebrow">MANUAL TEAM BUILDER</span><h2 id="swarm-editor-title">{editing ? 'Edit swarm' : 'Create swarm'}</h2><p>Choose saved agents, then define explicit tasks and dependencies.</p></div><button class="swarm-icon-button" title="Close editor" onclick={() => showEditor = false}><X size={17}/></button></header>
         <div class="swarm-editor-body">
           <label class="swarm-field"><span>TEAM NAME</span><input bind:value={draft.name} maxlength="120" placeholder="e.g. Product delivery team"/></label>
@@ -421,7 +421,7 @@
           {#if error}<div class="swarm-alert" role="alert">{error}</div>{/if}
         </div>
         <footer><button class="swarm-button secondary" onclick={() => showEditor = false}>Discard</button><button class="swarm-button primary" disabled={saving || !draft.name.trim() || draft.memberIds.length === 0 || draft.tasks.length === 0 || draft.tasks.some((task) => !task.agentId || !task.title.trim() || !task.prompt.trim())} onclick={() => void saveDefinition()}>{saving ? 'Saving…' : 'Save swarm'}</button></footer>
-      </section>
+      </dialog>
     </div>
   {/if}
 </section>
@@ -478,7 +478,7 @@
   .swarm-preview-tasks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 15px 14px}.swarm-preview-tasks article{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid #29352e;border-radius:8px;background:#151d19}.swarm-preview-tasks article>span{font:10px var(--mono,monospace);color:#9fc18b}.swarm-preview-tasks article div{display:flex;flex-direction:column;gap:4px;min-width:0}.swarm-preview-tasks strong{font-size:10px}.swarm-preview-tasks small{font-size:8px;color:#859188}
   .swarm-boundary-note{display:flex;gap:8px;align-items:flex-start;margin:0;padding:12px 15px;border-top:1px solid #29352e;color:#9eae9f;font-size:9px;line-height:1.5}.swarm-boundary-note :global(svg){flex:none;color:#9fc18b}
   .swarm-modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:#050908bd}
-  .swarm-editor-modal{display:flex;flex-direction:column;width:min(760px,100%);max-height:min(92vh,900px);border:1px solid #3a4940;border-radius:12px;background:#111916;box-shadow:0 24px 80px #0009}
+  .swarm-editor-modal{position:relative;margin:0;padding:0;color:inherit;display:flex;flex-direction:column;width:min(760px,100%);max-height:min(92vh,900px);border:1px solid #3a4940;border-radius:12px;background:#111916;box-shadow:0 24px 80px #0009}
   .swarm-editor-modal>header p{margin:5px 0 0;color:#87948b;font-size:10px}.swarm-editor-body{overflow:auto;padding:15px;display:flex;flex-direction:column;gap:14px}.swarm-editor-modal>footer{display:flex;justify-content:flex-end;gap:8px;padding:13px 15px;border-top:1px solid #303b35}
   .swarm-field{display:flex;flex-direction:column;gap:6px;min-width:0}.swarm-field>span{font:8px var(--mono,monospace);letter-spacing:.7px;color:#8c9b90}.swarm-field input,.swarm-field textarea,.swarm-field select{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #344239;border-radius:7px;background:#0d1411;color:#e2ebe3;font:inherit;font-size:11px;outline:none}.swarm-field input:focus,.swarm-field textarea:focus,.swarm-field select:focus{border-color:#91b77b;box-shadow:0 0 0 2px #91b77b24}.swarm-field textarea{resize:vertical;line-height:1.5}
   .swarm-agent-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.swarm-agent-picker label{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid #2e3b33;border-radius:7px;background:#151d19;min-width:0}.swarm-agent-picker label span{display:flex;flex-direction:column;gap:3px;min-width:0}.swarm-agent-picker strong{font-size:10px}.swarm-agent-picker small{font-size:8px;color:#89968d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.swarm-agent-picker input,.swarm-dependency-picker input{accent-color:#a6c98c}
