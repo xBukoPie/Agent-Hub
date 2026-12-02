@@ -19,6 +19,7 @@ func TestGenerateEncodesSupportedAudioAttachments(t *testing.T) {
 			Messages []struct {
 				Content []struct {
 					Type string `json:"type"`
+					Text string `json:"text"`
 					InputAudio struct {
 						Data string `json:"data"`
 						Format string `json:"format"`
@@ -29,11 +30,15 @@ func TestGenerateEncodesSupportedAudioAttachments(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if len(body.Messages) != 1 || len(body.Messages[0].Content) != 2 {
+		if len(body.Messages) != 1 || len(body.Messages[0].Content) != 3 {
 			t.Fatalf("message content = %#v", body.Messages)
 		}
-		wav := body.Messages[0].Content[0]
-		mp3 := body.Messages[0].Content[1]
+		textPart := body.Messages[0].Content[0]
+		wav := body.Messages[0].Content[1]
+		mp3 := body.Messages[0].Content[2]
+		if textPart.Type != "text" || textPart.Text != "Transcribe these files." {
+			t.Fatalf("text part = %#v", textPart)
+		}
 		if wav.Type != "input_audio" || wav.InputAudio.Format != "wav" ||
 			wav.InputAudio.Data != base64.StdEncoding.EncodeToString(wavData) {
 			t.Fatalf("WAV part = %#v", wav)
