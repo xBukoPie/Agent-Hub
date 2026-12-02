@@ -574,13 +574,13 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		response, err = adapter.Generate(ctx, request)
 	}
 	if err != nil {
-		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), modelgateway.TokenUsage{}, estimatedCost)
 		result.Text = partial.String()
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 			result.Status = "cancelled"
 			result.Message = "Request cancelled. The provider may already have processed part or all of it."
 			return result
 		}
+		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), modelgateway.TokenUsage{}, estimatedCost)
 		result.Message = safeError(err)
 		return result
 	}
