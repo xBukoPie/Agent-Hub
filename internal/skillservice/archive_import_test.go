@@ -99,3 +99,23 @@ func TestParsePublicGitHubRepository(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractSkillArchiveRejectsSymlinkEntry(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "symlink.zip")
+	file, err := os.Create(archivePath)
+	if err != nil { t.Fatal(err) }
+	writer := zip.NewWriter(file)
+	header := &zip.FileHeader{Name: "package/link"}
+	header.SetMode(os.ModeSymlink | 0o777)
+	entry, err := writer.CreateHeader(header)
+	if err != nil { t.Fatal(err) }
+	if _, err := entry.Write([]byte("../../outside")); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	if err := file.Close(); err != nil { t.Fatal(err) }
+	reader, err := zip.OpenReader(archivePath)
+	if err != nil { t.Fatal(err) }
+	defer reader.Close()
+	if _, err := extractSkillArchive(&reader.Reader, t.TempDir()); err == nil {
+		t.Fatal("expected ZIP symlink to be rejected")
+	}
+}
