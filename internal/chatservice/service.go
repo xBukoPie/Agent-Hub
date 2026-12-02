@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -17,6 +18,8 @@ import (
 type Service struct {
 	store *conversationstore.Store
 	providers *providerservice.Service
+	requestsMu sync.Mutex
+	activeRequests map[string]context.CancelFunc
 }
 
 type SendMessageResult struct {
@@ -26,7 +29,7 @@ type SendMessageResult struct {
 }
 
 func New(store *conversationstore.Store, providers *providerservice.Service) *Service {
-	return &Service{store: store, providers: providers}
+	return &Service{store: store, providers: providers, activeRequests: make(map[string]context.CancelFunc)}
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -37,8 +40,27 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 }
 
 func (s *Service) ServiceShutdown() error {
+	s.requestsMu.Lock()
+	for _, cancel := range s.activeRequests {
+		cancel()
+	}
+	s.activeRequests = make(map[string]context.CancelFunc)
+	s.requestsMu.Unlock()
 	if s.store == nil { return nil }
 	return s.store.Close()
+}
+
+// CancelMessage interrupts an active generation request. It cannot guarantee
+// that the remote provider stops processing or billing the request.
+func (s *Service) CancelMessage(requestID string) bool {
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" { return false }
+	s.requestsMu.Lock()
+	cancel, ok := s.activeRequests[requestID]
+	s.requestsMu.Unlock()
+	if !ok { return false }
+	cancel()
+	return true
 }
 
 func (s *Service) ListConversations() ([]conversationstore.Summary, error) {
@@ -55,7 +77,27 @@ func (s *Service) DeleteConversation(id string) error {
 
 // SendMessage performs one explicit text-generation turn. The provider service
 // independently enforces execution policy, consent, and usage ceilings.
-func (s *Service) SendMessage(conversationID, providerID, modelID, content string, consent bool) (SendMessageResult, error) {
+func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, content string, consent bool) (SendMessageResult, error) {
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" || len(requestID) > 128 {
+		return SendMessageResult{}, errors.New("a valid request ID is required")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.requestsMu.Lock()
+	if _, exists := s.activeRequests[requestID]; exists {
+		s.requestsMu.Unlock()
+		cancel()
+		return SendMessageResult{}, errors.New("a request with this ID is already active")
+	}
+	s.activeRequests[requestID] = cancel
+	s.requestsMu.Unlock()
+	defer func() {
+		cancel()
+		s.requestsMu.Lock()
+		delete(s.activeRequests, requestID)
+		s.requestsMu.Unlock()
+	}()
+
 	content = strings.TrimSpace(content)
 	if content == "" { return SendMessageResult{}, errors.New("message cannot be empty") }
 	if len(content) > 1_000_000 { return SendMessageResult{}, errors.New("message exceeds the 1 MB limit") }
@@ -75,7 +117,7 @@ func (s *Service) SendMessage(conversationID, providerID, modelID, content strin
 		}
 	}
 	history = append(history, modelgateway.Message{Role:modelgateway.RoleUser,Content:content})
-	generation := s.providers.GenerateChat(providerID, modelID, history, consent)
+	generation := s.providers.GenerateChat(ctx, providerID, modelID, history, consent)
 	if generation.Status != "generated" {
 		return SendMessageResult{Status:generation.Status,Message:generation.Message},nil
 	}
