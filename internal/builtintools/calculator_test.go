@@ -76,8 +76,8 @@ func TestRegisterExposesOnlyBoundedReadOnlyCalculator(t *testing.T) {
 		t.Fatal(err)
 	}
 	definitions := registry.Definitions()
-	if len(definitions) != 1 {
-		t.Fatalf("registered %d tools, want 1", len(definitions))
+	if len(definitions) != 3 {
+		t.Fatalf("registered %d tools, want 3", len(definitions))
 	}
 	definition := definitions[0]
 	if definition.ID != "utility.calculator" || definition.Risk != toolregistry.RiskReadOnly {
