@@ -3,6 +3,7 @@ package modelgateway
 import (
 	"context"
 	"errors"
+	"encoding/json"
 )
 
 // ErrStreamingUnsupported indicates the endpoint explicitly rejected the
