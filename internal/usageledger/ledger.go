@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -119,6 +120,9 @@ func Open(path string) (*Ledger, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, fmt.Errorf("%w: file path is required", ErrInvalidRecord)
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create usage ledger directory: %w", err)
+	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
@@ -201,9 +205,14 @@ func (l *Ledger) Append(record Record) error {
 			return err
 		}
 		encoded = append(encoded, byte(10))
-		if _, err := l.file.Write(encoded); err != nil {
+		written, err := l.file.Write(encoded)
+		if err != nil {
 			l.writeErr = err
 			return err
+		}
+		if written != len(encoded) {
+			l.writeErr = io.ErrShortWrite
+			return l.writeErr
 		}
 		if err := l.file.Sync(); err != nil {
 			l.writeErr = err
