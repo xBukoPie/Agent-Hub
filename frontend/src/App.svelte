@@ -966,6 +966,7 @@
 
   onMount(() => {
     let unsubscribe = () => {};
+    let unsubscribeAgent = () => {};
     try {
       unsubscribe = Events.On('chat:stream', (event) => {
         const payload = event.data as { requestId?: string; chunk?: string };
@@ -995,11 +996,16 @@
           });
         }
       });
+      unsubscribeAgent = Events.On('agent:task:stream', (event) => {
+        const payload = event.data as { taskId?: string; chunk?: string };
+        if (!payload.taskId || payload.taskId !== activeAgentTaskId || !payload.chunk) return;
+        agentTaskStream += payload.chunk;
+      });
     } catch {
       // Browser preview has no desktop event bridge; the normal backend check handles that mode.
     }
     void loadBackendState();
-    return () => unsubscribe();
+    return () => { unsubscribe(); unsubscribeAgent(); };
   });
 
   function showNotice(message: string) {
@@ -1436,6 +1442,22 @@
         <section class="content-page">
           <div class="page-heading-row"><div><div class="eyebrow"><span></span> AGENT MANAGEMENT</div><h1>Agents</h1><p>{pageMeta.agents.description}</p></div><button class="primary-action" disabled={!backendAvailable || agentProfilesLoading || agentProfileBusy} onclick={() => openAgentProfileForm()}><Plus size={16} /> Create agent</button></div>
           <div class="agent-banner"><div class="agent-banner-icon"><Bot size={22} /></div><div><strong>Profiles are reusable. Runs are temporary.</strong><p>Profiles store an agent's identity, instructions, preferred model, and selected skills. Tool permissions are managed separately and are not granted by a profile.</p></div><span class="preview-tag">LOCAL PROFILES</span></div>
+          <div class="agent-profile-editor agent-task-launcher">
+            <div class="skills-manager-heading"><div><span class="panel-kicker">SINGLE-TURN EXECUTION</span><h2>Run an agent task</h2><p>Launch a bounded task using the saved profile configuration. This runtime has no tool access or autonomous planning loop.</p></div></div>
+            <div class="agent-task-controls">
+              <label><span>AGENT PROFILE</span><select bind:value={selectedTaskAgentId} disabled={agentTaskBusy || !agentProfiles.length}><option value="">Select saved agent</option>{#each agentProfiles as profile}<option value={profile.id}>{profile.name} · {profile.id}</option>{/each}</select></label>
+              <label class="agent-task-prompt"><span>TASK</span><textarea bind:value={taskPrompt} rows="3" placeholder="Describe the task for this agent..." disabled={agentTaskBusy}></textarea></label>
+              <div class="skill-preview-actions"><button class="primary-action" disabled={!backendAvailable || agentTaskBusy || !selectedTaskAgentId || !taskPrompt.trim()} onclick={() => void runSelectedAgentTask()}>{agentTaskBusy ? 'Running task…' : 'Run task'}</button>{#if agentTaskBusy}<button class="subtle-button" onclick={() => void cancelSelectedAgentTask()}>Cancel task</button>{/if}</div>
+            </div>
+            {#if agentTaskError}<p class="skills-error" role="alert">{agentTaskError}</p>{/if}
+            {#if agentTaskBusy && agentTaskStream}<pre class="skill-instructions agent-task-output">{agentTaskStream}</pre>{/if}
+            {#if agentTaskResult}
+              <div class="agent-task-result"><div class="section-toolbar"><span>TASK RESULT · {agentTaskResult.status.toUpperCase()}</span><small>{agentTaskResult.agentName} · {agentTaskResult.providerId}/{agentTaskResult.modelId}</small></div>
+                {#if agentTaskResult.output}<pre class="skill-instructions agent-task-output">{agentTaskResult.output}</pre>{:else if agentTaskResult.partialOutput}<pre class="skill-instructions agent-task-output">{agentTaskResult.partialOutput}</pre>{:else}<p>{agentTaskResult.message}</p>{/if}
+                <div class="skill-preview-meta"><span>{agentTaskResult.inputTokens ?? 0} INPUT TOKENS</span><span>{agentTaskResult.outputTokens ?? 0} OUTPUT TOKENS</span><span>{agentTaskResult.skills.length} SKILLS ACTIVATED</span></div>
+              </div>
+            {/if}
+          </div>
           {#if agentProfileFormOpen}
             <div class="agent-profile-editor">
               <div class="skills-manager-heading"><div><span class="panel-kicker">{editingAgentId ? 'EDIT PROFILE' : 'NEW PROFILE'}</span><h2>{editingAgentId ? 'Update agent profile' : 'Create an agent profile'}</h2><p>Profiles are stored locally on this device. Use a stable ID made of letters, numbers, dots, underscores, or hyphens.</p></div><button class="subtle-button" disabled={agentProfileBusy} onclick={() => { agentProfileFormOpen = false; agentProfileError = ''; }}>Cancel</button></div>
