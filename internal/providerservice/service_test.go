@@ -11,7 +11,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
 type memoryCredentials map[string]string
@@ -64,7 +66,8 @@ func TestTestProviderModelReportsAvailableAndUsage(t *testing.T) {
 	}))
 	defer server.Close()
 
-	service := New(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil)
+	ledger := usageledger.New()
+	service := NewWithUsageLedger(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil, ledger, executionpolicy.Default())
 	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +77,11 @@ func TestTestProviderModelReportsAvailableAndUsage(t *testing.T) {
 	result := service.TestProviderModel("test", "model-a", true)
 	if result.Status != "available" || result.Availability != "available" || result.InputTokens != 8 || result.OutputTokens != 1 || result.TestedAt == "" {
 		t.Fatalf("model test = %#v", result)
+	}
+	totals, err := ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 1 || totals.InputTokens != 8 || totals.OutputTokens != 1 {
+		t.Fatalf("actual usage was not recorded correctly: %#v", totals)
 	}
 }
 
@@ -162,4 +170,24 @@ func TestCloudflareProviderConfigurationLifecycle(t *testing.T) {
 	if providers[0].HasCredential {
 		t.Fatal("provider should not report a credential before one is stored")
 	}
+}
+
+
+func TestTestProviderModelRequiresConsentBeforeSendingRequest(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		t.Fatalf("provider request must not be sent without consent")
+	}))
+	defer server.Close()
+	ledger := usageledger.New()
+	service := NewWithUsageLedger(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil, ledger, executionpolicy.Default())
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+	result := service.TestProviderModel("test", "model-a", false)
+	if result.Status != "approval_required" { t.Fatalf("result = %#v", result) }
+	if requests != 0 { t.Fatalf("sent %d provider requests without consent", requests) }
+	totals, err := ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 0 { t.Fatalf("recorded usage before approval: %#v", totals) }
 }
