@@ -318,6 +318,11 @@ func (s *Service) SaveProvider(input SaveProviderInput) (ProviderInfo,error) {
 	next:=make(map[string]providerconfig.Provider,len(s.providers)+1)
 	for id,item:=range s.providers { next[id]=item }
 	next[provider.ID]=provider
+	if s.capabilityEvidence != nil {
+		if err := s.capabilityEvidence.Clear(provider.ID, ""); err != nil {
+			return ProviderInfo{}, fmt.Errorf("clear stale capability evidence for updated provider: %w", err)
+		}
+	}
 	if err:=s.persist(next); err!=nil { return ProviderInfo{},err }
 	s.providers=next
 	s.invalidateModelCatalog(provider.ID)
@@ -342,6 +347,11 @@ func (s *Service) DeleteProvider(providerID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _,ok:=s.providers[providerID]; !ok { return fmt.Errorf("provider %q not found",providerID) }
+	if s.capabilityEvidence != nil {
+		if err := s.capabilityEvidence.Clear(providerID, ""); err != nil {
+			return fmt.Errorf("clear capability evidence for deleted provider: %w", err)
+		}
+	}
 	if s.credentials!=nil {
 		if err:=s.credentials.Delete(context.Background(),providerID); err!=nil && !errors.Is(err,credentials.ErrNotFound) { return fmt.Errorf("delete provider credential: %w",err) }
 	}
