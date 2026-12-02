@@ -417,6 +417,25 @@ export async function sendChatMessage(
   ) as SendMessageResult;
 }
 
+export async function sendAutoChatMessage(
+  requestId: string,
+  conversationId: string,
+  pinnedProviderId: string,
+  pinnedModelId: string,
+  content: string,
+  consent: boolean
+): Promise<SendMessageResult> {
+  return await Call.ByName(
+    `${chatService}.SendMessageAuto`,
+    requestId,
+    conversationId,
+    pinnedProviderId,
+    pinnedModelId,
+    content,
+    consent
+  ) as SendMessageResult;
+}
+
 export async function cancelChatMessage(requestId: string): Promise<boolean> {
   return await Call.ByName(`${chatService}.CancelMessage`, requestId) as boolean;
 }
