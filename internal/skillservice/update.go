@@ -27,6 +27,8 @@ const (
 type SkillUpdateFileChange struct {
 	Path      string `json:"path"`
 	Status    string `json:"status"`
+	HadOld    bool   `json:"hadOld"`
+	HasNew    bool   `json:"hasNew"`
 	OldSize   int64  `json:"oldSize,omitempty"`
 	NewSize   int64  `json:"newSize,omitempty"`
 	OldText   string `json:"oldText,omitempty"`
@@ -438,7 +440,7 @@ func buildSkillUpdatePreview(item skills.InstalledSkill, currentInstructions, cu
 		oldData, hadOld := oldFiles[path]
 		newData, hasNew := newFiles[path]
 		if hadOld && hasNew && bytes.Equal(oldData, newData) { continue }
-		change := SkillUpdateFileChange{Path: path}
+		change := SkillUpdateFileChange{Path: path, HadOld: hadOld, HasNew: hasNew}
 		switch {
 		case !hadOld: change.Status = "added"
 		case !hasNew: change.Status = "removed"
