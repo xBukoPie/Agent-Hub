@@ -87,6 +87,7 @@ func TestProfileTaskServiceAllowsProviderAndModelOverrides(t *testing.T) {
 		return providerservice.ChatGenerationResult{Status: "generated", Text: "ok"}
 	}, nil)
 	service, history := newProfileTaskTestService(t, store, runtime)
+	_ = history
 	_, err = service.RunProfileTask(ProfileTaskInput{
 		TaskID: "override-task", AgentID: "writer", Task: "Write a summary.",
 		ProviderID: "override-provider", ModelID: "override-model",
@@ -107,6 +108,7 @@ func TestProfileTaskServiceRequiresResolvedModelAndExistingProfile(t *testing.T)
 		return providerservice.ChatGenerationResult{}
 	}, nil)
 	service, history := newProfileTaskTestService(t, store, runtime)
+	_ = history
 
 	_, err = service.RunProfileTask(ProfileTaskInput{TaskID: "missing-model", AgentID: "unconfigured", Task: "Do work."})
 	if !errors.Is(err, ErrProfileModelRequired) {
@@ -129,6 +131,7 @@ func TestProfileTaskServiceUsesOnlySavedSkillAssignments(t *testing.T) {
 		return providerservice.ChatGenerationResult{Status: "generated", Text: "ok"}
 	}, nil)
 	service, history := newProfileTaskTestService(t, store, runtime)
+	_ = history
 	_, err = service.RunProfileTask(ProfileTaskInput{TaskID: "no-skills", AgentID: "minimal", Task: "Do work."})
 	if err != nil {
 		t.Fatal(err)
