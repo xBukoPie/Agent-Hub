@@ -1,8 +1,8 @@
 package skills
 
 import (
-	"fmt"
 	"bytes"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -213,6 +213,10 @@ func isTextMediaType(mediaType string, data []byte) bool {
 		parsed == "application/javascript" ||
 		parsed == "application/yaml" ||
 		parsed == "application/x-yaml" ||
+		parsed == "application/x-sh" ||
+		parsed == "application/x-python" ||
+		parsed == "application/x-perl" ||
+		parsed == "application/x-ruby" ||
 		parsed == "application/toml" ||
 		parsed == "application/sql" ||
 		strings.HasSuffix(parsed, "+json") ||
