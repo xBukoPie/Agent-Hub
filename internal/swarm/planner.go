@@ -117,10 +117,16 @@ func (s *Service) GenerateSwarmPlan(goal string, memberIDs []string, coordinator
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	generated := s.planGenerator(ctx, coordinator.ProviderID, coordinator.ModelID, messages, consent)
+	providerID := strings.TrimSpace(coordinator.ProviderID)
+	modelID := strings.TrimSpace(coordinator.ModelID)
+	generated := s.planGenerator(ctx, providerID, modelID, messages, consent)
 	result := SwarmPlanResult{Status: generated.Status, Message: generated.Message, ProviderID: generated.ProviderID, ModelID: generated.ModelID}
-	if result.ProviderID == "" { result.ProviderID = coordinator.ProviderID }
-	if result.ModelID == "" { result.ModelID = coordinator.ModelID }
+	if result.ProviderID == "" {
+		result.ProviderID = providerID
+	}
+	if result.ModelID == "" {
+		result.ModelID = modelID
+	}
 	if generated.Status != "generated" {
 		if result.Status == "" { result.Status = "error" }
 		return result, nil
