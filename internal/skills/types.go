@@ -23,57 +23,18 @@ const (
 	TrustBlocked    TrustState = "blocked"
 )
 
-var (\n\tskillNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*package skills
-
-import (
-	"errors"
-	"fmt"
-	"regexp"
-	"strings"
-	"time"
+var (
+	skillNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+	agentIDPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
-type Scope string
-
-const (
-	ScopeGlobal Scope = "global"
-	ScopeAgent  Scope = "agent"
-)
-
-type TrustState string
-
-const (
-	TrustUnreviewed TrustState = "unreviewed"
-	TrustReviewed   TrustState = "reviewed"
-	TrustBlocked    TrustState = "blocked"
-)
-
-)\n\tagentIDPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}package skills
-
-import (
-	"errors"
-	"fmt"
-	"regexp"
-	"strings"
-	"time"
-)
-
-type Scope string
-
-const (
-	ScopeGlobal Scope = "global"
-	ScopeAgent  Scope = "agent"
-)
-
-type TrustState string
-
-const (
-	TrustUnreviewed TrustState = "unreviewed"
-	TrustReviewed   TrustState = "reviewed"
-	TrustBlocked    TrustState = "blocked"
-)
-
-)\n)\n\n// ValidateAgentID rejects identifiers that are unsafe or ambiguous in skill paths.\nfunc ValidateAgentID(value string) error {\n\tif !agentIDPattern.MatchString(value) || value == "." || value == ".." {\n\t\treturn fmt.Errorf("invalid agent ID")\n\t}\n\treturn nil\n}
+// ValidateAgentID rejects identifiers that are unsafe or ambiguous in skill paths.
+func ValidateAgentID(value string) error {
+	if !agentIDPattern.MatchString(value) || value == "." || value == ".." {
+		return fmt.Errorf("invalid agent ID")
+	}
+	return nil
+}
 
 // Metadata mirrors the portable Agent Skills SKILL.md frontmatter fields.
 // AllowedTools is descriptive metadata, never an authorization grant.
