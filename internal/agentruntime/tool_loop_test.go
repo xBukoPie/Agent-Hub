@@ -194,6 +194,10 @@ func TestRunTaskResumesExactPendingToolCallAfterApproval(t *testing.T) {
 	if pending.Status != "approval_required" || len(pending.ToolExecutions) != 1 {
 		t.Fatalf("expected pending approval, got %#v", pending)
 	}
+	if pending.PendingToolApproval == nil || pending.PendingToolApproval.ToolID != "utility.calculator" ||
+		pending.PendingToolApproval.Arguments != `{"expression":"6 * 7"}` {
+		t.Fatalf("approval review details were not returned: %#v", pending.PendingToolApproval)
+	}
 	resumed, err := runtime.ResumeToolTask(input.TaskID)
 	if err != nil { t.Fatal(err) }
 	if resumed.Status != "generated" || resumed.Output != "The approved calculation returned 42." || generationCalls != 2 {
