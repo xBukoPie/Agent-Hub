@@ -19,18 +19,15 @@ Each registered tool has:
 
 Registration rejects duplicate IDs, invalid metadata, invalid schemas, missing validators/handlers, and invalid cost estimates. Runtime input rejects non-object JSON, unknown fields, malformed JSON, trailing JSON values, and payloads larger than 1 MiB. The typed validation callback remains responsible for required fields and domain-specific constraints; the advertised JSON schema is not treated as a substitute for runtime validation. Tool registration is compiled application code only; skills and model output cannot add handlers. Handlers are not sandboxed. The invocation layer enforces a context deadline and cancellation signal, but Go cannot forcibly terminate an in-process handler that ignores its context.
 
-## First built-in adapter
+## Built-in utility adapters
 
-The first production adapter is `utility.calculator`:
+The compiled-in registry currently exposes three narrowly scoped local utilities. All declare read-only risk, a one-second timeout, and an explicit zero-USD estimate. None accesses the filesystem, network, operating-system processes, or provider APIs.
 
-- Evaluates basic arithmetic locally: parentheses, unary signs, addition, subtraction, multiplication, and division.
-- Accepts one expression string, limited to 512 bytes and 64 nested parenthesis levels.
-- Rejects malformed expressions, unsupported characters/operators, division by zero, non-finite values, and numeric overflow.
-- Uses a one-second execution timeout and an explicit zero-USD usage estimate.
-- Declares read-only risk and no external service/data access.
-- Performs no filesystem, network, process, or provider operations.
+- `utility.calculator` evaluates arithmetic expressions with parentheses, unary signs, addition, subtraction, multiplication, and division. Input is limited to 512 bytes and 64 nested parentheses; malformed expressions, unsupported operators, division by zero, and non-finite results are rejected.
+- `utility.text` analyzes byte, Unicode character, word, and line counts, or applies trim, whitespace normalization, uppercase, and lowercase operations. Input is limited to 32 KiB.
+- `utility.json` validates, pretty-prints, compacts, or lists the sorted top-level keys of one JSON value. Input is limited to 32 KiB; malformed input and trailing JSON values are rejected.
 
-The calculator is deterministic and intentionally narrow. It is a first adapter for exercising the registry and invocation lifecycle, not evidence that the model-facing tool-call protocol is ready. The tool remains denied to every agent until that agent receives an explicit permission grant. Global policy, usage accounting, and the execution audit still apply.
+All three are deterministic and process only the exact input supplied by the model. Each remains denied to every agent until the user explicitly grants that agent the specific tool. Global policy, usage accounting, and execution auditing still apply.
 
 ## Per-agent permissions
 
