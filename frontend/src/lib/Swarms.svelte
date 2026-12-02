@@ -335,12 +335,12 @@
                         <button class="swarm-history-toggle" onclick={() => void toggleTaskDetails(childTaskId)}><FileText size={13}/>{taskDetailOpenId === childTaskId ? 'Hide child task history' : 'Inspect child task history'}</button>
                         {#if taskDetailOpenId === childTaskId && taskDetails[childTaskId]}
                           <div class="swarm-child-history">
-                            <div><span>{taskDetails[childTaskId].providerId || 'Auto route'} / {taskDetails[node.childTaskId].modelId || 'Selected model'}</span><span>{taskDetails[node.childTaskId].inputTokens} input · {taskDetails[node.childTaskId].outputTokens} output tokens</span></div>
-                            <strong>Task prompt</strong><pre>{taskDetails[node.childTaskId].task}</pre>
-                            <strong>Output</strong><pre>{taskDetails[node.childTaskId].output || taskDetails[node.childTaskId].partialOutput || taskDetails[node.childTaskId].message || 'No output recorded.'}</pre>
-                            {#if taskDetails[node.childTaskId].toolExecutions?.length}
+                            <div><span>{taskDetails[childTaskId].providerId || 'Auto route'} / {taskDetails[childTaskId].modelId || 'Selected model'}</span><span>{taskDetails[childTaskId].inputTokens} input · {taskDetails[childTaskId].outputTokens} output tokens</span></div>
+                            <strong>Task prompt</strong><pre>{taskDetails[childTaskId].task}</pre>
+                            <strong>Output</strong><pre>{taskDetails[childTaskId].output || taskDetails[childTaskId].partialOutput || taskDetails[childTaskId].message || 'No output recorded.'}</pre>
+                            {#if taskDetails[childTaskId].toolExecutions?.length}
                               <strong>Tool execution trace</strong>
-                              {#each taskDetails[node.childTaskId].toolExecutions as tool}<div class="swarm-history-tool"><span>{tool.toolId}</span><em>{tool.status}</em>{#if tool.durationMillis !== undefined}<small>{tool.durationMillis} ms</small>{/if}</div>{/each}
+                              {#each taskDetails[childTaskId].toolExecutions as tool}<div class="swarm-history-tool"><span>{tool.toolId}</span><em>{tool.status}</em>{#if tool.durationMillis !== undefined}<small>{tool.durationMillis} ms</small>{/if}</div>{/each}
                             {/if}
                           </div>
                         {/if}
