@@ -33,3 +33,22 @@ supply a candidate.
 
 The pure ranking package is intentionally separate from provider adapters.
 Adapters report capabilities and metadata; they do not implement ranking.
+
+## Current automatic-chat integration
+
+The chat composer now offers an explicit Auto provider option. When selected,
+the backend discovers models from enabled providers during the user's send
+action, excludes providers disallowed by execution policy, filters known
+context-window mismatches, and ranks compatible text models using the
+conversation override or global preference.
+
+Reliability and speed use locally observed completed chat outcomes. Intelligence
+remains unknown until trusted benchmark metadata is integrated. Providers that
+do not expose pricing metadata are treated as unknown-priced, not free; the
+automatic path asks for approval before using them. When trusted metadata marks
+a model as free, the usage estimate records zero model cost. Provider data
+handling and the configured execution policy can still require approval.
+
+Manual provider/model selection remains available. Automatic routing currently
+chooses one candidate per request; automatic fallback after a generation error,
+persistent catalog caching, and trusted benchmark ingestion remain future work.
