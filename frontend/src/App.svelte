@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, type AgentTaskResult, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -160,6 +160,11 @@
   let agentTaskStream = '';
   let agentTaskResult: AgentTaskResult | null = null;
   let agentTaskError = '';
+  let agentTaskHistory: TaskHistorySummary[] = [];
+  let agentTaskHistoryLoading = false;
+  let agentTaskHistoryError = '';
+  let selectedTaskHistory: TaskHistoryRecord | null = null;
+  let taskHistoryBusyId = '';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -209,7 +214,7 @@
         maxTokens: policy.maxTokens ?? 0
       };
       usageWindow = executionPolicy.budgetWindow;
-      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData(), loadAgentProfiles()]);
+      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData(), loadAgentProfiles(), loadTaskHistory()]);
       await loadConversations();
     } catch {
       backendAvailable = false;
@@ -478,6 +483,48 @@
     }
   }
 
+  async function loadTaskHistory() {
+    if (!backendAvailable) return;
+    agentTaskHistoryLoading = true;
+    agentTaskHistoryError = '';
+    try {
+      agentTaskHistory = await listTaskHistory(50);
+    } catch (error) {
+      agentTaskHistoryError = error instanceof Error ? error.message : 'Could not load task history.';
+    } finally {
+      agentTaskHistoryLoading = false;
+    }
+  }
+
+  async function openTaskHistory(taskId: string) {
+    if (!backendAvailable) return;
+    try {
+      selectedTaskHistory = await getTaskHistory(taskId);
+      agentTaskHistoryError = '';
+    } catch (error) {
+      agentTaskHistoryError = error instanceof Error ? error.message : 'Could not open this task record.';
+    }
+  }
+
+  async function removeTaskHistory(item: TaskHistorySummary) {
+    if (taskHistoryBusyId) return;
+    if (!window.confirm('Delete this saved task history record? This cannot be undone.')) return;
+    taskHistoryBusyId = item.taskId;
+    try {
+      await deleteTaskHistory(item.taskId);
+      if (selectedTaskHistory?.taskId === item.taskId) selectedTaskHistory = null;
+      await loadTaskHistory();
+    } catch (error) {
+      agentTaskHistoryError = error instanceof Error ? error.message : 'Could not delete task history.';
+    } finally {
+      taskHistoryBusyId = '';
+    }
+  }
+
+  function taskStatusLabel(status: string) {
+    return status.replaceAll('_', ' ');
+  }
+
   async function runSelectedAgentTask() {
     const profile = agentProfiles.find((item) => item.id === selectedTaskAgentId);
     const task = taskPrompt.trim();
@@ -512,6 +559,7 @@
     } finally {
       activeAgentTaskId = '';
       agentTaskBusy = false;
+      await loadTaskHistory();
     }
   }
 
@@ -1455,6 +1503,43 @@
               <div class="agent-task-result"><div class="section-toolbar"><span>TASK RESULT · {agentTaskResult.status.toUpperCase()}</span><small>{agentTaskResult.agentName} · {agentTaskResult.providerId}/{agentTaskResult.modelId}</small></div>
                 {#if agentTaskResult.output}<pre class="skill-instructions agent-task-output">{agentTaskResult.output}</pre>{:else if agentTaskResult.partialOutput}<pre class="skill-instructions agent-task-output">{agentTaskResult.partialOutput}</pre>{:else}<p>{agentTaskResult.message}</p>{/if}
                 <div class="skill-preview-meta"><span>{agentTaskResult.inputTokens ?? 0} INPUT TOKENS</span><span>{agentTaskResult.outputTokens ?? 0} OUTPUT TOKENS</span><span>{agentTaskResult.skills.length} SKILLS ACTIVATED</span></div>
+              </div>
+            {/if}
+          </div>
+          <div class="skills-manager agent-task-history">
+            <div class="skills-manager-heading">
+              <div><span class="panel-kicker">LOCAL DATABASE</span><h2>Task history</h2><p>Past runs remain available after app restarts and profile edits or deletion. Viewing history does not contact providers.</p></div>
+              <button class="subtle-button" disabled={!backendAvailable || agentTaskHistoryLoading} onclick={() => void loadTaskHistory()}>{agentTaskHistoryLoading ? 'Refreshing…' : 'Refresh history'}</button>
+            </div>
+            {#if agentTaskHistoryError}<p class="skills-error" role="alert">{agentTaskHistoryError}</p>{/if}
+            {#if agentTaskHistoryLoading && agentTaskHistory.length === 0}
+              <div class="empty-state">Loading saved task history…</div>
+            {:else if !backendAvailable}
+              <div class="empty-state">Connect to the desktop backend to view saved task history.</div>
+            {:else if agentTaskHistory.length === 0}
+              <div class="empty-state">No agent tasks have been recorded yet.</div>
+            {:else}
+              <div class="task-history-list">
+                {#each agentTaskHistory as item}
+                  <article class="task-history-row">
+                    <button class="task-history-open" onclick={() => void openTaskHistory(item.taskId)}>
+                      <span class="task-history-topline"><strong>{item.agentName}</strong><span class="task-status {item.status}">{taskStatusLabel(item.status)}</span></span>
+                      <span class="task-history-prompt">{item.task}</span>
+                      <small>{new Date(item.createdAt).toLocaleString()} · {item.providerId} / {item.modelId} · {(item.inputTokens + item.outputTokens).toLocaleString()} tokens</small>
+                    </button>
+                    <button class="danger-action" disabled={!!taskHistoryBusyId} onclick={() => void removeTaskHistory(item)}>{taskHistoryBusyId === item.taskId ? 'Deleting…' : 'Delete'}</button>
+                  </article>
+                {/each}
+              </div>
+            {/if}
+            {#if selectedTaskHistory}
+              <div class="task-history-detail">
+                <div class="section-toolbar"><span>TASK RECORD · {taskStatusLabel(selectedTaskHistory.status).toUpperCase()}</span><button class="subtle-button" onclick={() => selectedTaskHistory = null}>Close details</button></div>
+                <div class="task-history-meta"><strong>{selectedTaskHistory.agentName}</strong><span>{selectedTaskHistory.providerId} / {selectedTaskHistory.modelId}</span><span>Started {new Date(selectedTaskHistory.startedAt).toLocaleString()}</span>{#if selectedTaskHistory.finishedAt}<span>Finished {new Date(selectedTaskHistory.finishedAt).toLocaleString()}</span>{/if}</div>
+                <div><span class="panel-kicker">TASK INPUT</span><pre class="skill-instructions agent-task-output">{selectedTaskHistory.task}</pre></div>
+                <div><span class="panel-kicker">RESULT</span><pre class="skill-instructions agent-task-output">{selectedTaskHistory.output || selectedTaskHistory.partialOutput || selectedTaskHistory.message || 'No output was recorded.'}</pre></div>
+                <div class="skill-preview-meta"><span>{selectedTaskHistory.inputTokens} INPUT TOKENS</span><span>{selectedTaskHistory.outputTokens} OUTPUT TOKENS</span><span>{selectedTaskHistory.skills.length} SKILLS</span></div>
+                <div><span class="panel-kicker">LIFECYCLE</span><div class="task-history-events">{#each selectedTaskHistory.events as event}<div class="task-history-event"><span class="task-status {event.status}">{taskStatusLabel(event.status)}</span><small>{new Date(event.occurredAt).toLocaleString()}</small><p>{event.message}</p></div>{/each}</div></div>
               </div>
             {/if}
           </div>
