@@ -36,14 +36,14 @@ func TestGenerateChatRequiresApprovalBeforeSendingUnknownCostRequest(t *testing.
 	if _, err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
 
 	messages := []modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hello"}}
-	approval := service.GenerateChat("test","model-a",messages,false)
+	approval := service.GenerateChat(context.Background(),"test","model-a",messages,false)
 	if approval.Status != "approval_required" { t.Fatalf("approval result = %#v", approval) }
 	if requests != 0 { t.Fatalf("provider received %d requests before approval", requests) }
 	totals, err := ledger.Snapshot(time.Time{},time.Time{})
 	if err != nil { t.Fatal(err) }
 	if totals.Requests != 0 { t.Fatalf("unapproved request was recorded as executed: %#v", totals) }
 
-	result := service.GenerateChat("test","model-a",messages,true)
+	result := service.GenerateChat(context.Background(),"test","model-a",messages,true)
 	if result.Status != "generated" || result.Text != "Hello from the model." || result.InputTokens != 12 || result.OutputTokens != 5 {
 		t.Fatalf("generation result = %#v", result)
 	}
@@ -72,7 +72,7 @@ func TestGenerateChatBudgetBlockNeverCallsProvider(t *testing.T) {
 	)
 	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
 	if _, err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
-	result := service.GenerateChat("test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hello"}},true)
+	result := service.GenerateChat(context.Background(),"test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hello"}},true)
 	if result.Status != "blocked" { t.Fatalf("result = %#v", result) }
 	if requests != 0 { t.Fatalf("provider received %d requests after a budget block", requests) }
 }
