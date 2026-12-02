@@ -16,7 +16,8 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/logging"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
-	"github.com/xBukoPie/Agent-Hub/internal/providerservice"\n\t"github.com/xBukoPie/Agent-Hub/internal/skillservice"
+	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
+	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
@@ -86,7 +87,8 @@ func main() {
 		Name:        "Agent Hub",
 		Description: "A unified workspace for models, agents, and tools.",
 		Services: []application.Service{
-			application.NewService(applicationService),\n\t\t\tapplication.NewService(skillService),
+			application.NewService(applicationService),
+			application.NewService(skillService),
 			application.NewService(credentialservice.New(credentials.NewSystemStore(), logger)),
 			application.NewService(providerService),
 			application.NewService(chatService),
