@@ -481,34 +481,39 @@
   }
 
   onMount(() => {
-    const unsubscribe = Events.On('chat:stream', (event) => {
-      const payload = event.data as { requestId?: string; chunk?: string };
-      if (!payload.requestId || payload.requestId !== activeChatRequestId || !payload.chunk) return;
-      chatStreamStarted = true;
-      const stickToBottom = !chatTranscript || chatTranscript.scrollHeight - chatTranscript.scrollTop - chatTranscript.clientHeight < 80;
-      const messageId = 'stream-' + payload.requestId;
-      const existing = chatMessages.find((message) => message.id === messageId);
-      if (existing) {
-        chatMessages = chatMessages.map((message) => message.id === messageId
-          ? { ...message, content: message.content + payload.chunk, streaming: true, incomplete: false }
-          : message);
-      } else {
-        chatMessages = [...chatMessages, {
-          id: messageId,
-          role: 'assistant',
-          content: payload.chunk,
-          createdAt: new Date().toISOString(),
-          providerId: selectedProviderId,
-          modelId: selectedModelId,
-          streaming: true
-        }];
-      }
-      if (stickToBottom) {
-        void tick().then(() => {
-          if (chatTranscript) chatTranscript.scrollTop = chatTranscript.scrollHeight;
-        });
-      }
-    });
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = Events.On('chat:stream', (event) => {
+        const payload = event.data as { requestId?: string; chunk?: string };
+        if (!payload.requestId || payload.requestId !== activeChatRequestId || !payload.chunk) return;
+        chatStreamStarted = true;
+        const stickToBottom = !chatTranscript || chatTranscript.scrollHeight - chatTranscript.scrollTop - chatTranscript.clientHeight < 80;
+        const messageId = 'stream-' + payload.requestId;
+        const existing = chatMessages.find((message) => message.id === messageId);
+        if (existing) {
+          chatMessages = chatMessages.map((message) => message.id === messageId
+            ? { ...message, content: message.content + payload.chunk, streaming: true, incomplete: false }
+            : message);
+        } else {
+          chatMessages = [...chatMessages, {
+            id: messageId,
+            role: 'assistant',
+            content: payload.chunk,
+            createdAt: new Date().toISOString(),
+            providerId: selectedProviderId,
+            modelId: selectedModelId,
+            streaming: true
+          }];
+        }
+        if (stickToBottom) {
+          void tick().then(() => {
+            if (chatTranscript) chatTranscript.scrollTop = chatTranscript.scrollHeight;
+          });
+        }
+      });
+    } catch {
+      // Browser preview has no desktop event bridge; the normal backend check handles that mode.
+    }
     void loadBackendState();
     return () => unsubscribe();
   });
