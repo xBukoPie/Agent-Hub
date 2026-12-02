@@ -152,6 +152,12 @@ func main() {
 		},
 	})
 
+	toolAuthorizationService.SetEventEmitter(func(name string, data any) {
+		if app != nil {
+			app.Event.Emit(name, data)
+		}
+	})
+
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "Agent Hub",
