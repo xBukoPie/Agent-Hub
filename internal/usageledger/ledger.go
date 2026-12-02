@@ -1,0 +1,291 @@
+package usageledger
+
+import (
+	"errors"
+	"math"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+)
+
+var (
+	ErrInvalidRecord = errors.New("invalid usage record")
+	ErrDuplicateID = errors.New("usage record ID already exists")
+	ErrInvalidWindow = errors.New("invalid usage time window")
+	ErrIncompatibleCostUnit = errors.New("usage contains incompatible cost units")
+)
+
+type Source string
+
+const (
+	SourceEstimate Source = "estimate"
+	SourceActual Source = "actual"
+)
+
+type Cost struct {
+	Amount float64 `json:"amount"`
+	Unit string `json:"unit"`
+}
+
+// Record is an append-only usage event. An actual event may supersede its
+// earlier estimate so the same operation is not counted twice.
+type Record struct {
+	ID string `json:"id"`
+	SupersedesID string `json:"supersedesId,omitempty"`
+	OccurredAt time.Time `json:"occurredAt"`
+	ProviderID string `json:"providerId"`
+	ModelID string `json:"modelId,omitempty"`
+	Operation string `json:"operation"`
+	Source Source `json:"source"`
+	Requests int64 `json:"requests,omitempty"`
+	InputTokens int64 `json:"inputTokens,omitempty"`
+	OutputTokens int64 `json:"outputTokens,omitempty"`
+	Images int64 `json:"images,omitempty"`
+	AudioSeconds float64 `json:"audioSeconds,omitempty"`
+	VideoSeconds float64 `json:"videoSeconds,omitempty"`
+	ComputeMillis int64 `json:"computeMillis,omitempty"`
+	Credits float64 `json:"credits,omitempty"`
+	CreditUnit string `json:"creditUnit,omitempty"`
+	Cost *Cost `json:"cost,omitempty"`
+	ExternalProvider bool `json:"externalProvider,omitempty"`
+	ExternalData bool `json:"externalData,omitempty"`
+}
+
+func (r Record) Validate() error {
+	if strings.TrimSpace(r.ID) == "" || strings.TrimSpace(r.ProviderID) == "" ||
+		strings.TrimSpace(r.Operation) == "" || r.OccurredAt.IsZero() {
+		return ErrInvalidRecord
+	}
+	if r.Source != SourceEstimate && r.Source != SourceActual {
+		return ErrInvalidRecord
+	}
+	if r.Requests < 0 || r.InputTokens < 0 || r.OutputTokens < 0 || r.Images < 0 ||
+		r.ComputeMillis < 0 || !nonNegativeFinite(r.AudioSeconds) ||
+		!nonNegativeFinite(r.VideoSeconds) || !nonNegativeFinite(r.Credits) {
+		return ErrInvalidRecord
+	}
+	if r.Credits > 0 && strings.TrimSpace(r.CreditUnit) == "" {
+		return ErrInvalidRecord
+	}
+	if r.Cost != nil && (!nonNegativeFinite(r.Cost.Amount) || strings.TrimSpace(r.Cost.Unit) == "") {
+		return ErrInvalidRecord
+	}
+	if r.Source == SourceEstimate && r.SupersedesID != "" {
+		return ErrInvalidRecord
+	}
+	if r.SupersedesID == r.ID {
+		return ErrInvalidRecord
+	}
+	return nil
+}
+
+type Totals struct {
+	Requests int64 `json:"requests"`
+	InputTokens int64 `json:"inputTokens"`
+	OutputTokens int64 `json:"outputTokens"`
+	Images int64 `json:"images"`
+	AudioSeconds float64 `json:"audioSeconds"`
+	VideoSeconds float64 `json:"videoSeconds"`
+	ComputeMillis int64 `json:"computeMillis"`
+	Credits map[string]float64 `json:"credits"`
+	Costs map[string]float64 `json:"costs"`
+}
+
+type Ledger struct {
+	mu sync.RWMutex
+	records []Record
+	ids map[string]struct{}
+}
+
+func New() *Ledger {
+	return &Ledger{ids: make(map[string]struct{})}
+}
+
+func (l *Ledger) Append(record Record) error {
+	if err := record.Validate(); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ids == nil {
+		l.ids = make(map[string]struct{})
+	}
+	if _, exists := l.ids[record.ID]; exists {
+		return ErrDuplicateID
+	}
+	record.Cost = cloneCost(record.Cost)
+	l.records = append(l.records, record)
+	l.ids[record.ID] = struct{}{}
+	return nil
+}
+
+// Records returns a defensive copy of events in [start, end). A zero start or
+// end means unbounded on that side.
+func (l *Ledger) Records(start, end time.Time) ([]Record, error) {
+	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
+		return nil, ErrInvalidWindow
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	out := make([]Record, 0, len(l.records))
+	for _, record := range l.records {
+		if !start.IsZero() && record.OccurredAt.Before(start) {
+			continue
+		}
+		if !end.IsZero() && !record.OccurredAt.Before(end) {
+			continue
+		}
+		copy := record
+		copy.Cost = cloneCost(record.Cost)
+		out = append(out, copy)
+	}
+	return out, nil
+}
+
+func (l *Ledger) Snapshot(start, end time.Time) (Totals, error) {
+	records, err := l.Records(start, end)
+	if err != nil {
+		return Totals{}, err
+	}
+	return aggregate(records)
+}
+
+type Decision struct {
+	Allowed bool `json:"allowed"`
+	ApprovalRequired bool `json:"approvalRequired"`
+	Reasons []string `json:"reasons,omitempty"`
+}
+
+// Evaluate checks a proposed estimate against the resolved policy and usage
+// already recorded in the selected time window. It never performs inference.
+func (l *Ledger) Evaluate(policy executionpolicy.Policy, start, end time.Time, proposed Record) (Decision, error) {
+	if err := policy.Validate(); err != nil {
+		return Decision{}, err
+	}
+	if err := proposed.Validate(); err != nil {
+		return Decision{}, err
+	}
+	if proposed.Source != SourceEstimate {
+		return Decision{}, ErrInvalidRecord
+	}
+	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
+		return Decision{}, ErrInvalidWindow
+	}
+	decision := Decision{Allowed: true}
+	requireApproval := func(reason string) {
+		decision.ApprovalRequired = true
+		decision.Reasons = append(decision.Reasons, reason)
+	}
+	block := func(reason string) {
+		decision.Allowed = false
+		decision.Reasons = append(decision.Reasons, reason)
+	}
+
+	if policy.Mode == executionpolicy.ModeManual {
+		block("manual-selection-required")
+		return decision, nil
+	}
+	if policy.Mode == executionpolicy.ModeApproval {
+		requireApproval("policy-requires-approval")
+	}
+	if proposed.ExternalProvider && !policy.AllowExternalProviders {
+		block("external-providers-disabled")
+	}
+	if proposed.ExternalData && policy.RequireApprovalForExternalData {
+		requireApproval("external-data-approval-required")
+	}
+	if proposed.Cost == nil {
+		if policy.RequireApprovalForUnknownCost || policy.MaxEstimatedCost != nil {
+			requireApproval("unknown-cost")
+		}
+	} else if policy.MaxEstimatedCost != nil && proposed.Cost.Unit != policy.MaxEstimatedCost.Unit {
+		return Decision{}, ErrIncompatibleCostUnit
+	}
+
+	records, err := l.Records(start, end)
+	if err != nil {
+		return Decision{}, err
+	}
+	records = effectiveRecords(records)
+	var totals Totals
+	for _, record := range records {
+		addRecord(&totals, record)
+	}
+	projected := totals
+	addRecord(&projected, proposed)
+
+	if policy.MaxRequests > 0 && projected.Requests > int64(policy.MaxRequests) {
+		block("request-budget-exceeded")
+	}
+	totalTokens := projected.InputTokens + projected.OutputTokens
+	if policy.MaxTokens > 0 && totalTokens > int64(policy.MaxTokens) {
+		block("token-budget-exceeded")
+	}
+	if policy.MaxEstimatedCost != nil && proposed.Cost != nil {
+		current := projected.Costs[policy.MaxEstimatedCost.Unit]
+		if current > policy.MaxEstimatedCost.Amount {
+			block("cost-budget-exceeded")
+		}
+	}
+	return decision, nil
+}
+
+func aggregate(records []Record) (Totals, error) {
+	var totals Totals
+	for _, record := range effectiveRecords(records) {
+		addRecord(&totals, record)
+	}
+	return totals, nil
+}
+
+func effectiveRecords(records []Record) []Record {
+	superseded := make(map[string]struct{})
+	for _, record := range records {
+		if record.SupersedesID != "" {
+			superseded[record.SupersedesID] = struct{}{}
+		}
+	}
+	out := make([]Record, 0, len(records))
+	for _, record := range records {
+		if _, replaced := superseded[record.ID]; !replaced {
+			out = append(out, record)
+		}
+	}
+	return out
+}
+
+func addRecord(totals *Totals, record Record) {
+	totals.Requests += record.Requests
+	totals.InputTokens += record.InputTokens
+	totals.OutputTokens += record.OutputTokens
+	totals.Images += record.Images
+	totals.AudioSeconds += record.AudioSeconds
+	totals.VideoSeconds += record.VideoSeconds
+	totals.ComputeMillis += record.ComputeMillis
+	if record.Credits > 0 {
+		if totals.Credits == nil {
+			totals.Credits = make(map[string]float64)
+		}
+		totals.Credits[record.CreditUnit] += record.Credits
+	}
+	if record.Cost != nil {
+		if totals.Costs == nil {
+			totals.Costs = make(map[string]float64)
+		}
+		totals.Costs[record.Cost.Unit] += record.Cost.Amount
+	}
+}
+
+func nonNegativeFinite(value float64) bool {
+	return value >= 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func cloneCost(cost *Cost) *Cost {
+	if cost == nil {
+		return nil
+	}
+	copy := *cost
+	return &copy
+}
