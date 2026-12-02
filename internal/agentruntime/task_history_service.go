@@ -24,11 +24,11 @@ func (s *TaskHistoryService) ServiceStartup(_ context.Context, _ application.Ser
 	return s.store.RecoverInterrupted()
 }
 
-func (s *TaskHistoryService) ListTaskHistory(limit int) ([]TaskHistorySummary, error) {
+func (s *TaskHistoryService) ListTaskHistory(limit, offset int) ([]TaskHistorySummary, error) {
 	if s == nil || s.store == nil {
 		return nil, errors.New("agent task history storage is unavailable")
 	}
-	return s.store.List(limit)
+	return s.store.List(limit, offset)
 }
 
 func (s *TaskHistoryService) GetTaskHistory(taskID string) (TaskHistoryRecord, error) {
