@@ -121,7 +121,7 @@ func (s *Service) StageSkillUpdate(agentID string, scope skills.Scope, skillName
 	if proposedChecksum == currentChecksum {
 		if item.PendingUpdate != nil {
 			stageRoot := s.skillUpdateStageRoot(item)
-			_ = os.RemoveAll(stageRoot)
+			if removeErr := os.RemoveAll(stageRoot); removeErr != nil { return SkillUpdatePreview{}, removeErr }
 			item.PendingUpdate = nil
 			registry.Skills[index] = item
 			if err := s.store.SaveRegistry(registry); err != nil {
@@ -211,6 +211,8 @@ func (s *Service) GetStagedSkillUpdate(agentID string, scope skills.Scope, skill
 	if item.PendingUpdate == nil {
 		return SkillUpdatePreview{}, errors.New("no staged update exists for this skill")
 	}
+	if err := verifyRealDirectoryPath(s.root, filepath.Dir(s.skillUpdateStageRoot(item))); err != nil { return SkillUpdatePreview{}, err }
+	if err := verifyRealDirectoryPath(s.root, filepath.Dir(item.Root)); err != nil { return SkillUpdatePreview{}, err }
 	_, currentInstructions, currentChecksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
 	if err != nil {
 		return SkillUpdatePreview{}, err
@@ -247,6 +249,7 @@ func (s *Service) ApplyStagedSkillUpdate(agentID string, scope skills.Scope, ski
 		return skills.InstalledSkill{}, errors.New("installed package changed after staging; discard the staged update and review the current package first")
 	}
 	stageRoot := s.skillUpdateStageRoot(item)
+	if err := verifyRealDirectoryPath(s.root, filepath.Dir(stageRoot)); err != nil { return skills.InstalledSkill{}, err }
 	proposedMetadata, _, proposedChecksum, err := skills.LoadSkillPackage(stageRoot, item.Metadata.Name)
 	if err != nil {
 		return skills.InstalledSkill{}, fmt.Errorf("verify staged update before applying: %w", err)
@@ -302,7 +305,9 @@ func (s *Service) DiscardStagedSkillUpdate(agentID string, scope skills.Scope, s
 	if item.PendingUpdate == nil {
 		return nil
 	}
-	if err := os.RemoveAll(s.skillUpdateStageRoot(item)); err != nil {
+	stageRoot := s.skillUpdateStageRoot(item)
+	if err := verifyRealDirectoryPath(s.root, filepath.Dir(stageRoot)); err != nil { return err }
+	if err := os.RemoveAll(stageRoot); err != nil {
 		return fmt.Errorf("discard staged skill update: %w", err)
 	}
 	item.PendingUpdate = nil
@@ -466,18 +471,39 @@ func buildSkillUpdatePreview(item skills.InstalledSkill, currentInstructions, cu
 
 func readSkillPackageFiles(root string) (map[string][]byte, error) {
 	files := make(map[string][]byte)
+	var total int64
+	count := 0
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil { return walkErr }
 		relative, err := filepath.Rel(root, path)
 		if err != nil { return err }
 		if relative == "." { return nil }
+		if strings.Count(filepath.ToSlash(relative), "/") > 32 {
+			return fmt.Errorf("%w: package nesting exceeds 32 levels", skills.ErrInvalidSkillFile)
+		}
 		info, err := os.Lstat(path)
 		if err != nil { return err }
-		if info.Mode()&os.ModeSymlink != 0 { return fmt.Errorf("%w: staged package contains a symlink", skills.ErrUnsafeSkillPath) }
+		if info.Mode()&os.ModeSymlink != 0 { return fmt.Errorf("%w: package contains a symlink", skills.ErrUnsafeSkillPath) }
 		if info.IsDir() { return nil }
 		if !info.Mode().IsRegular() { return fmt.Errorf("%w: package contains a special file", skills.ErrUnsafeSkillPath) }
-		data, err := os.ReadFile(path)
+		count++
+		if count > maxSkillArchiveFiles || info.Size() < 0 || info.Size() > maxSkillArchiveSize-total {
+			return fmt.Errorf("%w: package exceeds review limits", skills.ErrInvalidSkillFile)
+		}
+		input, err := os.Open(path)
 		if err != nil { return err }
+		opened, statErr := input.Stat()
+		if statErr != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+			_ = input.Close()
+			if statErr != nil { return statErr }
+			return fmt.Errorf("%w: package file changed while opening", skills.ErrUnsafeSkillPath)
+		}
+		data, readErr := io.ReadAll(io.LimitReader(input, maxSkillArchiveSize-total+1))
+		closeErr := input.Close()
+		if readErr != nil { return readErr }
+		if closeErr != nil { return closeErr }
+		total += int64(len(data))
+		if total > maxSkillArchiveSize { return fmt.Errorf("%w: package exceeds review limits", skills.ErrInvalidSkillFile) }
 		files[filepath.ToSlash(relative)] = data
 		return nil
 	})
