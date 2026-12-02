@@ -92,10 +92,10 @@ func TestServiceRejectsAssignmentToMissingOrBlockedSkill(t *testing.T) {
 	}
 }
 
-func TestServicePreservesTrustOnlyWhenMetadataIsUnchanged(t *testing.T) {
+func TestServiceTrustReconciliationFailsClosedWithoutPackageChecksum(t *testing.T) {
 	root := t.TempDir()
 	writeSkill(t, root, "global", "", "research", "Research information.")
-	service := startTestService(t, root)
+	_ = startTestService(t, root)
 	registryStore := skills.NewStore(root)
 	registry, err := registryStore.LoadRegistry()
 	if err != nil {
@@ -106,25 +106,31 @@ func TestServicePreservesTrustOnlyWhenMetadataIsUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Reconstructing the service discovers the same package and retains review state.
-	service = startTestService(t, root)
+	// Metadata-only discovery cannot prove the package body is unchanged.
+	service := startTestService(t, root)
 	got, err := service.ListInstalledSkills()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].Trust != skills.TrustReviewed {
-		t.Fatalf("expected unchanged package trust state to persist, got %q", got[0].Trust)
+	if got[0].Trust != skills.TrustUnreviewed {
+		t.Fatalf("expected unverified reviewed package to return to unreviewed, got %q", got[0].Trust)
 	}
 
-	// Changed metadata invalidates the previous review state.
-	writeSkill(t, root, "global", "", "research", "Updated description.")
+	registry, err = registryStore.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry.Skills[0].Trust = skills.TrustBlocked
+	if err := registryStore.SaveRegistry(registry); err != nil {
+		t.Fatal(err)
+	}
 	service = startTestService(t, root)
 	got, err = service.ListInstalledSkills()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].Trust != skills.TrustUnreviewed {
-		t.Fatalf("expected changed package to return to unreviewed, got %q", got[0].Trust)
+	if got[0].Trust != skills.TrustBlocked {
+		t.Fatalf("expected blocked state to remain fail-closed, got %q", got[0].Trust)
 	}
 }
 
