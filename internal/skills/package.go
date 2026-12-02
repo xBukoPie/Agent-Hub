@@ -40,11 +40,23 @@ func LoadSkillPackage(root, directoryName string) (Metadata, string, string, err
 	hash := sha256.New()
 	totalBytes := int64(0)
 	fileCount := 0
+	entryCount := 0
 	var skillData []byte
 
 	err = filepath.WalkDir(absoluteRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		entryCount++
+		if entryCount > maxSkillPackageFiles*2 {
+			return fmt.Errorf("%w: package exceeds %d filesystem entries", ErrInvalidSkillFile, maxSkillPackageFiles*2)
+		}
+		relativePath, relErr := filepath.Rel(absoluteRoot, path)
+		if relErr != nil {
+			return relErr
+		}
+		if depth := strings.Count(filepath.ToSlash(relativePath), "/"); depth > 32 {
+			return fmt.Errorf("%w: package directory nesting exceeds 32 levels", ErrInvalidSkillFile)
 		}
 		info, err := os.Lstat(path)
 		if err != nil {
