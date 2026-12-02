@@ -132,7 +132,7 @@ Use typed internal task contracts for distinct operation families (text, image, 
 
 ## Implementation status: policy and usage integration
 
-The execution-policy and usage-ledger foundation is persisted and exposed in Settings and Usage & Activity. Enforcement is still connected only to the explicit model-test operation:
+The execution-policy and usage-ledger foundation is persisted and exposed in Settings and Usage & Activity. The ledger is enforced for explicit model tests and text-chat generation:
 
 - The desktop app opens a persistent JSONL ledger at the user's Agent Hub configuration directory (`usage.jsonl`).
 - Every model inference test requires explicit confirmation in the UI and is independently guarded by the backend. Direct backend calls without consent are rejected.
