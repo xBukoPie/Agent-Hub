@@ -121,13 +121,13 @@ func (s *Service) StageSkillUpdate(agentID string, scope skills.Scope, skillName
 	if proposedChecksum == currentChecksum {
 		if item.PendingUpdate != nil {
 			stageRoot := s.skillUpdateStageRoot(item)
-			if removeErr := os.RemoveAll(stageRoot); removeErr != nil { return SkillUpdatePreview{}, removeErr }
 			item.PendingUpdate = nil
 			registry.Skills[index] = item
 			if err := s.store.SaveRegistry(registry); err != nil {
 				return SkillUpdatePreview{}, err
 			}
 			s.setRegistry(registry)
+			if removeErr := os.RemoveAll(stageRoot); removeErr != nil { return SkillUpdatePreview{}, removeErr }
 		}
 		return SkillUpdatePreview{}, errors.New("the configured GitHub ref has no package changes")
 	}
@@ -211,6 +211,7 @@ func (s *Service) GetStagedSkillUpdate(agentID string, scope skills.Scope, skill
 	if item.PendingUpdate == nil {
 		return SkillUpdatePreview{}, errors.New("no staged update exists for this skill")
 	}
+	if item.Trust == skills.TrustBlocked { return SkillUpdatePreview{}, errors.New("blocked skills cannot be updated") }
 	if err := verifyRealDirectoryPath(s.root, filepath.Dir(s.skillUpdateStageRoot(item))); err != nil { return SkillUpdatePreview{}, err }
 	if err := verifyRealDirectoryPath(s.root, filepath.Dir(item.Root)); err != nil { return SkillUpdatePreview{}, err }
 	_, currentInstructions, currentChecksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
@@ -307,15 +308,15 @@ func (s *Service) DiscardStagedSkillUpdate(agentID string, scope skills.Scope, s
 	}
 	stageRoot := s.skillUpdateStageRoot(item)
 	if err := verifyRealDirectoryPath(s.root, filepath.Dir(stageRoot)); err != nil { return err }
-	if err := os.RemoveAll(stageRoot); err != nil {
-		return fmt.Errorf("discard staged skill update: %w", err)
-	}
 	item.PendingUpdate = nil
 	registry.Skills[index] = item
 	if err := s.store.SaveRegistry(registry); err != nil {
 		return fmt.Errorf("persist discarded skill update: %w", err)
 	}
 	s.setRegistry(registry)
+	if err := os.RemoveAll(stageRoot); err != nil {
+		return fmt.Errorf("remove discarded staged package: %w", err)
+	}
 	return nil
 }
 
