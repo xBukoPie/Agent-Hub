@@ -24,9 +24,8 @@ type calculatorOutput struct {
 	Result     float64 `json:"result"`
 }
 
-// Register installs the deterministic, local-only calculator adapter.
-// It performs no network, filesystem, process, or provider operations.
-func Register(registry *toolregistry.Registry) error {
+// registerCalculator installs the deterministic, local-only calculator adapter.
+func registerCalculator(registry *toolregistry.Registry) error {
 	return toolregistry.Register[calculatorInput, calculatorOutput](
 		registry,
 		toolregistry.Definition{
