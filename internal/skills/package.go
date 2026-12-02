@@ -2,6 +2,7 @@ package skills
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -91,8 +92,6 @@ func LoadSkillPackage(root, directoryName string) (Metadata, string, string, err
 			return fmt.Errorf("%w: package path escapes root", ErrUnsafeSkillPath)
 		}
 
-		_, _ = io.WriteString(hash, relative)
-		_, _ = hash.Write([]byte{0})
 		limited := io.LimitReader(file, maxSkillPackageSize-totalBytes+1)
 		data, readErr := io.ReadAll(limited)
 		closeErr := file.Close()
@@ -106,6 +105,11 @@ func LoadSkillPackage(root, directoryName string) (Metadata, string, string, err
 		if totalBytes > maxSkillPackageSize {
 			return fmt.Errorf("%w: package exceeds %d bytes", ErrInvalidSkillFile, maxSkillPackageSize)
 		}
+		_, _ = io.WriteString(hash, relative)
+		_, _ = hash.Write([]byte{0})
+		var length [8]byte
+		binary.BigEndian.PutUint64(length[:], uint64(len(data)))
+		_, _ = hash.Write(length[:])
 		_, _ = hash.Write(data)
 		if relative == "SKILL.md" {
 			if len(data) > maxSkillFileSize {
