@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 )
@@ -43,6 +44,7 @@ func DefaultSettings() Settings {
 // directory. It does not store API keys, passwords, or provider credentials.
 type Store struct {
 	path string
+	mu   sync.Mutex
 }
 
 func NewStore(path string) *Store {
@@ -62,6 +64,12 @@ func (s *Store) Path() string {
 }
 
 func (s *Store) Load() (Settings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.load()
+}
+
+func (s *Store) load() (Settings, error) {
 	settings := DefaultSettings()
 
 	data, err := os.ReadFile(s.path)
@@ -93,6 +101,30 @@ func (s *Store) Load() (Settings, error) {
 }
 
 func (s *Store) Save(settings Settings) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.save(settings)
+}
+
+// Update performs a serialized read-modify-write so independent services cannot
+// overwrite each other's settings when they update different fields.
+func (s *Store) Update(update func(*Settings) error) (Settings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	settings, err := s.load()
+	if err != nil {
+		return Settings{}, err
+	}
+	if err := update(&settings); err != nil {
+		return Settings{}, err
+	}
+	if err := s.save(settings); err != nil {
+		return Settings{}, err
+	}
+	return settings, nil
+}
+
+func (s *Store) save(settings Settings) error {
 	if settings.SchemaVersion == 0 {
 		settings.SchemaVersion = CurrentSchemaVersion
 	}
