@@ -39,6 +39,20 @@ func TestAuthorizationRequiresAgentGrantAndApproval(t *testing.T) {
 	}
 }
 
+func TestAuthorizationRequiresApprovalForWriteTools(t *testing.T) {
+	definition := testToolDefinition()
+	definition.Risk = RiskWrite
+	definition.EstimatedCost = &executionpolicy.CostLimit{Amount: 0, Unit: "USD"}
+	policy := executionpolicy.Default()
+	policy.RequireApprovalForUnknownCost = false
+
+	decision, err := EvaluateAuthorization(policy, usageledger.New(), definition, true, false, time.Now())
+	if err != nil { t.Fatal(err) }
+	if decision.Status != "approval_required" || decision.Allowed {
+		t.Fatalf("write tool should require approval: %#v", decision)
+	}
+}
+
 func TestAuthorizationRequiresApprovalForDestructiveTools(t *testing.T) {
 	definition := testToolDefinition()
 	definition.Risk = RiskDestructive
