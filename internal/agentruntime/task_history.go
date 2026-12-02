@@ -254,16 +254,17 @@ func (s *TaskHistoryStore) Finish(taskID string, result TaskResult, runErr error
 	return nil
 }
 
-func (s *TaskHistoryStore) List(limit int) ([]TaskHistorySummary, error) {
+func (s *TaskHistoryStore) List(limit, offset int) ([]TaskHistorySummary, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("agent task history is unavailable")
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
+	if offset < 0 { offset = 0 }
 	rows, err := s.db.Query(`SELECT task_id,agent_id,agent_name,provider_id,model_id,substr(task_text,1,240),status,message,
 		input_tokens,output_tokens,created_at,updated_at,started_at,finished_at
-		FROM agent_tasks ORDER BY updated_at DESC LIMIT ?`, limit)
+		FROM agent_tasks ORDER BY updated_at DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list agent task history: %w", err)
 	}
