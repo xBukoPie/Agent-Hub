@@ -228,6 +228,32 @@ func TestCancelToolExecutionCancelsHandlerContext(t *testing.T) {
 	}
 }
 
+func TestRevokingPermissionCancelsActiveExecution(t *testing.T) {
+	handlerStarted := make(chan struct{})
+	service, _, _, events := newExecutionTestService(t, executionTestDefinition(RiskReadOnly, 5000),
+		func(ctx context.Context, _ echoInput) (echoInput, error) {
+			close(handlerStarted)
+			<-ctx.Done()
+			return echoInput{}, ctx.Err()
+		}, executionpolicy.Default)
+	started, err := service.StartToolCall("agent-a", "text.echo", `{"text":"hello"}`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-handlerStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler did not start")
+	}
+	if err := service.SetAgentToolPermission("agent-a", "text.echo", false); err != nil {
+		t.Fatal(err)
+	}
+	result := waitForToolCompletion(t, events)
+	if result.ExecutionID != started.ExecutionID || result.Status != "cancelled" {
+		t.Fatalf("permission revocation did not cancel active execution: %#v", result)
+	}
+}
+
 func TestToolExecutionTimeoutCancelsHandlerContext(t *testing.T) {
 	service, _, _, events := newExecutionTestService(t, executionTestDefinition(RiskReadOnly, 30),
 		func(ctx context.Context, _ echoInput) (echoInput, error) {
