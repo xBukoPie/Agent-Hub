@@ -32,9 +32,11 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 	}
 
 	totalBytes := 0
+		imageCount := 0
 	usesTools := len(tools) > 0
 	for _, message := range messages {
 		totalBytes += len(message.Content) + len(message.Name) + len(message.ToolCallID)
+		imageCount += len(message.Attachments)
 		for _, call := range message.ToolCalls {
 			totalBytes += len(call.ID) + len(call.Type) + len(call.Function.Name) + len(call.Function.Arguments)
 			usesTools = true
@@ -47,6 +49,10 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 		totalBytes += len(tool.Type) + len(tool.Function.Name) + len(tool.Function.Description) + len(tool.Function.Parameters)
 	}
 	estimated := (totalBytes + 3) / 4
+	// Reserve a conservative fixed allowance per image. Provider-specific
+	// image tokenization varies, but image-bearing requests must not be
+	// analyzed as text-only or receive a zero-cost context estimate.
+	estimated += imageCount * 2048
 	estimated += len(messages) * 4
 	if estimated < 1 {
 		estimated = 1
@@ -57,6 +63,7 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 		MinimumContextWindow: requiredContext,
 		MinimumOutputTokens: outputTokens,
 		RequireToolCalling: usesTools,
+		RequireImageInput: imageCount > 0,
 	}
 	return RequestAnalysis{
 		Requirements: requirements,
