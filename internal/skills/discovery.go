@@ -62,7 +62,8 @@ func DiscoverInstalledSkills(root string) ([]InstalledSkill, error) {
 
 	sort.Slice(all, func(i, j int) bool {
 		if all[i].Scope != all[j].Scope {
-			return all[i].Scope < all[j].Scope
+			// Keep shared skills first, followed by agent-specific skills.
+			return all[i].Scope == ScopeGlobal
 		}
 		if all[i].AgentID != all[j].AgentID {
 			return all[i].AgentID < all[j].AgentID
