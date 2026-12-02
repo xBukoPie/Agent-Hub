@@ -1,8 +1,13 @@
 package usageledger
 
 import (
+	"bufio"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"math"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +20,7 @@ var (
 	ErrDuplicateID = errors.New("usage record ID already exists")
 	ErrInvalidWindow = errors.New("invalid usage time window")
 	ErrIncompatibleCostUnit = errors.New("usage contains incompatible cost units")
+	ErrClosed = errors.New("usage ledger is closed")
 )
 
 type Source string
