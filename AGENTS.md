@@ -9,9 +9,11 @@
 - Keep the architecture a modular monolith; do not introduce microservices without a concrete requirement.
 - Distinguish model capabilities, agent capabilities, and execution-environment capabilities.
 
-## UI-first milestone
+## Current implementation boundary
 
-The current interface is a presentation prototype. Do not add model requests, provider verification, agent execution, MCP/CLI operations, cloud synchronization, or persistence unless the scope is explicitly expanded.
+The project has moved beyond the initial UI prototype. Chat, provider/model operations, saved agent profiles, bounded agent tasks, tool authorization, usage accounting, and sequential Swarm orchestration are connected to backend services.
+
+Continue implementing only explicitly scoped capabilities. Projects and Knowledge remain incomplete; do not imply MCP/CLI execution, cloud synchronization, or knowledge indexing is available until those features are implemented and tested.
 
 Use illustrative data only when it is visibly identified as sample/preview content. Never present mock statuses as real connectivity or execution.
 
