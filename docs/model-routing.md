@@ -52,9 +52,21 @@ handling and the configured execution policy can still require approval.
 Manual provider/model selection remains available. Approval retries are pinned to
 the exact provider/model shown to the user, and the candidate is rediscovered
 before execution so current capability and pricing metadata are rechecked.
-Automatic routing currently chooses one candidate per request; automatic
-fallback after a generation error and trusted benchmark ingestion remain future
-work. Provider model catalogs are cached in memory for five minutes. Cache
+Automatic routing can try up to three known-free candidates in ranked order.
+Fallback is allowed only for retryable provider failures (HTTP 408, 425, 429,
+5xx, qualifying network timeouts, or incomplete transport responses) and only
+when the failed attempt emitted no text. Client errors, cancellation, request
+deadlines, approval/policy/budget rejections, and other non-retryable failures
+stop the sequence. If any partial text has streamed, fallback stops rather than
+mixing responses that the UI cannot retract. Every attempt is independently
+usage-accounted and rechecks current provider enablement, execution policy,
+catalog eligibility, and pricing. Paid or unknown-priced models are never
+automatic fallback targets. Approval remains pinned to the exact provider/model
+shown in the approval prompt; approving one candidate does not silently approve
+another. Successful fallback is disclosed in the generation result, and the
+actual selected provider/model is returned with the saved chat result. Trusted
+benchmark ingestion remains future work. Provider model catalogs are cached in
+memory for five minutes. Cache
 entries are scoped to the provider's current configuration and credential
 fingerprint, and invalidated when a provider is saved, enabled or disabled,
 deleted, or the service starts. A manual connection test forces a fresh catalog

@@ -169,7 +169,13 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 	if err != nil {
 		return SendMessageResult{},fmt.Errorf("the model responded, but the conversation could not be saved locally: %w",err)
 	}
-	return SendMessageResult{Status:"generated",Message:"Response generated and saved locally.",Conversation:saved},nil
+	return SendMessageResult{
+		Status:"generated",
+		Message:generation.Message,
+		SelectedProviderID:providerID,
+		SelectedModelID:modelID,
+		Conversation:saved,
+	},nil
 }
 
  

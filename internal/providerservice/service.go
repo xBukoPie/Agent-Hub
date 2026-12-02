@@ -375,6 +375,7 @@ type ChatGenerationResult struct {
 	ModelID string `json:"modelId,omitempty"`
 	InputTokens int `json:"inputTokens,omitempty"`
 	OutputTokens int `json:"outputTokens,omitempty"`
+	Retryable bool `json:"-"`
 }
 
 // GenerateChat executes one text-chat request after enforcing the same policy
@@ -588,12 +589,14 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		}
 		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), modelgateway.TokenUsage{}, estimatedCost)
 		result.Message = safeError(err)
+		result.Retryable = !errors.Is(ctx.Err(), context.DeadlineExceeded) && isRetryableAutomaticError(err)
 		return result
 	}
 	if response.Text == "" { response.Text = partial.String() }
 	if strings.TrimSpace(response.Text) == "" {
 		recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeFailure, time.Since(generationStartedAt), response.Usage, estimatedCost)
 		result.Message = "The provider returned an empty response."
+		result.Retryable = true
 		return result
 	}
 	recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeSuccess, time.Since(generationStartedAt), response.Usage, estimatedCost)

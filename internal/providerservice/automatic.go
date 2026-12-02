@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +17,8 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
+const maxAutomaticGenerationAttempts = 3
+
 type automaticModelSelection struct {
 	ProviderID       string
 	Model            modelgateway.Model
@@ -25,8 +29,9 @@ type automaticModelSelection struct {
 
 var errNoAutomaticModel = errors.New("no compatible model is currently available for automatic routing")
 
-// GenerateAutomaticChatStream selects a provider-neutral candidate only when
-// the user explicitly sends a chat message. It never runs background probes.
+// GenerateAutomaticChatStream selects provider-neutral candidates only when
+// the user explicitly sends a chat message. Fallback is limited to known-free
+// candidates, retryable failures, and attempts that emitted no response text.
 func GenerateAutomaticChatStream(
 	s *Service,
 	parent context.Context,
@@ -41,47 +46,139 @@ func GenerateAutomaticChatStream(
 		return ChatGenerationResult{Status: "error", Message: "Provider service is unavailable."}
 	}
 
-	selection, err := s.selectAutomaticModel(
+	selections, err := s.selectAutomaticModels(
 		parent, preferenceOverride, messages, consent, pinnedProviderID, pinnedModelID,
 	)
 	if err != nil {
 		return ChatGenerationResult{Status: "error", Message: err.Error()}
 	}
-	if selection.RequiresApproval && !consent {
-		return ChatGenerationResult{
-			Status:     "approval_required",
-			Message:    "Automatic routing found only paid or unknown-priced compatible models. Approval is required before using one.",
-			ProviderID: selection.ProviderID,
-			ModelID:    selection.Model.Ref.ID,
-		}
+	if len(selections) == 0 {
+		return ChatGenerationResult{Status: "error", Message: errNoAutomaticModel.Error()}
+	}
+	if selections[0].RequiresApproval && !consent {
+		return automaticApprovalResult(selections[0])
 	}
 
-	result := s.generateChatStreamWithCost(
-		parent, selection.ProviderID, selection.Model.Ref.ID, messages, consent, onChunk, selection.Cost,
-	)
-	result.ProviderID = selection.ProviderID
-	result.ModelID = selection.Model.Ref.ID
-	return result
+	// Approval is scoped to the exact model shown in the confirmation dialog.
+	// Pinned retries therefore contain one candidate and never switch models.
+	if pinnedProviderID != "" || pinnedModelID != "" {
+		selections = selections[:1]
+	}
+	// A paid or unknown-priced model is never used as an automatic fallback,
+	// even when a caller supplies consent. Its approval applies to that model.
+	if selections[0].Model.Pricing.Status != modelgateway.PricingFree {
+		selections = selections[:1]
+	}
+	if len(selections) > maxAutomaticGenerationAttempts {
+		selections = selections[:maxAutomaticGenerationAttempts]
+	}
+
+	var firstFailure string
+	for index, candidate := range selections {
+		if err := parentContextError(parent); err != nil {
+			return ChatGenerationResult{Status: "cancelled", Message: "Request cancelled before fallback execution."}
+		}
+
+		// Re-discover/revalidate the exact candidate immediately before each
+		// attempt. This catches provider disablement, policy changes, pricing
+		// changes, and catalog changes between attempts.
+		current, validationErr := s.selectAutomaticModels(
+			parent, preferenceOverride, messages, consent, candidate.ProviderID, candidate.Model.Ref.ID,
+		)
+		if validationErr != nil {
+			return ChatGenerationResult{Status: "error", Message: validationErr.Error()}
+		}
+		if len(current) == 0 {
+			return ChatGenerationResult{Status: "error", Message: errNoAutomaticModel.Error()}
+		}
+		candidate = current[0]
+		if candidate.RequiresApproval && !consent {
+			return automaticApprovalResult(candidate)
+		}
+		if candidate.Model.Pricing.Status != modelgateway.PricingFree && index > 0 {
+			return ChatGenerationResult{
+				Status: "approval_required",
+				Message: "The next fallback model is no longer confirmed free. Approval is required before using it.",
+				ProviderID: candidate.ProviderID,
+				ModelID: candidate.Model.Ref.ID,
+			}
+		}
+
+		emitted := false
+		attemptChunk := func(chunk string) {
+			if chunk == "" {
+				return
+			}
+			emitted = true
+			if onChunk != nil {
+				onChunk(chunk)
+			}
+		}
+		result := s.generateChatStreamWithCost(
+			parent, candidate.ProviderID, candidate.Model.Ref.ID, messages, consent, attemptChunk, candidate.Cost,
+		)
+		result.ProviderID = candidate.ProviderID
+		result.ModelID = candidate.Model.Ref.ID
+
+		if result.Status == "generated" {
+			if index > 0 {
+				result.Message = fmt.Sprintf(
+					"Generation completed using fallback model %q after model %q failed.",
+					candidate.Model.Ref.ID, selections[0].Model.Ref.ID,
+				)
+			}
+			return result
+		}
+
+		if index == 0 {
+			firstFailure = result.Message
+		}
+		// Never switch after partial output: the UI cannot retract already
+		// streamed text, and combining two model responses would be misleading.
+		if emitted || result.Text != "" || !result.Retryable || result.Status != "error" {
+			return result
+		}
+		if index+1 >= len(selections) {
+			return result
+		}
+	}
+	return ChatGenerationResult{Status: "error", Message: "Automatic model fallback ended without a response. " + firstFailure}
 }
 
-func (s *Service) selectAutomaticModel(
+func automaticApprovalResult(selection automaticModelSelection) ChatGenerationResult {
+	return ChatGenerationResult{
+		Status: "approval_required",
+		Message: "Automatic routing selected a paid or unknown-priced model. Approval is required before using it.",
+		ProviderID: selection.ProviderID,
+		ModelID: selection.Model.Ref.ID,
+	}
+}
+
+func parentContextError(parent context.Context) error {
+	if parent == nil {
+		return nil
+	}
+	return parent.Err()
+}
+
+func (s *Service) selectAutomaticModels(
 	parent context.Context,
 	preferenceOverride modelrouter.Preference,
 	messages []modelgateway.Message,
 	consent bool,
 	pinnedProviderID string,
 	pinnedModelID string,
-) (automaticModelSelection, error) {
+) ([]automaticModelSelection, error) {
 	if parent == nil {
 		parent = context.Background()
 	}
 	if len(messages) == 0 {
-		return automaticModelSelection{}, errors.New("at least one message is required")
+		return nil, errors.New("at least one message is required")
 	}
 
 	policy := s.GetExecutionPolicy()
 	if policy.Mode == executionpolicy.ModeManual {
-		return automaticModelSelection{}, errors.New("automatic routing is disabled by the manual execution policy")
+		return nil, errors.New("automatic routing is disabled by the manual execution policy")
 	}
 
 	preference := preferenceOverride
@@ -94,7 +191,7 @@ func (s *Service) selectAutomaticModel(
 		if settingsStore != nil {
 			settings, err := settingsStore.Load()
 			if err != nil {
-				return automaticModelSelection{}, fmt.Errorf("load routing preference: %w", err)
+				return nil, fmt.Errorf("load routing preference: %w", err)
 			}
 			if settings.RoutingPreference != "" {
 				preference = settings.RoutingPreference
@@ -102,7 +199,7 @@ func (s *Service) selectAutomaticModel(
 		}
 	}
 	if err := modelrouter.ValidatePreference(preference); err != nil {
-		return automaticModelSelection{}, err
+		return nil, err
 	}
 
 	s.mu.RLock()
@@ -117,12 +214,12 @@ func (s *Service) selectAutomaticModel(
 		return providers[i].ID < providers[j].ID
 	})
 	if len(providers) == 0 {
-		return automaticModelSelection{}, errNoAutomaticModel
+		return nil, errNoAutomaticModel
 	}
 
 	performance, err := s.ledger.ModelPerformance(time.Time{}, time.Time{})
 	if err != nil {
-		return automaticModelSelection{}, fmt.Errorf("read model performance history: %w", err)
+		return nil, fmt.Errorf("read model performance history: %w", err)
 	}
 	evidenceByModel := make(map[string]modelrouter.Evidence, len(performance))
 	for _, item := range performance {
@@ -168,30 +265,28 @@ func (s *Service) selectAutomaticModel(
 			}
 			key := provider.ID + "\x00" + model.Ref.ID
 			candidates = append(candidates, modelrouter.Candidate{
-				Model:          model,
+				Model: model,
 				ProviderEnabled: provider.Enabled,
-				Evidence:       evidenceByModel[key],
+				Evidence: evidenceByModel[key],
 			})
 		}
 	}
 
 	if len(candidates) == 0 {
 		if len(discoveryErrors) > 0 {
-			return automaticModelSelection{}, fmt.Errorf(
+			return nil, fmt.Errorf(
 				"%w; provider discovery errors: %s",
 				errNoAutomaticModel,
 				strings.Join(discoveryErrors, "; "),
 			)
 		}
-		return automaticModelSelection{}, errNoAutomaticModel
+		return nil, errNoAutomaticModel
 	}
 
-	// An approval retry must use the exact candidate shown in the confirmation
-	// dialog. Re-discovery validates that it is still enabled and compatible,
-	// and refreshes its pricing estimate before the execution policy is applied.
+	// An approval retry must use the exact candidate shown to the user.
 	if pinnedProviderID != "" || pinnedModelID != "" {
 		if pinnedProviderID == "" || pinnedModelID == "" {
-			return automaticModelSelection{}, errors.New("both pinned provider and model IDs are required")
+			return nil, errors.New("both pinned provider and model IDs are required")
 		}
 		pinnedRanked, rankErr := modelrouter.Rank(
 			preference,
@@ -199,7 +294,7 @@ func (s *Service) selectAutomaticModel(
 			modelrouter.Requirements{AllowPaid: true, AllowUnknownPricing: true},
 		)
 		if rankErr != nil {
-			return automaticModelSelection{}, rankErr
+			return nil, rankErr
 		}
 		for _, ranked := range pinnedRanked {
 			model := ranked.Candidate.Model
@@ -208,31 +303,35 @@ func (s *Service) selectAutomaticModel(
 			}
 			restricted := model.Pricing.Status == modelgateway.PricingPaid ||
 				model.Pricing.Status == modelgateway.PricingUnknown
-			return automaticModelSelection{
-				ProviderID:       pinnedProviderID,
-				Model:            model,
-				Preference:       preference,
+			return []automaticModelSelection{{
+				ProviderID: pinnedProviderID,
+				Model: model,
+				Preference: preference,
 				RequiresApproval: restricted && !consent,
-				Cost:             estimatedModelCost(model, inputEstimate, 1024, policy),
-			}, nil
+				Cost: estimatedModelCost(model, inputEstimate, 1024, policy),
+			}}, nil
 		}
-		return automaticModelSelection{}, errors.New(
+		return nil, errors.New(
 			"the model selected for approval is no longer eligible; choose Auto again to refresh candidates",
 		)
 	}
 
 	freeRanked, err := modelrouter.Rank(preference, candidates, modelrouter.Requirements{})
 	if err != nil {
-		return automaticModelSelection{}, err
+		return nil, err
 	}
 	if len(freeRanked) > 0 {
-		model := freeRanked[0].Candidate.Model
-		return automaticModelSelection{
-			ProviderID: string(model.Ref.ProviderID),
-			Model:      model,
-			Preference: preference,
-			Cost:       estimatedModelCost(model, inputEstimate, 1024, policy),
-		}, nil
+		selections := make([]automaticModelSelection, 0, len(freeRanked))
+		for _, ranked := range freeRanked {
+			model := ranked.Candidate.Model
+			selections = append(selections, automaticModelSelection{
+				ProviderID: string(model.Ref.ProviderID),
+				Model: model,
+				Preference: preference,
+				Cost: estimatedModelCost(model, inputEstimate, 1024, policy),
+			})
+		}
+		return selections, nil
 	}
 
 	restrictedRanked, err := modelrouter.Rank(
@@ -241,20 +340,36 @@ func (s *Service) selectAutomaticModel(
 		modelrouter.Requirements{AllowPaid: true, AllowUnknownPricing: true},
 	)
 	if err != nil {
-		return automaticModelSelection{}, err
+		return nil, err
 	}
 	if len(restrictedRanked) == 0 {
-		return automaticModelSelection{}, errNoAutomaticModel
+		return nil, errNoAutomaticModel
 	}
 
 	model := restrictedRanked[0].Candidate.Model
-	return automaticModelSelection{
-		ProviderID:       string(model.Ref.ProviderID),
-		Model:            model,
-		Preference:       preference,
+	return []automaticModelSelection{{
+		ProviderID: string(model.Ref.ProviderID),
+		Model: model,
+		Preference: preference,
 		RequiresApproval: !consent,
-		Cost:             estimatedModelCost(model, inputEstimate, 1024, policy),
-	}, nil
+		Cost: estimatedModelCost(model, inputEstimate, 1024, policy),
+	}}, nil
+}
+
+func isRetryableAutomaticError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var apiErr modelgateway.ProviderAPIError
+	if errors.As(err, &apiErr) {
+		status := apiErr.HTTPStatusCode()
+		return status == 408 || status == 425 || status == 429 || status >= 500 && status <= 599
+	}
+	var networkErr net.Error
+	if errors.As(err, &networkErr) {
+		return networkErr.Timeout() || networkErr.Temporary()
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func estimatedModelCost(
