@@ -23,8 +23,9 @@ type Service struct {
 	root   string
 	logger *slog.Logger
 
-	mu      sync.RWMutex
-	ready   bool
+	refreshMu sync.Mutex
+	mu        sync.RWMutex
+	ready     bool
 	registry skills.Registry
 }
 
@@ -41,30 +42,49 @@ func New(root string, logger *slog.Logger) *Service {
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+	if _, err := s.refresh(); err != nil {
+		return err
+	}
+	if s.logger != nil {
+		s.mu.RLock()
+		count := len(s.registry.Skills)
+		s.mu.RUnlock()
+		s.logger.Info("skill service started", "installed_skills", count, "skills_root", s.root)
+	}
+	return nil
+}
+
+// RefreshSkills rescans package metadata and updates the local registry. It
+// never loads instruction bodies or executes package resources.
+func (s *Service) RefreshSkills() ([]skills.InstalledSkill, error) {
+	return s.refresh()
+}
+
+func (s *Service) refresh() ([]skills.InstalledSkill, error) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+
 	discovered, err := skills.DiscoverInstalledSkills(s.root)
 	if err != nil {
-		return fmt.Errorf("discover installed skills: %w", err)
+		return nil, fmt.Errorf("discover installed skills: %w", err)
 	}
 	registry, err := s.store.LoadRegistry()
 	if err != nil {
-		return fmt.Errorf("load skill registry: %w", err)
+		return nil, fmt.Errorf("load skill registry: %w", err)
 	}
 	merged, changed := reconcileRegistry(registry, discovered)
 	if changed {
 		if err := s.store.SaveRegistry(merged); err != nil {
-			return fmt.Errorf("persist discovered skill registry: %w", err)
+			return nil, fmt.Errorf("persist discovered skill registry: %w", err)
 		}
 	}
 
 	s.mu.Lock()
 	s.registry = merged
 	s.ready = true
+	result := append([]skills.InstalledSkill(nil), merged.Skills...)
 	s.mu.Unlock()
-
-	if s.logger != nil {
-		s.logger.Info("skill service started", "installed_skills", len(merged.Skills), "skills_root", s.root)
-	}
-	return nil
+	return result, nil
 }
 
 func (s *Service) ServiceShutdown() error {
