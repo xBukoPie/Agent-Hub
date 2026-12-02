@@ -52,7 +52,7 @@ Use three stages:
 2. **Activation:** Load the full SKILL.md instructions only when the planner/agent selects the skill.
 3. **Resources:** Load individual references/assets on demand. Do not eagerly load every file into model context.
 
-The current backend implements YAML frontmatter parsing and metadata-only discovery from the local directory layout. Discovery reads only the frontmatter (capped at 64 KiB), rejects encountered symbolic links, and marks discovered packages as unreviewed. Full instruction activation, resource loading, registry persistence, and installation workflows remain future increments.
+The current backend implements YAML frontmatter parsing, metadata-only discovery, and versioned persistence for the installed-skill registry and per-agent assignment overrides. Discovery reads only the frontmatter (capped at 64 KiB), rejects encountered symbolic links, and marks discovered packages as unreviewed. Registry metadata and assignments are stored separately under the user config directory using restrictive file permissions and atomic replacement. Full instruction activation, resource loading, and installation workflows remain future increments.
 
 The skill description is routing metadata, not proof that a skill is suitable. The planner must compare its declared task relevance with the actual task.
 
