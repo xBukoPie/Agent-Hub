@@ -1,6 +1,7 @@
 package openaicompat
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -165,6 +166,136 @@ func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRe
 	}, nil
 }
 
+
+func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.GenerateRequest, onChunk func(string)) (modelgateway.GenerateResponse, error) {
+	if request.Model.ProviderID != p.id {
+		return modelgateway.GenerateResponse{}, fmt.Errorf("request provider %q does not match adapter %q", request.Model.ProviderID, p.id)
+	}
+	if strings.TrimSpace(request.Model.ID) == "" {
+		return modelgateway.GenerateResponse{}, errors.New("model ID is required")
+	}
+	messages := make([]chatMessage, 0, len(request.Messages))
+	for _, message := range request.Messages {
+		messages = append(messages, chatMessage{Role: string(message.Role), Content: message.Content})
+	}
+	payload := chatCompletionRequest{
+		Model: request.Model.ID, Messages: messages,
+		Temperature: request.Temperature, MaxTokens: request.MaxOutputTokens, Stream: true,
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return modelgateway.GenerateResponse{}, fmt.Errorf("encode streaming request: %w", err)
+	}
+	target := *p.baseURL
+	target.Path = strings.TrimRight(target.Path, "/") + "/chat/completions"
+	target.RawPath = ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(encoded))
+	if err != nil {
+		return modelgateway.GenerateResponse{}, fmt.Errorf("create streaming request: %w", err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Content-Type", "application/json")
+	if p.apiKey != nil {
+		key, keyErr := p.apiKey.APIKey(ctx)
+		if keyErr != nil {
+			return modelgateway.GenerateResponse{}, fmt.Errorf("retrieve provider credentials: %w", keyErr)
+		}
+		if key = strings.TrimSpace(key); key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+	}
+	response, err := p.client.Do(req)
+	if err != nil {
+		return modelgateway.GenerateResponse{}, fmt.Errorf("send streaming request: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseSize+1))
+		if readErr != nil { return modelgateway.GenerateResponse{}, fmt.Errorf("read provider error response: %w", readErr) }
+		if len(data) > maxResponseSize { return modelgateway.GenerateResponse{}, fmt.Errorf("provider error response exceeds %d bytes", maxResponseSize) }
+		return modelgateway.GenerateResponse{}, decodeHTTPError(response.StatusCode, response.Header, data)
+	}
+
+	if !strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseSize+1))
+		if readErr != nil { return modelgateway.GenerateResponse{}, fmt.Errorf("read non-streaming completion: %w", readErr) }
+		if len(data) > maxResponseSize { return modelgateway.GenerateResponse{}, fmt.Errorf("provider response exceeds %d bytes", maxResponseSize) }
+		var completed chatCompletionResponse
+		if err := json.Unmarshal(data, &completed); err != nil { return modelgateway.GenerateResponse{}, fmt.Errorf("decode non-streaming completion: %w", err) }
+		if len(completed.Choices) == 0 { return modelgateway.GenerateResponse{}, errors.New("provider returned no completion choices") }
+		text := completed.Choices[0].Message.Content
+		if strings.TrimSpace(text) == "" { return modelgateway.GenerateResponse{}, errors.New("provider returned empty message content") }
+		if onChunk != nil { onChunk(text) }
+		modelID := strings.TrimSpace(completed.Model)
+		if modelID == "" { modelID = request.Model.ID }
+		return modelgateway.GenerateResponse{
+			Model: modelgateway.ModelRef{ProviderID:p.id, ID:modelID}, Text:text,
+			Usage:modelgateway.TokenUsage{InputTokens:completed.Usage.PromptTokens, OutputTokens:completed.Usage.CompletionTokens},
+		}, nil
+	}
+
+	var output strings.Builder
+	var usage modelgateway.TokenUsage
+	scanner := bufio.NewScanner(response.Body)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	totalBytes := 0
+	dataLines := make([]string, 0, 1)
+	processEvent := func() error {
+		if len(dataLines) == 0 { return nil }
+		data := strings.Join(dataLines, "\n")
+		dataLines = dataLines[:0]
+		if data == "[DONE]" { return nil }
+		var event struct {
+			Choices []struct {
+				Delta struct { Content string `json:"content"` } `json:"delta"`
+			} `json:"choices"`
+			Usage *struct {
+				PromptTokens int `json:"prompt_tokens"`
+				CompletionTokens int `json:"completion_tokens"`
+			} `json:"usage"`
+			Error *struct { Message string `json:"message"` } `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(data), &event); err != nil {
+			return fmt.Errorf("decode streaming event: %w", err)
+		}
+		if event.Error != nil {
+			return fmt.Errorf("provider streaming error: %s", strings.TrimSpace(event.Error.Message))
+		}
+		if event.Usage != nil {
+			usage = modelgateway.TokenUsage{InputTokens:event.Usage.PromptTokens, OutputTokens:event.Usage.CompletionTokens}
+		}
+		for _, choice := range event.Choices {
+			chunk := choice.Delta.Content
+			if chunk == "" { continue }
+			output.WriteString(chunk)
+			if onChunk != nil { onChunk(chunk) }
+		}
+		return nil
+	}
+	for scanner.Scan() {
+		line := scanner.Text()
+		totalBytes += len(line) + 1
+		if totalBytes > maxResponseSize { return modelgateway.GenerateResponse{}, fmt.Errorf("provider stream exceeds %d bytes", maxResponseSize) }
+		if line == "" {
+			if err := processEvent(); err != nil { return modelgateway.GenerateResponse{Text:output.String(), Usage:usage}, err }
+			continue
+		}
+		if strings.HasPrefix(line, "data:") {
+			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		}
+		if err := ctx.Err(); err != nil { return modelgateway.GenerateResponse{Text:output.String(), Usage:usage}, err }
+	}
+	if err := scanner.Err(); err != nil { return modelgateway.GenerateResponse{Text:output.String(), Usage:usage}, fmt.Errorf("read provider stream: %w", err) }
+	if err := processEvent(); err != nil { return modelgateway.GenerateResponse{Text:output.String(), Usage:usage}, err }
+	if strings.TrimSpace(output.String()) == "" {
+		return modelgateway.GenerateResponse{}, errors.New("provider stream returned no message content")
+	}
+	return modelgateway.GenerateResponse{
+		Model:modelgateway.ModelRef{ProviderID:p.id, ID:request.Model.ID},
+		Text:output.String(), Usage:usage,
+	}, nil
+}
+
 func (p *Provider) doJSON(ctx context.Context, method, endpoint string, body any, destination any) error {
 	target := *p.baseURL
 	target.Path = strings.TrimRight(target.Path, "/") + "/" + strings.TrimLeft(endpoint, "/")
@@ -277,6 +408,7 @@ type chatCompletionRequest struct {
 	Messages []chatMessage `json:"messages"`
 	Temperature *float64 `json:"temperature,omitempty"`
 	MaxTokens *int `json:"max_tokens,omitempty"`
+	Stream bool `json:"stream,omitempty"`
 }
 
 type chatCompletionResponse struct {
