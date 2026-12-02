@@ -264,7 +264,7 @@ func (s *TaskHistoryStore) List(limit, offset int) ([]TaskHistorySummary, error)
 	if offset < 0 { offset = 0 }
 	rows, err := s.db.Query(`SELECT task_id,agent_id,agent_name,provider_id,model_id,substr(task_text,1,240),status,message,
 		input_tokens,output_tokens,created_at,updated_at,started_at,finished_at
-		FROM agent_tasks ORDER BY updated_at DESC LIMIT ? OFFSET ?`, limit, offset)
+		FROM agent_tasks ORDER BY julianday(updated_at) DESC, rowid DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list agent task history: %w", err)
 	}
