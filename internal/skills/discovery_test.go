@@ -43,7 +43,7 @@ func TestParseSkillFileRejectsInvalidFrontmatter(t *testing.T) {
 		[]byte("---\nname: missing-close\ndescription: Missing close"),
 		[]byte("---\nname: MissingUppercase\ndescription: Invalid name\n---\n"),
 		[]byte("---\nname: alias-test\ndescription: Alias test\nmetadata: &meta\n  a: b\nother: *meta\n---\n"),
-		[]byte("---\nname: multi-doc\ndescription: Invalid\n---\n---\nname: second\n---\n"),
+		[]byte("---\nname: duplicate-key\nname: second\ndescription: Invalid duplicate key\n---\n"),
 	}
 	for _, input := range cases {
 		if _, _, err := ParseSkillFile(input, ""); err == nil {
