@@ -21,6 +21,8 @@ func TestGenerateChatRecordsObservedSuccessAndFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestNumber++
 		if r.URL.Path != "/v1/chat/completions" { http.NotFound(w,r); return }
+		// Keep latency assertions deterministic on platforms with coarse clock resolution.
+		time.Sleep(5 * time.Millisecond)
 		if requestNumber == 1 {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\n"))
