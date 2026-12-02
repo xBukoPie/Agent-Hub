@@ -255,8 +255,8 @@ func (s *Store) SaveExchange(conversationID, providerID, modelID, userText, assi
 
 func (s *Store) SaveExchangeWithAttachments(conversationID, providerID, modelID, userText, assistantText string, attachments []Attachment, inputTokens, outputTokens int, now time.Time) (Conversation, error) {
 	userText = strings.TrimSpace(userText)
-	if userText == "" || strings.TrimSpace(assistantText) == "" {
-		return Conversation{}, errors.New("both user and assistant messages are required")
+	if (userText == "" && len(attachments) == 0) || strings.TrimSpace(assistantText) == "" {
+		return Conversation{}, errors.New("a user message with text or attachments and an assistant response are required")
 	}
 	if len(userText) > 1_000_000 || len(assistantText) > 2_000_000 {
 		return Conversation{}, errors.New("conversation message exceeds the supported size")
@@ -275,6 +275,7 @@ func (s *Store) SaveExchangeWithAttachments(conversationID, providerID, modelID,
 	if err != nil { return Conversation{}, fmt.Errorf("encode message attachments: %w", err) }
 	stamp := now.Format(time.RFC3339Nano)
 	title := makeTitle(userText)
+	if title == "" && len(attachments) > 0 { title = "Image message" }
 	tx, err := s.db.Begin()
 	if err != nil { return Conversation{}, err }
 	defer tx.Rollback()
