@@ -19,8 +19,8 @@ func TestProfileStorePersistsAndSortsProfiles(t *testing.T) {
 	if first.CreatedAt.IsZero() || first.UpdatedAt.IsZero() { t.Fatal("timestamps were not assigned") }
 	profiles, err := store.List()
 	if err != nil { t.Fatal(err) }
-	if len(profiles) != 2 || profiles[0].ID != second.ID || profiles[1].ID != first.ID {
-		t.Fatalf("profiles were not sorted: %#v", profiles)
+	if len(profiles) != 2 || profiles[0].ID != first.ID || profiles[1].ID != second.ID {
+		t.Fatalf("profiles were not sorted alphabetically by name: %#v", profiles)
 	}
 	reloaded, err := NewProfileStore(store.path).Get(first.ID)
 	if err != nil { t.Fatal(err) }
