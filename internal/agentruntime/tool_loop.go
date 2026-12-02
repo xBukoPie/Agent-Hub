@@ -138,7 +138,7 @@ func (s *Service) runToolLoop(
 			Content: generated.Text,
 			ToolCalls: append([]modelgateway.ToolCall(nil), generated.ToolCalls...),
 		})
-		for _, call := range generated.ToolCalls {
+		for callIndex, call := range generated.ToolCalls {
 			totalCalls++
 			if call.Type != "function" || strings.TrimSpace(call.ID) == "" || len(call.ID) > 128 {
 				result.Status = "blocked"
@@ -180,7 +180,24 @@ func (s *Service) runToolLoop(
 				summary.Status = "approval_required"
 				result.ToolExecutions = append(result.ToolExecutions, summary)
 				result.Status = "approval_required"
-				result.Message = "The requested tool requires approval under the current policy. It was not executed, and this runtime does not yet support resuming a task after tool approval."
+				result.Message = "A tool call is waiting for your approval. Approving it will resume this task without repeating completed tool calls."
+				pending := &pendingToolTask{
+					input: input,
+					messages: cloneModelMessages(messages),
+					modelTools: append([]modelgateway.ToolDefinition(nil), modelTools...),
+					byFunction: cloneToolDefinitions(byFunction),
+					currentCall: call,
+					approvalToken: execution.ApprovalToken,
+					remainingCalls: append([]modelgateway.ToolCall(nil), generated.ToolCalls[callIndex+1:]...),
+					round: round,
+					totalCalls: totalCalls,
+					seenCallIDs: cloneCallIDs(seenCallIDs),
+					result: cloneToolLoopResult(result),
+				}
+				if execution.ApprovalToken == "" || !s.savePendingToolTask(input.TaskID, pending) {
+					result.Status = "failed"
+					result.Message = "The tool requested approval, but the runtime could not safely retain its continuation."
+				}
 				return result, true
 			}
 			if execution.Status == "blocked" {
