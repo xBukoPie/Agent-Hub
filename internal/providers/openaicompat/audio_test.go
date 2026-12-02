@@ -12,6 +12,8 @@ import (
 )
 
 func TestGenerateEncodesSupportedAudioAttachments(t *testing.T) {
+	wavData := []byte("RIFF\x00\x00\x00\x00WAVE")
+	mp3Data := []byte{0xff, 0xfb, 0x90, 0x64, 0x10}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Messages []struct {
@@ -33,11 +35,11 @@ func TestGenerateEncodesSupportedAudioAttachments(t *testing.T) {
 		wav := body.Messages[0].Content[0]
 		mp3 := body.Messages[0].Content[1]
 		if wav.Type != "input_audio" || wav.InputAudio.Format != "wav" ||
-			wav.InputAudio.Data != base64.StdEncoding.EncodeToString([]byte("wav-bytes")) {
+			wav.InputAudio.Data != base64.StdEncoding.EncodeToString(wavData) {
 			t.Fatalf("WAV part = %#v", wav)
 		}
 		if mp3.Type != "input_audio" || mp3.InputAudio.Format != "mp3" ||
-			mp3.InputAudio.Data != base64.StdEncoding.EncodeToString([]byte("mp3-bytes")) {
+			mp3.InputAudio.Data != base64.StdEncoding.EncodeToString(mp3Data) {
 			t.Fatalf("MP3 part = %#v", mp3)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -52,8 +54,8 @@ func TestGenerateEncodesSupportedAudioAttachments(t *testing.T) {
 			Role: modelgateway.RoleUser,
 			Content: "Transcribe these files.",
 			AudioAttachments: []modelgateway.AudioAttachment{
-				{Name: "voice.wav", MIMEType: "audio/wav", Data: []byte("wav-bytes")},
-				{Name: "voice.mp3", MIMEType: "audio/mpeg", Data: []byte("mp3-bytes")},
+				{Name: "voice.wav", MIMEType: "audio/wav", Data: wavData},
+				{Name: "voice.mp3", MIMEType: "audio/mpeg", Data: mp3Data},
 			},
 		}},
 	})

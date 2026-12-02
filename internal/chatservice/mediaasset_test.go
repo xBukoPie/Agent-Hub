@@ -29,7 +29,7 @@ func TestMediaAssetStoreIntegrationPreservesBytesAndReferenceMetadata(t *testing
 	service := &Service{}
 	service.SetMediaAssetStore(store)
 
-	original := []byte{0x00, 0x01, 0x7f, 0x80, 0xff}
+	original := []byte{0xff, 0xfb, 0x90, 0x64, 0x00, 0x01, 0x02}
 	reference, err := service.ImportMediaAsset("meeting.mp3", "audio/mpeg", "audio", original)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestMediaAssetOperationsFailWhenStoreIsNotInjected(t *testing.T) {
 
 
 func TestSendMessageWithMediaAssetsTransportsAudioAndPersistsOnlyReference(t *testing.T) {
-	original := []byte("original mp3 file bytes")
+	original := []byte{0xff, 0xfb, 0x90, 0x64, 0x10, 0x20, 0x30}
 	requestError := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

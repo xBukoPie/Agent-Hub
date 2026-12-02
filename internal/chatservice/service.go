@@ -67,6 +67,13 @@ func (s *Service) ImportMediaAsset(name, mimeType, kind string, data []byte) (co
 	if name == "" || (kind != "audio" && kind != "video") || !strings.HasPrefix(mediaType, kind+"/") {
 		return conversationstore.MediaAssetReference{}, errors.New("media asset name, kind, or MIME type is invalid")
 	}
+	if kind == "audio" {
+		if _, supported := modelgateway.AudioFormatForMIME(mediaType); supported {
+			if err := modelgateway.ValidateAudioAttachment(modelgateway.AudioAttachment{Name:name, MIMEType:mediaType, Data:data}); err != nil {
+				return conversationstore.MediaAssetReference{}, fmt.Errorf("validate audio asset: %w", err)
+			}
+		}
+	}
 	asset, err := s.mediaAssets.Import(name, mediaType, kind, data)
 	if err != nil {
 		return conversationstore.MediaAssetReference{}, fmt.Errorf("import media asset: %w", err)
