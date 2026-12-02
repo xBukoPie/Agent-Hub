@@ -71,7 +71,7 @@ func TestTestProviderModelReportsAvailableAndUsage(t *testing.T) {
 	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL + "/v1", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	result := service.TestProviderModel("test", "model-a")
+	result := service.TestProviderModel("test", "model-a", true)
 	if result.Status != "available" || result.Availability != "available" || result.InputTokens != 8 || result.OutputTokens != 1 || result.TestedAt == "" {
 		t.Fatalf("model test = %#v", result)
 	}
@@ -92,7 +92,7 @@ func TestTestProviderModelDoesNotTreatRateLimitAsUnavailable(t *testing.T) {
 	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	result := service.TestProviderModel("test", "model-a")
+	result := service.TestProviderModel("test", "model-a", true)
 	if result.Status != "rate_limited" || result.Availability != "unknown" {
 		t.Fatalf("model test = %#v; rate limiting must not mark a model unavailable", result)
 	}
@@ -113,7 +113,7 @@ func TestTestProviderModelReportsModelNotFound(t *testing.T) {
 	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	result := service.TestProviderModel("test", "missing-model")
+	result := service.TestProviderModel("test", "missing-model", true)
 	if result.Status != "unavailable" || result.Availability != "unavailable" {
 		t.Fatalf("model test = %#v", result)
 	}
