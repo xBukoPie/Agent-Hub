@@ -75,3 +75,28 @@ func TestReadSkillResourceRejectsSymlinkAndOversizedFile(t *testing.T) {
 		t.Fatal("expected oversized resource to be rejected")
 	}
 }
+
+func TestBinaryResourceWithValidUTF8RemainsBinary(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("---\nname: sample\ndescription: A sample skill.\n---\nInstructions."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("plain ASCII bytes stored in a .bin file")
+	if err := os.WriteFile(filepath.Join(root, "payload.bin"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resources, err := ListSkillResources(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resources) != 1 || resources[0].IsText {
+		t.Fatalf("binary extension was incorrectly classified as text: %#v", resources)
+	}
+	data, err := ReadSkillResource(root, "payload.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.IsText {
+		t.Fatal("valid UTF-8 bytes in a binary media type must remain binary")
+	}
+}
