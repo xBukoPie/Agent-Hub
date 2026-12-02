@@ -140,7 +140,7 @@ The first execution-policy and usage-ledger integration is now connected to the 
 - An estimated usage event is persisted before the request. On success, provider-reported usage replaces that estimate. If the provider fails or does not return usage, the estimate remains labeled as an estimate.
 - A ledger write failure prevents the request from being sent when recording the estimate. Failures to record returned actual usage are logged for diagnosis.
 
-This is deliberately limited to the model-test operation. A general chat/task execution runtime, configurable policy UI and policy persistence, project/task policy overrides, cancellation, and a usage dashboard are not implemented by this integration yet. The application currently supplies the default execution policy at startup. Do not interpret this milestone as full task orchestration.
+This is deliberately limited to the model-test operation. A general chat/task execution runtime, configurable policy UI and policy persistence, project/task policy overrides, cancellation, and a usage dashboard are not implemented by this integration yet. The application currently supplies the default execution policy at startup; policy preferences are not yet user-configurable or persisted. Current request/token ceilings are evaluated against the complete recorded ledger because budget windows have not yet been added. Do not interpret this milestone as full task orchestration.
 
 ## Acceptance criteria
 
