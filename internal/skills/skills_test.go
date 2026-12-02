@@ -109,3 +109,15 @@ func TestResolveEffectiveSkillsCanUseLocalWhenGlobalDisabled(t *testing.T) {
 		t.Fatalf("expected local replacement after global disable, got %#v", got)
 	}
 }
+
+func TestResolveEffectiveSkillsExcludesBlockedPackages(t *testing.T) {
+	blocked := testSkill("unsafe-import", ScopeGlobal, "")
+	blocked.Trust = TrustBlocked
+	got, err := ResolveEffectiveSkills("agent-a", []InstalledSkill{blocked}, nil, AgentAssignments{AgentID: "agent-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("blocked skill must not be effective, got %#v", got)
+	}
+}
