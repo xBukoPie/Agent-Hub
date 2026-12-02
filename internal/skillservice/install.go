@@ -62,7 +62,7 @@ func (s *Service) InstallSkillFromDirectory(sourcePath string, scope skills.Scop
 	// Never import from inside the managed store: that can cause recursive or
 	// self-overwriting copies and makes provenance ambiguous.
 	relativeSource, err := filepath.Rel(root, source)
-	if err == nil && relativeSource != ".." && !strings.HasPrefix(relativeSource, ".."+string(filepath.Separator)) && relativeSource == "." || (relativeSource != ".." && !strings.HasPrefix(relativeSource, ".."+string(filepath.Separator))) {
+	if err == nil && (relativeSource == "." || (relativeSource != ".." && !strings.HasPrefix(relativeSource, ".."+string(filepath.Separator)))) {
 		return skills.InstalledSkill{}, fmt.Errorf("%w: source must be outside the managed skill store", skills.ErrUnsafeSkillPath)
 	}
 
