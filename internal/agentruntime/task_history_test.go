@@ -97,7 +97,7 @@ func TestTaskHistoryRecoversInterruptedTasksAndSupportsDeletion(t *testing.T) {
 	if err := store.RecoverInterrupted(); err != nil { t.Fatal(err) }
 	got, err := store.Get(record.TaskID)
 	if err != nil { t.Fatal(err) }
-	if got.Status != "interrupted" || got.FinishedAt.IsZero() {
+	if got.Status != "interrupted" || got.FinishedAt == nil || got.FinishedAt.IsZero() {
 		t.Fatalf("running task was not marked interrupted: %#v", got)
 	}
 	if len(got.Events) != 2 || got.Events[1].Status != "interrupted" {
