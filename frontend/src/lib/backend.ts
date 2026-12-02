@@ -87,7 +87,7 @@ export type ProviderConnectionResult = {
 export type ModelTestResult = {
   providerId: string;
   modelId: string;
-  status: 'available' | 'unavailable' | 'authentication_required' | 'rate_limited' | 'disabled' | 'not_found' | 'error';
+  status: 'available' | 'unavailable' | 'authentication_required' | 'rate_limited' | 'disabled' | 'not_found' | 'approval_required' | 'blocked' | 'error';
   availability: 'unknown' | 'available' | 'unavailable';
   message: string;
   testedAt: string;
@@ -128,6 +128,6 @@ export async function listProviderModels(providerId: string): Promise<ProviderMo
   return await Call.ByName(`${providerService}.ListProviderModels`, providerId) as ProviderModel[];
 }
 
-export async function testProviderModel(providerId: string, modelId: string): Promise<ModelTestResult> {
-  return await Call.ByName(`${providerService}.TestProviderModel`, providerId, modelId) as ModelTestResult;
+export async function testProviderModel(providerId: string, modelId: string, consent: boolean): Promise<ModelTestResult> {
+  return await Call.ByName(`${providerService}.TestProviderModel`, providerId, modelId, consent) as ModelTestResult;
 }
