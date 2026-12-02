@@ -13,6 +13,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+const maxTaskHistoryRecords = 1000
+
 var ErrTaskHistoryNotFound = errors.New("agent task history record not found")
 
 type TaskHistoryEvent struct {
@@ -152,6 +154,13 @@ func (s *TaskHistoryStore) StartOrResume(record TaskHistorySummary, consent bool
 		&agentID, &agentName, &providerID, &modelID, &taskText, &status, &approvalGranted,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
+		var count int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM agent_tasks`).Scan(&count); err != nil {
+			return fmt.Errorf("count agent task history records: %w", err)
+		}
+		if count >= maxTaskHistoryRecords {
+			return fmt.Errorf("task history has reached its %d-record limit; delete older records before starting another task", maxTaskHistoryRecords)
+		}
 		_, err = tx.Exec(`INSERT INTO agent_tasks(
 			task_id,agent_id,agent_name,provider_id,model_id,task_text,status,
 			created_at,updated_at,started_at,approval_granted
@@ -252,7 +261,7 @@ func (s *TaskHistoryStore) List(limit int) ([]TaskHistorySummary, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	rows, err := s.db.Query(`SELECT task_id,agent_id,agent_name,provider_id,model_id,task_text,status,message,
+	rows, err := s.db.Query(`SELECT task_id,agent_id,agent_name,provider_id,model_id,substr(task_text,1,240),status,message,
 		input_tokens,output_tokens,created_at,updated_at,started_at,finished_at
 		FROM agent_tasks ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
