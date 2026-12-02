@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -21,6 +22,64 @@ import (
 type testCredentials struct{}
 func (testCredentials) Get(context.Context,string)(string,error) { return "",credentials.ErrNotFound }
 func (testCredentials) Delete(context.Context,string) error { return nil }
+
+func TestCancelMessageStopsActiveGeneration(t *testing.T) {
+	started := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" { http.NotFound(w, r); return }
+		started <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	provider := providerservice.NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")),
+		testCredentials{}, nil, usageledger.New(), executionpolicy.Default(),
+	)
+	if err := provider.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := provider.SaveProvider(providerservice.SaveProviderInput{ID:"test", Name:"Test", BaseURL:server.URL+"/v1", Enabled:true}); err != nil { t.Fatal(err) }
+
+	store, err := conversationstore.Open(filepath.Join(t.TempDir(), "conversations.db"))
+	if err != nil { t.Fatal(err) }
+	service := New(store, provider)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+
+	resultCh := make(chan SendMessageResult, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		result, err := service.SendMessage("cancel-me", "", "test", "model-a", "Please wait.", true)
+		resultCh <- result
+		errCh <- err
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("provider request did not start")
+	}
+	if !service.CancelMessage("cancel-me") {
+		t.Fatal("active request was not found for cancellation")
+	}
+
+	select {
+	case result := <-resultCh:
+		if result.Status != "cancelled" {
+			t.Fatalf("cancelled request status = %q, message = %q", result.Status, result.Message)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancelled request did not return")
+	}
+	if err := <-errCh; err != nil { t.Fatal(err) }
+	if service.CancelMessage("cancel-me") {
+		t.Fatal("completed request remained cancellable")
+	}
+	if summaries, err := service.ListConversations(); err != nil {
+		t.Fatal(err)
+	} else if len(summaries) != 0 {
+		t.Fatalf("cancelled exchange should not be saved, got %d conversations", len(summaries))
+	}
+	_ = store.Close()
+}
 
 func TestSendMessageApprovalAndLocalRestore(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
@@ -43,11 +102,11 @@ func TestSendMessageApprovalAndLocalRestore(t *testing.T) {
 	service := New(store,provider)
 	if err := service.ServiceStartup(context.Background(),application.ServiceOptions{}); err != nil { t.Fatal(err) }
 
-	approval,err := service.SendMessage("","test","model-a","Remember this locally.",false)
+	approval,err := service.SendMessage("request-approval","","test","model-a","Remember this locally.",false)
 	if err != nil { t.Fatal(err) }
 	if approval.Status != "approval_required" { t.Fatalf("approval result = %#v",approval) }
 
-	result,err := service.SendMessage("","test","model-a","Remember this locally.",true)
+	result,err := service.SendMessage("request-generate","","test","model-a","Remember this locally.",true)
 	if err != nil { t.Fatal(err) }
 	if result.Status != "generated" || len(result.Conversation.Messages) != 2 { t.Fatalf("send result = %#v",result) }
 
