@@ -45,21 +45,21 @@ See [Backend Foundation](docs/backend-foundation.md) for the architecture, stora
 
 The provider-neutral gateway package is present under `internal/modelgateway`:
 
-- Provider contract for model discovery and text generation.
+- Provider contract for model discovery and generation, with a message contract for text and media attachments.
 - Thread-safe provider registry with duplicate-ID protection.
 - Provider-scoped model references and metadata for capabilities, availability, pricing status, and model limits.
 - Explicit routing to the selected provider.
 - Request validation and provider/model mismatch checks.
 
-The first concrete adapter is implemented under `internal/providers/openaicompat`:
+The OpenAI-compatible adapter is implemented under `internal/providers/openaicompat`:
 
 - Configurable HTTP/HTTPS base URL and provider identity.
 - API-key retrieval through an injected credential-source interface; no credentials are persisted by the adapter.
-- Model discovery through `/models`.
-- Text generation through `/chat/completions`.
+- Model discovery through `/models` and generation through `/chat/completions`.
+- Text, image input, WAV/MP3 audio input, function tools, and optional Server-Sent Events streaming.
 - Typed HTTP errors, response-size limits, request cancellation, and mock-server tests.
 
-This adapter currently supports text-only, non-streaming chat completions. Tool calls, multimodal payloads, streaming, connection status checks, and Models UI integration remain future increments.
+The Cloudflare Workers AI adapter currently supports text chat only. Model capability declarations and adapter transport support are separate checks; a model declaration alone does not make an unsupported payload transportable.
 
 See [Model Gateway Foundation](docs/model-gateway.md) for package boundaries, adapter configuration, supported API behavior, and deliberate non-goals.
 
