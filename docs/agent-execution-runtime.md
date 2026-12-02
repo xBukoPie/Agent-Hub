@@ -23,10 +23,10 @@ The initial runtime explicitly tells the model that no tools are available. It m
 - A task is recorded before runtime execution. Provider `generated` maps to `completed`; provider approval, blocked, and cancelled statuses remain distinct; other runtime/provider failures map to `failed`. Tasks still marked running after an unclean app shutdown are marked `interrupted` on the next startup; no provider request is resumed automatically. During a normal app shutdown, active tasks are cancelled and the runtime waits for their history result to be finalized before closing the database.
 - An approval-required task can be retried once with consent using the same task ID. This appends lifecycle events to the original record instead of creating a duplicate.
 - The runtime does not infer or select skills. Callers must explicitly select skill names.
-- The runtime has no independent permission system. Provider usage and consent controls remain enforced by the provider service; no tools are exposed.
+- The runtime does not yet invoke tools. A typed tool registry and authorization preflight are now registered separately. Tool definitions use typed Go input/output handlers, strict JSON decoding, and explicit validators. Per-agent tool grants are stored separately and default to deny. Global execution policy and usage ceilings are checked before authorization; unknown cost, external data, write operations, destructive operations, and tools marked as sensitive can require approval. Authorization preflight decisions are recorded in `tool-audit.jsonl` without storing raw input. The current registry has no production adapters and no invocation method or tool loop; the agent prompt still correctly states that no tools are available. See [Typed Tool Registry and Authorization](tool-execution-architecture.md).
 
 ## Next increments
 
-1. Add a typed tool registry with independent per-agent permissions, approvals, and execution-policy enforcement.
-2. Add bounded plan/execute/observe loops after tool authorization and audit records are complete.
+1. Add a narrowly scoped, low-risk tool invocation path with one-time approval binding, policy re-checks, pre-execution usage recording, and complete execution audit events.
+2. Add bounded plan/execute/observe loops only after the invocation path is tested and authorization/audit records cover the full operation lifecycle.
 3. Add multi-agent delegation only after individual agents and tool execution are reliable.
