@@ -657,9 +657,16 @@ type ChatToolGenerationResult struct {
 // GenerateChatWithTools uses only adapters that explicitly implement the
 // optional native tool-calling contract. It never falls back to text-only
 // generation after a tool-capability mismatch.
-func (s *Service) GenerateChatWithTools(parent context.Context, providerID, modelID string, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool) ChatToolGenerationResult {
+func GenerateChatWithTools(s *Service, parent context.Context, providerID, modelID string, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool) ChatToolGenerationResult {
+	if s == nil {
+		return ChatToolGenerationResult{Status: "error", Message: "Provider service is unavailable."}
+	}
+	return s.generateChatWithTools(parent, providerID, modelID, messages, tools, consent)
+}
+
+func (s *Service) generateChatWithTools(parent context.Context, providerID, modelID string, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool) ChatToolGenerationResult {
 	result := ChatToolGenerationResult{Status: "error", ToolCalls: []modelgateway.ToolCall{}}
-	if s == nil || s.ledger == nil {
+	if s.ledger == nil {
 		result.Message = "Provider usage service is unavailable."
 		return result
 	}
