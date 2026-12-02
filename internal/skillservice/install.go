@@ -61,9 +61,12 @@ func (s *Service) InstallSkillFromDirectory(sourcePath string, scope skills.Scop
 	}
 	// Never import from inside the managed store: that can cause recursive or
 	// self-overwriting copies and makes provenance ambiguous.
-	relativeSource, err := filepath.Rel(root, source)
-	if err == nil && (relativeSource == "." || (relativeSource != ".." && !strings.HasPrefix(relativeSource, ".."+string(filepath.Separator)))) {
-		return skills.InstalledSkill{}, fmt.Errorf("%w: source must be outside the managed skill store", skills.ErrUnsafeSkillPath)
+	relativeSource, sourceRelErr := filepath.Rel(root, source)
+	relativeRoot, rootRelErr := filepath.Rel(source, root)
+	sourceInsideStore := sourceRelErr == nil && (relativeSource == "." || (relativeSource != ".." && !strings.HasPrefix(relativeSource, ".."+string(filepath.Separator))))
+	sourceContainsStore := rootRelErr == nil && (relativeRoot == "." || (relativeRoot != ".." && !strings.HasPrefix(relativeRoot, ".."+string(filepath.Separator))))
+	if sourceInsideStore || sourceContainsStore {
+		return skills.InstalledSkill{}, fmt.Errorf("%w: source must be separate from the managed skill store", skills.ErrUnsafeSkillPath)
 	}
 
 	targetParent := filepath.Join(root, "global")
@@ -156,6 +159,9 @@ func copySkillDirectory(source, destination string) error {
 		relative, err := filepath.Rel(source, path)
 		if err != nil {
 			return err
+		}
+		if depth := strings.Count(filepath.ToSlash(relative), "/"); depth > 32 {
+			return fmt.Errorf("%w: package directory nesting exceeds 32 levels", skills.ErrInvalidSkillFile)
 		}
 		if relative == "." {
 			return nil
