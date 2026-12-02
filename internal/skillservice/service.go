@@ -14,7 +14,11 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/skills"
 )
 
-var ErrSkillNotFound = errors.New("skill not found")\n\nfunc DefaultStorePath() (string, error) {\n\treturn skills.DefaultStorePath()\n}
+var ErrSkillNotFound = errors.New("skill not found")
+
+func DefaultStorePath() (string, error) {
+	return skills.DefaultStorePath()
+}
 
 // Service exposes safe skill metadata and per-agent assignment controls.
 // It never executes skill scripts or loads instruction bodies.
