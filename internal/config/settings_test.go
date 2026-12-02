@@ -96,3 +96,25 @@ func TestLoadMigratesSettingsWithoutExecutionPolicy(t *testing.T) {
 		t.Fatal("existing appearance preference was not preserved")
 	}
 }
+
+
+func TestUpdatePreservesIndependentSettingsFields(t *testing.T) {
+	store := NewStore(filepath.Join(t.TempDir(), "settings.json"))
+	settings, err := store.Update(func(settings *Settings) error {
+		settings.ExecutionPolicy.Mode = executionpolicy.ModeApproval
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	settings, err = store.Update(func(settings *Settings) error {
+		settings.Appearance.CompactMode = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("second Update() error = %v", err)
+	}
+	if settings.ExecutionPolicy.Mode != executionpolicy.ModeApproval || !settings.Appearance.CompactMode {
+		t.Fatalf("independent settings were not preserved: %#v", settings)
+	}
+}
