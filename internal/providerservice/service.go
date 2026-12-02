@@ -372,13 +372,21 @@ type ChatGenerationResult struct {
 // GenerateChat executes one text-chat request after enforcing the same policy
 // and usage controls used by model tests. It never selects a fallback model.
 func (s *Service) GenerateChat(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool) ChatGenerationResult {
-	return s.GenerateChatStream(parent, providerID, modelID, messages, consent, nil)
+	return s.generateChatStream(parent, providerID, modelID, messages, consent, nil)
 }
 
-// GenerateChatStream streams provider chunks when the adapter supports it.
-// Providers without the optional streaming interface use Generate and deliver
-// their completed response as one update, without making a duplicate request.
-func (s *Service) GenerateChatStream(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) ChatGenerationResult {
+// GenerateChatStream is a package-level orchestration helper rather than a
+// bound Wails service method; callbacks are internal and never exposed to JS.
+func GenerateChatStream(s *Service, parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) ChatGenerationResult {
+	if s == nil {
+		return ChatGenerationResult{Status:"error", Message:"Provider service is unavailable."}
+	}
+	return s.generateChatStream(parent, providerID, modelID, messages, consent, onChunk)
+}
+
+// generateChatStream streams provider chunks when the adapter supports it.
+// Providers without the optional streaming interface retain ordinary generation.
+func (s *Service) generateChatStream(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) ChatGenerationResult {
 	result := ChatGenerationResult{Status:"error"}
 	if parent == nil {
 		parent = context.Background()
