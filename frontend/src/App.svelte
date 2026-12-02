@@ -537,6 +537,7 @@
   }
 
   function startNewChat() {
+    if (chatBusy) return;
     activeConversationId = '';
     activeConversation = null;
     chatMessages = [];
@@ -718,7 +719,7 @@
       {/if}
     </button>
 
-    <button class="new-chat-button" onclick={startNewChat} aria-label="Start a new chat">
+    <button class="new-chat-button" onclick={startNewChat} aria-label="Start a new chat" disabled={chatBusy}>
       <Plus size={17} />
       {#if !sidebarCollapsed}<span>New chat</span><kbd>Ctrl N</kbd>{/if}
     </button>
