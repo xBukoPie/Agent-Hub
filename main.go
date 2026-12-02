@@ -8,6 +8,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/appservice"
+	"github.com/xBukoPie/Agent-Hub/internal/agentruntime"
 	"github.com/xBukoPie/Agent-Hub/internal/chatservice"
 	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
 	"github.com/xBukoPie/Agent-Hub/internal/config"
@@ -15,6 +16,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/credentialservice"
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/logging"
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
@@ -77,6 +79,13 @@ func main() {
 		os.Exit(1)
 	}
 	var app *application.App
+	agentRuntimeService := agentruntime.New(skillService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) providerservice.ChatGenerationResult {
+		return providerservice.GenerateChatStream(providerService, ctx, providerID, modelID, messages, consent, onChunk)
+	}, func(name string, data any) {
+		if app != nil {
+			app.Event.Emit(name, data)
+		}
+	})
 	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
 		if app != nil {
 			app.Event.Emit(name, data)
@@ -92,6 +101,7 @@ func main() {
 			application.NewService(credentialservice.New(credentials.NewSystemStore(), logger)),
 			application.NewService(providerService),
 			application.NewService(chatService),
+			application.NewService(agentRuntimeService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
