@@ -466,9 +466,9 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 		result.Message = "Could not resolve usage budget window: " + safeError(windowErr)
 		return result
 	}
-	decision, err := s.ledger.Evaluate(policy, windowStart, windowEnd, estimate)
+	decision, err := s.ledger.ReserveEstimate(policy, windowStart, windowEnd, estimate, consent)
 	if err != nil {
-		result.Message = "Could not evaluate execution policy: " + safeError(err)
+		result.Message = "Could not evaluate and reserve execution usage: " + safeError(err)
 		return result
 	}
 	if decision.Blocked {
@@ -484,10 +484,6 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 	if errors.Is(ctx.Err(), context.Canceled) {
 		result.Status = "cancelled"
 		result.Message = "Request cancelled before it was sent."
-		return result
-	}
-	if err := s.ledger.Append(estimate); err != nil {
-		result.Message = "Could not record estimated usage; the request was not sent: " + safeError(err)
 		return result
 	}
 
@@ -521,9 +517,9 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 				Operation: "chat-stream-fallback", Source: usageledger.SourceEstimate,
 				Requests: 1, ExternalProvider: external, ExternalData: external,
 			}
-			fallbackDecision, decisionErr := s.ledger.Evaluate(policy, windowStart, windowEnd, fallbackEstimate)
+			fallbackDecision, decisionErr := s.ledger.ReserveEstimate(policy, windowStart, windowEnd, fallbackEstimate, consent)
 			if decisionErr != nil {
-				result.Message = "Could not evaluate fallback usage policy: " + safeError(decisionErr)
+				result.Message = "Could not evaluate and reserve fallback usage: " + safeError(decisionErr)
 				return result
 			}
 			if fallbackDecision.Blocked {
@@ -531,8 +527,9 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 				result.Message = "Execution policy blocked the additional non-streaming fallback request: " + strings.Join(fallbackDecision.Reasons, ", ")
 				return result
 			}
-			if appendErr := s.ledger.Append(fallbackEstimate); appendErr != nil {
-				result.Message = "Could not record fallback usage; the fallback request was not sent: " + safeError(appendErr)
+			if fallbackDecision.ApprovalRequired && !consent {
+				result.Status = "approval_required"
+				result.Message = "The additional non-streaming fallback request requires approval."
 				return result
 			}
 			response, err = adapter.Generate(ctx, request)
@@ -668,9 +665,15 @@ func (s *Service) TestProviderModel(providerID, modelID string, consent bool) Mo
 		result.Message = "This test sends a generation request and may consume quota or incur charges. Explicit user confirmation is required."
 		return result
 	}
-	if err := s.ledger.Append(estimate); err != nil {
+	decision, err = s.ledger.ReserveEstimate(policy, windowStart, windowEnd, estimate, true)
+	if err != nil {
 		result.Status = "error"
-		result.Message = "Could not record estimated usage; request was not sent: " + safeError(err)
+		result.Message = "Could not reserve estimated usage; request was not sent: " + safeError(err)
+		return result
+	}
+	if decision.Blocked {
+		result.Status = "blocked"
+		result.Message = "The execution policy blocked this test: " + strings.Join(decision.Reasons, ", ")
 		return result
 	}
 
