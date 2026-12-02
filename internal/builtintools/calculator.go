@@ -8,7 +8,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
@@ -230,11 +229,12 @@ func (p *expressionParser) parsePrimary() (float64, error) {
 
 func (p *expressionParser) skipWhitespace() {
 	for p.pos < len(p.input) {
-		r := rune(p.input[p.pos])
-		if !unicode.IsSpace(r) {
+		switch p.input[p.pos] {
+		case ' ', '\t', '\n', '\r':
+			p.pos++
+		default:
 			return
 		}
-		p.pos++
 	}
 }
 
