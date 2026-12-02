@@ -3,11 +3,12 @@
     Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Bot, Check, ChevronDown,
     ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FolderKanban,
     GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
-    Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings,
+    Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings, Square,
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult } from './lib/backend';
+  import { Events } from '@wailsio/runtime';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -67,14 +68,20 @@
   let searchOpen = false;
   let searchTerm = '';
   let searchInput: HTMLInputElement | undefined;
-  let showModelMenu = false;
-  let selectedModel = 'Auto-select model';
-  let selectedMode = 'Balanced';
+  let selectedProviderId = '';
+  let selectedModelId = '';
+  let conversations: ConversationSummary[] = [];
+  let activeConversationId = '';
+  let activeConversation: Conversation | null = null;
+  let chatMessages: ConversationMessage[] = [];
+  let chatBusy = false;
+  let activeChatRequestId = '';
+  let chatTranscript: HTMLDivElement | undefined;
+  let chatStreamStarted = false;
+  let chatError = '';
   let composer = '';
-  let drafts: string[] = [];
   let notice = '';
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  let fileInput: HTMLInputElement | undefined;
   let compactMode = false;
   let showHints = true;
   let reduceMotion = false;
@@ -126,6 +133,9 @@
   );
   $: totalDiscoveredModels = Object.values(providerModelsById).reduce((total, models) => total + models.length, 0);
   $: allEnabledModels = providers.filter((provider) => provider.enabled).flatMap((provider) => providerModelsById[provider.id] ?? []);
+  $: selectableModels = allEnabledModels.filter((model) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput));
+  $: selectableProviders = providers.filter((provider) => provider.enabled && selectableModels.some((model) => model.ref.providerId === provider.id));
+  $: selectedProviderModels = selectableModels.filter((model) => model.ref.providerId === selectedProviderId);
   function modelMatchesFilters(model: ProviderModel): boolean {
     const query = modelSearchTerm.trim().toLowerCase();
     const key = modelKey(model);
@@ -165,6 +175,7 @@
       };
       usageWindow = executionPolicy.budgetWindow;
       await Promise.all([loadProviders(), loadUsageOverview(usageWindow)]);
+      await loadConversations();
     } catch {
       backendAvailable = false;
       backendStatus = 'Preview mode';
@@ -182,6 +193,15 @@
       for (const provider of providers) {
         if (!provider.enabled) continue;
         await discoverProviderModels(provider.id);
+      }
+      const canUseText = (model: ProviderModel) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput);
+      const availableProviders = providers.filter((provider) => provider.enabled && (providerModelsById[provider.id] ?? []).some(canUseText));
+      if (!availableProviders.some((provider) => provider.id === selectedProviderId)) {
+        selectedProviderId = availableProviders[0]?.id ?? '';
+      }
+      const availableModels = (providerModelsById[selectedProviderId] ?? []).filter(canUseText);
+      if (!availableModels.some((model) => model.ref.id === selectedModelId)) {
+        selectedModelId = availableModels[0]?.ref.id ?? '';
       }
     } catch (error) {
       showNotice(error instanceof Error ? error.message : 'Could not load provider configuration.');
@@ -461,7 +481,41 @@
   }
 
   onMount(() => {
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = Events.On('chat:stream', (event) => {
+        const payload = event.data as { requestId?: string; chunk?: string };
+        if (!payload.requestId || payload.requestId !== activeChatRequestId || !payload.chunk) return;
+        chatStreamStarted = true;
+        const stickToBottom = !chatTranscript || chatTranscript.scrollHeight - chatTranscript.scrollTop - chatTranscript.clientHeight < 80;
+        const messageId = 'stream-' + payload.requestId;
+        const existing = chatMessages.find((message) => message.id === messageId);
+        if (existing) {
+          chatMessages = chatMessages.map((message) => message.id === messageId
+            ? { ...message, content: message.content + payload.chunk, streaming: true, incomplete: false }
+            : message);
+        } else {
+          chatMessages = [...chatMessages, {
+            id: messageId,
+            role: 'assistant',
+            content: payload.chunk,
+            createdAt: new Date().toISOString(),
+            providerId: selectedProviderId,
+            modelId: selectedModelId,
+            streaming: true
+          }];
+        }
+        if (stickToBottom) {
+          void tick().then(() => {
+            if (chatTranscript) chatTranscript.scrollTop = chatTranscript.scrollHeight;
+          });
+        }
+      });
+    } catch {
+      // Browser preview has no desktop event bridge; the normal backend check handles that mode.
+    }
     void loadBackendState();
+    return () => unsubscribe();
   });
 
   function showNotice(message: string) {
@@ -485,14 +539,16 @@
     }
     searchOpen = false;
     searchTerm = '';
-    showModelMenu = false;
   }
 
   function startNewChat() {
-    drafts = [];
+    if (chatBusy) return;
+    activeConversationId = '';
+    activeConversation = null;
+    chatMessages = [];
+    chatError = '';
     composer = '';
     navigate('chat');
-    showNotice('New local preview conversation.');
   }
 
   function addPrompt(value: string) {
@@ -500,19 +556,132 @@
     navigate('chat');
   }
 
-  function submitDraft() {
-    const value = composer.trim();
-    if (!value) return;
-    drafts = [...drafts, value];
-    composer = '';
-    showNotice('Added to the local preview. No model request was sent.');
+  async function loadConversations() {
+    if (!backendAvailable) return;
+    try {
+      conversations = await listConversations();
+      if (!activeConversationId && conversations.length) {
+        await openConversation(conversations[0].id);
+      }
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not restore local conversations.');
+    }
   }
 
-  function attachFile(event: Event) {
-    const target = event.currentTarget as HTMLInputElement;
-    const file = target.files?.[0];
-    if (file) showNotice('Selected ' + file.name + ' for this interface preview.');
-    target.value = '';
+  async function openConversation(id: string) {
+    if (!backendAvailable || chatBusy) return;
+    try {
+      const conversation = await getConversation(id);
+      activeConversation = conversation;
+      activeConversationId = conversation.id;
+      chatMessages = conversation.messages;
+      chatError = '';
+      if (conversation.providerId) selectedProviderId = conversation.providerId;
+      if (conversation.modelId) selectedModelId = conversation.modelId;
+      navigate('chat');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not open conversation.');
+    }
+  }
+
+  async function removeActiveConversation() {
+    if (!activeConversationId || chatBusy) return;
+    if (!window.confirm('Delete this conversation and its local message history?')) return;
+    try {
+      await deleteConversation(activeConversationId);
+      activeConversationId = '';
+      activeConversation = null;
+      chatMessages = [];
+      conversations = await listConversations();
+      showNotice('Conversation deleted from this device.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not delete conversation.');
+    }
+  }
+
+  async function stopChat() {
+    if (!activeChatRequestId) return;
+    try {
+      const requested = await cancelChatMessage(activeChatRequestId);
+      showNotice(requested
+        ? 'Cancellation requested. The provider may still process the request.'
+        : 'The request has already completed.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not cancel the chat request.');
+    }
+  }
+
+  async function submitDraft() {
+    const value = composer.trim();
+    if (!value || chatBusy) return;
+    if (!backendAvailable) {
+      chatError = 'The desktop backend is unavailable. Chat cannot run in browser preview mode.';
+      return;
+    }
+    if (!selectedProviderId || !selectedModelId) {
+      chatError = 'Add a provider, discover its models, and select a text model before sending.';
+      return;
+    }
+    chatBusy = true;
+    chatStreamStarted = false;
+    chatError = '';
+    const requestId = crypto.randomUUID();
+    activeChatRequestId = requestId;
+    const previousMessages = chatMessages;
+    const pendingUserMessage: ConversationMessage = {
+      id: 'pending-' + requestId,
+      role: 'user',
+      content: value,
+      createdAt: new Date().toISOString()
+    };
+    chatMessages = [...previousMessages, pendingUserMessage];
+    try {
+      let result = await sendChatMessage(requestId, activeConversationId, selectedProviderId, selectedModelId, value, false);
+      if (result.status === 'approval_required') {
+        chatMessages = previousMessages;
+        const provider = providers.find((item) => item.id === selectedProviderId);
+        const approved = window.confirm(
+          'This message and the conversation context will be sent to ' + (provider?.name ?? selectedProviderId) +
+          ' using ' + selectedModelId + '. Pricing or provider data handling may be unknown. The request may consume quota or incur charges. Continue?'
+        );
+        if (!approved) return;
+        chatMessages = [...previousMessages, pendingUserMessage];
+        result = await sendChatMessage(requestId, activeConversationId, selectedProviderId, selectedModelId, value, true);
+      }
+      if (result.status !== 'generated') {
+        if (result.partialText) {
+          const messageId = 'stream-' + requestId;
+          const existing = chatMessages.some((message) => message.id === messageId);
+          if (existing) {
+            chatMessages = chatMessages.map((message) => message.id === messageId
+              ? { ...message, content: result.partialText ?? message.content, streaming: false, incomplete: true }
+              : message);
+          } else {
+            chatMessages = [...chatMessages, {
+              id: messageId, role: 'assistant', content: result.partialText,
+              createdAt: new Date().toISOString(), providerId: selectedProviderId,
+              modelId: selectedModelId, incomplete: true
+            }];
+          }
+        }
+        chatError = result.message || 'The request was not executed.';
+        return;
+      }
+      activeConversation = result.conversation;
+      activeConversationId = result.conversation.id;
+      chatMessages = result.conversation.messages;
+      composer = '';
+      conversations = await listConversations();
+    } catch (error) {
+      chatMessages = chatMessages.map((message) => message.id === 'stream-' + requestId
+        ? { ...message, streaming: false, incomplete: true }
+        : message);
+      chatError = error instanceof Error ? error.message : 'The chat request failed.';
+    } finally {
+      chatBusy = false;
+      chatStreamStarted = false;
+      activeChatRequestId = '';
+    }
   }
 
   function handleGlobalKeydown(event: KeyboardEvent) {
@@ -526,7 +695,6 @@
     }
     if (event.key === 'Escape') {
       searchOpen = false;
-      showModelMenu = false;
     }
   }
 </script>
@@ -556,7 +724,7 @@
       {/if}
     </button>
 
-    <button class="new-chat-button" onclick={startNewChat} aria-label="Start a new chat">
+    <button class="new-chat-button" onclick={startNewChat} aria-label="Start a new chat" disabled={chatBusy}>
       <Plus size={17} />
       {#if !sidebarCollapsed}<span>New chat</span><kbd>Ctrl N</kbd>{/if}
     </button>
@@ -653,91 +821,96 @@
       {:else if activePage === 'chat'}
         <section class="chat-page">
           <div class="welcome-block">
-            <div class="eyebrow"><span></span> THE WORKSPACE FOR AI</div>
-            <h1>Make room for <em>better work.</em></h1>
-            <p>Move between models, agents, and tools without splitting your workflow.</p>
+            <div class="eyebrow"><span></span> LOCAL-FIRST CHAT</div>
+            <h1>Work with <em>your chosen model.</em></h1>
+            <p>Conversations are saved on this device. Only the selected provider receives the context needed for a request.</p>
           </div>
 
-          <div class="chat-panel">
-            <div class="chat-panel-header">
-              <div class="conversation-label">
-                <span class="panel-kicker">NEW CONVERSATION</span>
-                <strong>General workspace</strong>
-              </div>
-              <div class="chat-controls">
-                <div class="model-control-wrap">
-                  <button class="control-chip" onclick={() => showModelMenu = !showModelMenu} aria-expanded={showModelMenu}>
-                    <Sparkles size={15} />{selectedModel}<ChevronDown size={14} />
-                  </button>
-                  {#if showModelMenu}
-                    <div class="menu-popover">
-                      <span class="menu-heading">MODEL SELECTION</span>
-                      {#each ['Auto-select model', 'Choose a model later'] as model}
-                        <button class="menu-option" onclick={() => { selectedModel = model; showModelMenu = false; }}>
-                          <span>{model}</span>{#if selectedModel === model}<Check size={15} />{/if}
-                        </button>
-                      {/each}
-                      <p>Provider connections are not available in this preview.</p>
-                    </div>
-                  {/if}
-                </div>
-                <button class="control-chip" onclick={() => showNotice('Routing modes will be configurable in the Model Gateway milestone.')}><SlidersHorizontal size={15} />{selectedMode}<ChevronDown size={14} /></button>
-              </div>
-            </div>
-
-            <div class="prompt-area">
-              <div class="prompt-orbit"><div><Sparkles size={23} /></div><i></i><b></b></div>
-              <h2>What are we working on?</h2>
-              <p>Start with a question, describe a task, or bring in a project.</p>
-              <div class="suggestion-grid">
-                <button class="suggestion-card" onclick={() => addPrompt('Help me plan the architecture for a new application.')}>
-                  <span class="suggestion-icon mint"><Layers3 size={17} /></span>
-                  <span><strong>Plan an application</strong><small>Shape an idea into a clear build plan</small></span>
-                  <ArrowUpRight size={15} />
-                </button>
-                <button class="suggestion-card" onclick={() => addPrompt('Review this project and identify its important components.')}>
-                  <span class="suggestion-icon blue"><GitBranch size={17} /></span>
-                  <span><strong>Understand a project</strong><small>Explore structure, files, and decisions</small></span>
-                  <ArrowUpRight size={15} />
-                </button>
-                <button class="suggestion-card" onclick={() => addPrompt('Help me design a multi-agent workflow for this task.')}>
-                  <span class="suggestion-icon amber"><Network size={17} /></span>
-                  <span><strong>Design a swarm</strong><small>Break work into coordinated roles</small></span>
-                  <ArrowUpRight size={15} />
-                </button>
-                <button class="suggestion-card" onclick={() => addPrompt('Help me compare the capabilities of these models and tools.')}>
-                  <span class="suggestion-icon blue"><Cpu size={17} /></span>
-                  <span><strong>Compare capabilities</strong><small>Match the right model to the task</small></span>
-                  <ArrowUpRight size={15} />
-                </button>
-              </div>
-            </div>
-
-            <div class="composer-wrap">
-              <textarea bind:value={composer} rows="2" placeholder="Message Agent Hub..." aria-label="Message Agent Hub" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitDraft(); } }}></textarea>
-              <div class="composer-footer">
-                <div class="composer-tools">
-                  <input bind:this={fileInput} class="visually-hidden" type="file" onchange={attachFile} />
-                  <button class="composer-tool" aria-label="Attach a file" onclick={() => fileInput?.click()}><Paperclip size={16} /></button>
-                  <button class="composer-tool-label" onclick={() => showNotice('Tool selection is a visual preview only.')}><Plug size={15} /> Add tools</button>
-                  <button class="composer-tool-label" onclick={() => showNotice('Agent selection will be available in the Agent Runtime milestone.')}><Bot size={15} /> Agent <ChevronDown size={13} /></button>
-                </div>
-                <button class="send-button" disabled={!composer.trim()} onclick={submitDraft}><Send size={15} /><span>Send</span></button>
-              </div>
-            </div>
-            <div class="composer-caption"><ShieldCheck size={13} /> Preview mode · No model request or external action will be performed.</div>
-          </div>
-
-          {#if drafts.length > 0}
-            <div class="draft-preview">
-              <div class="draft-preview-heading"><span>LOCAL PREVIEW</span><button onclick={() => drafts = []}>Clear</button></div>
-              {#each drafts as draft, index}
-                <div class="draft-row"><span>{String(index + 1).padStart(2, '0')}</span><p>{draft}</p><Check size={15} /></div>
+          {#if conversations.length}
+            <div class="chat-history-bar">
+              <span>RECENT CONVERSATIONS</span>
+              {#each conversations.slice(0, 20) as conversation}
+                <button class:active={activeConversationId === conversation.id} title={conversation.title} onclick={() => void openConversation(conversation.id)}>{conversation.title}</button>
               {/each}
             </div>
           {/if}
 
-          <div class="chat-footer-line"><span>BUILT FOR FLEXIBLE EXECUTION</span><span>Independent agents <i></i> Collaborative swarms <i></i> Local-first knowledge</span></div>
+          <div class="chat-panel">
+            <div class="chat-panel-header">
+              <div class="conversation-label">
+                <span class="panel-kicker">{activeConversation ? 'SAVED CONVERSATION' : 'NEW CONVERSATION'}</span>
+                <strong>{activeConversation?.title ?? 'General workspace'}</strong>
+              </div>
+              <div class="chat-controls chat-model-controls">
+                <label><span>PROVIDER</span><select bind:value={selectedProviderId} disabled={!selectableProviders.length || chatBusy} onchange={() => { selectedModelId = selectedProviderModels[0]?.ref.id ?? ''; }}>
+                  <option value="">Select provider</option>
+                  {#each selectableProviders as provider}<option value={provider.id}>{provider.name}</option>{/each}
+                </select></label>
+                <label><span>MODEL</span><select bind:value={selectedModelId} disabled={!selectedProviderModels.length || chatBusy}>
+                  <option value="">Select model</option>
+                  {#each selectedProviderModels as model}<option value={model.ref.id}>{model.name}</option>{/each}
+                </select></label>
+                <button class="subtle-button" disabled={!activeConversationId || chatBusy} onclick={() => void removeActiveConversation()}>Delete</button>
+              </div>
+            </div>
+
+            {#if chatMessages.length}
+              <div class="chat-transcript" bind:this={chatTranscript} aria-live="polite">
+                {#each chatMessages as message}
+                  <article class:assistant-message={message.role === 'assistant'} class:user-message={message.role === 'user'} class="chat-message">
+                    <span>{message.role === 'assistant' ? 'AGENT HUB' : 'YOU'}</span>
+                    <p>{message.content}</p>
+                    {#if message.streaming}<small>STREAMING RESPONSE</small>{:else if message.incomplete}<small>INCOMPLETE · This response was not saved to conversation history</small>{:else if message.role === 'assistant' && (message.inputTokens || message.outputTokens)}<small>{message.inputTokens ?? 0} input · {message.outputTokens ?? 0} output tokens</small>{/if}
+                  </article>
+                {/each}
+                {#if chatBusy}<div class="chat-pending">{chatStreamStarted ? 'Receiving live response…' : 'Generating response…'}</div>{/if}
+              </div>
+            {:else}
+              <div class="prompt-area">
+                <div class="prompt-orbit"><div><Sparkles size={23} /></div><i></i><b></b></div>
+                <h2>What are we working on?</h2>
+                <p>Select a provider and model, then send your first message.</p>
+                <div class="suggestion-grid">
+                  <button class="suggestion-card" onclick={() => addPrompt('Help me plan the architecture for a new application.')}>
+                    <span class="suggestion-icon mint"><Layers3 size={17} /></span>
+                    <span><strong>Plan an application</strong><small>Shape an idea into a clear build plan</small></span>
+                    <ArrowUpRight size={15} />
+                  </button>
+                  <button class="suggestion-card" onclick={() => addPrompt('Review this project and identify its important components.')}>
+                    <span class="suggestion-icon blue"><GitBranch size={17} /></span>
+                    <span><strong>Understand a project</strong><small>Explore structure, files, and decisions</small></span>
+                    <ArrowUpRight size={15} />
+                  </button>
+                  <button class="suggestion-card" onclick={() => addPrompt('Help me design a multi-agent workflow for this task.')}>
+                    <span class="suggestion-icon amber"><Network size={17} /></span>
+                    <span><strong>Design a workflow</strong><small>Break work into coordinated steps</small></span>
+                    <ArrowUpRight size={15} />
+                  </button>
+                  <button class="suggestion-card" onclick={() => addPrompt('Help me compare the capabilities of these models and tools.')}>
+                    <span class="suggestion-icon blue"><Cpu size={17} /></span>
+                    <span><strong>Compare capabilities</strong><small>Match the right model to the task</small></span>
+                    <ArrowUpRight size={15} />
+                  </button>
+                </div>
+              </div>
+            {/if}
+
+            {#if chatError}<p class="chat-error" role="alert">{chatError}</p>{/if}
+            <div class="composer-wrap">
+              <textarea bind:value={composer} rows="2" placeholder="Message Agent Hub..." aria-label="Message Agent Hub" disabled={chatBusy} onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submitDraft(); } }}></textarea>
+              <div class="composer-footer">
+                <div class="composer-tools">
+                  <button class="composer-tool" aria-label="Attachments unavailable in this milestone" disabled title="File attachments are not supported yet"><Paperclip size={16} /></button>
+                  <span class="composer-tool-label muted-tool"><Plug size={15} /> Tools later</span>
+                  <span class="composer-tool-label muted-tool"><Bot size={15} /> Agents later</span>
+                </div>
+                <button class="send-button" disabled={chatBusy ? !activeChatRequestId : !composer.trim() || !backendAvailable} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
+              </div>
+            </div>
+            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? 'Local history · Live provider streaming · Cancellable text generation' : 'Desktop backend required · Browser preview does not send requests'}</div>
+          </div>
+
+          <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Explicit model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
         </section>
 
       {:else if activePage === 'projects'}
@@ -920,7 +1093,7 @@
         </section>
       {:else if activePage === 'activity'}
         <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL USAGE LEDGER</div><h1>Usage & Activity</h1><p>Currently includes recorded provider model-test operations. Viewing this page does not contact providers or consume inference tokens; chat/task execution will be added to this ledger when its runtime is implemented.</p></div><label class="usage-window-control"><span>PERIOD</span><select bind:value={usageWindow} onchange={() => void loadUsageOverview(usageWindow)}><option value="daily">Today</option><option value="monthly">This month</option><option value="lifetime">All time</option></select></label></div>
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL USAGE LEDGER</div><h1>Usage & Activity</h1><p>Includes recorded provider model tests and text-chat operations. Viewing this page reads the local ledger only and does not contact providers or consume inference tokens.</p></div><label class="usage-window-control"><span>PERIOD</span><select bind:value={usageWindow} onchange={() => void loadUsageOverview(usageWindow)}><option value="daily">Today</option><option value="monthly">This month</option><option value="lifetime">All time</option></select></label></div>
           {#if usageLoading}
             <div class="empty-state">Loading local usage records…</div>
           {:else if usageOverview}
@@ -975,7 +1148,7 @@
               </div>
               <div class="settings-section" id="execution-settings">
                 <span class="panel-kicker">EXECUTION & SAFETY</span><h2>Global execution policy</h2>
-                <p>Project and task policies may add restrictions, but cannot weaken these global limits. Provider generation tests still require explicit confirmation.</p>
+                <p>Project and task policies may add restrictions, but cannot weaken these global limits. Chat requests and provider generation tests are checked against this policy before inference.</p>
                 <label class="policy-field"><span><strong>Execution mode</strong><small>Choose how Agent Hub handles task execution.</small></span><select bind:value={executionPolicy.mode}><option value="automatic">Automatic</option><option value="approval">Approval-based</option><option value="manual">Manual</option></select></label>
                 <label class="policy-field"><span><strong>Budget period</strong><small>Reset request and token ceilings over this period.</small></span><select bind:value={executionPolicy.budgetWindow}><option value="daily">Daily</option><option value="monthly">Monthly</option><option value="lifetime">Lifetime</option></select></label>
                 <label class="policy-field"><span><strong>Maximum requests</strong><small>0 means unlimited. Applies to recorded provider requests.</small></span><input type="number" min="0" step="1" value={executionPolicy.maxRequests} oninput={(event) => updatePolicyNumber('maxRequests', event.currentTarget.value)} /></label>

@@ -8,6 +8,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/appservice"
+	"github.com/xBukoPie/Agent-Hub/internal/chatservice"
+	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
 	"github.com/xBukoPie/Agent-Hub/internal/config"
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/credentialservice"
@@ -59,13 +61,28 @@ func main() {
 	)
 	providerService.SetSettingsStore(settingsStore)
 
-	app := application.New(application.Options{
+	conversationPath := filepath.Join(filepath.Dir(settingsPath), "conversations.db")
+	conversationStore, err := conversationstore.Open(conversationPath)
+	if err != nil {
+		logger.Error("could not open local conversation database", "error", err)
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	var app *application.App
+	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
+		if app != nil {
+			app.Event.Emit(name, data)
+		}
+	})
+
+	app = application.New(application.Options{
 		Name:        "Agent Hub",
 		Description: "A unified workspace for models, agents, and tools.",
 		Services: []application.Service{
 			application.NewService(applicationService),
 			application.NewService(credentialservice.New(credentials.NewSystemStore(), logger)),
 			application.NewService(providerService),
+			application.NewService(chatService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

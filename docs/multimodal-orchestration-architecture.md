@@ -132,7 +132,7 @@ Use typed internal task contracts for distinct operation families (text, image, 
 
 ## Implementation status: policy and usage integration
 
-The execution-policy and usage-ledger foundation is persisted and exposed in Settings and Usage & Activity. Enforcement is still connected only to the explicit model-test operation:
+The execution-policy and usage-ledger foundation is persisted and exposed in Settings and Usage & Activity. The ledger is enforced for explicit model tests and text-chat generation:
 
 - The desktop app opens a persistent JSONL ledger at the user's Agent Hub configuration directory (`usage.jsonl`).
 - Every model inference test requires explicit confirmation in the UI and is independently guarded by the backend. Direct backend calls without consent are rejected.
@@ -143,7 +143,13 @@ The execution-policy and usage-ledger foundation is persisted and exposed in Set
 - The Usage & Activity page reads the local ledger only and displays request, token, image, and recent-operation records. Opening the dashboard performs no provider request.
 - Settings updates use a serialized read-modify-write operation so appearance and policy changes do not overwrite one another.
 
-This is deliberately limited to the model-test operation. A general chat/task execution runtime, project/task policy overrides, cancellation, and automatic cost estimation are not implemented yet. The UI does not expose a hard currency ceiling because current adapters cannot provide reliable preflight cost estimates; unknown costs remain approval-gated. The usage dashboard therefore reflects only operations currently written to the ledger, not all future chat, agent, or tool activity. Do not interpret this milestone as full task orchestration.
+The current text-chat vertical slice is also connected to the same policy and usage ledger. Conversations are persisted locally in SQLite, and each chat request is assigned an ID so the user can cancel an active generation. Cancellation propagates through the request context to the provider adapter; adapters that honor HTTP request contexts stop the local request. This cannot guarantee that a remote provider stops processing or billing. A cancelled request is not saved as a completed conversation exchange; its estimated usage remains recorded when the request had already been dispatched, because actual partial usage may be unknown.
+
+The chat UI now receives request-scoped provider chunks through Wails custom events. OpenAI-compatible adapters use Server-Sent Events when the endpoint returns an event stream. If an endpoint returns a complete JSON response instead, Agent Hub uses that completed response directly without issuing a second inference request or presenting it as live streaming. If an endpoint explicitly rejects streaming as unsupported before producing a completion, Agent Hub records the additional request, re-checks the request budget, and retries once through ordinary generation only if the policy still allows it. Adapters without the optional streaming interface, including the current Cloudflare Workers AI adapter, retain ordinary non-streaming generation and deliver the completed response at once.
+
+Completed responses are saved to local conversation history as before. If a streamed request is cancelled or fails after producing partial text, the UI labels that text as incomplete and does not save it as a completed assistant message. Provider-reported usage is recorded when available; if the stream does not report usage, the pre-request estimate remains and is not represented as actual usage.
+
+Automatic routing/fallback, project/task policy overrides, agent/tool execution, and automatic cost estimation are not implemented yet. The UI does not expose a hard currency ceiling because current adapters cannot provide reliable preflight cost estimates; unknown costs remain approval-gated. The usage dashboard reflects only operations currently written to the ledger, not all future agent or tool activity. Do not interpret this milestone as full task orchestration.
 
 ## Acceptance criteria
 
@@ -155,5 +161,5 @@ This is deliberately limited to the model-test operation. A general chat/task ex
 - Automatic execution cannot exceed global budget or permission ceilings.
 - Approval requests explain external data transfer and expected resource use.
 - Provider and tool errors remain distinguishable; unsupported capabilities are explicit.
-- Tests cover cancellation, duplicate prevention, unknown pricing, unavailable entitlement, and policy precedence.
+- Tests cover cancellation, provider SSE chunk delivery, explicit unsupported-stream fallback, completed conversation persistence, duplicate prevention, unknown pricing, unavailable entitlement, and policy precedence.
 - Documentation distinguishes implemented behavior from planned behavior.

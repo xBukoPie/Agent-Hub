@@ -1,6 +1,14 @@
 package modelgateway
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrStreamingUnsupported indicates the endpoint explicitly rejected the
+// streaming mode before producing a completion. Callers may safely retry once
+// through the provider's ordinary generation method.
+var ErrStreamingUnsupported = errors.New("provider does not support streaming")
 
 type ProviderID string
 
@@ -99,6 +107,12 @@ type Provider interface {
 	Descriptor() ProviderDescriptor
 	ListModels(ctx context.Context) ([]Model, error)
 	Generate(ctx context.Context, request GenerateRequest) (GenerateResponse, error)
+}
+
+// StreamingProvider is an optional provider capability. Adapters that do not
+// implement it continue to use Provider.Generate without a second request.
+type StreamingProvider interface {
+	GenerateStream(ctx context.Context, request GenerateRequest, onChunk func(string)) (GenerateResponse, error)
 }
 
 

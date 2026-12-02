@@ -1,0 +1,236 @@
+package conversationstore
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+var ErrNotFound = errors.New("conversation not found")
+
+type Message struct {
+	ID string `json:"id"`
+	Role string `json:"role"`
+	Content string `json:"content"`
+	CreatedAt time.Time `json:"createdAt"`
+	ProviderID string `json:"providerId,omitempty"`
+	ModelID string `json:"modelId,omitempty"`
+	InputTokens int `json:"inputTokens,omitempty"`
+	OutputTokens int `json:"outputTokens,omitempty"`
+}
+
+type Conversation struct {
+	ID string `json:"id"`
+	Title string `json:"title"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	ProviderID string `json:"providerId,omitempty"`
+	ModelID string `json:"modelId,omitempty"`
+	Messages []Message `json:"messages"`
+}
+
+type Summary struct {
+	ID string `json:"id"`
+	Title string `json:"title"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	ProviderID string `json:"providerId,omitempty"`
+	ModelID string `json:"modelId,omitempty"`
+}
+
+type Store struct {
+	db *sql.DB
+}
+
+func Open(path string) (*Store, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("conversation database path is required")
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create conversation directory: %w", err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, fmt.Errorf("open conversation database: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	fail := func(err error) (*Store, error) {
+		_ = db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
+		return fail(fmt.Errorf("enable conversation foreign keys: %w", err))
+	}
+	if _, err := db.Exec(`PRAGMA journal_mode = WAL`); err != nil {
+		return fail(fmt.Errorf("enable conversation write-ahead log: %w", err))
+	}
+	if _, err := db.Exec(`PRAGMA synchronous = FULL`); err != nil {
+		return fail(fmt.Errorf("configure conversation durability: %w", err))
+	}
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS conversations (
+			id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL, provider_id TEXT NOT NULL DEFAULT '',
+			model_id TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversations_updated ON conversations(updated_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS messages (
+			id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+			role TEXT NOT NULL CHECK(role IN ('user','assistant','system')),
+			content TEXT NOT NULL, created_at TEXT NOT NULL,
+			provider_id TEXT NOT NULL DEFAULT '', model_id TEXT NOT NULL DEFAULT '',
+			input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+			FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			return fail(fmt.Errorf("initialize conversation database: %w", err))
+		}
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		return fail(fmt.Errorf("restrict conversation database permissions: %w", err))
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+func (s *Store) List(limit int) ([]Summary, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	rows, err := s.db.Query(`SELECT id,title,created_at,updated_at,provider_id,model_id
+		FROM conversations ORDER BY updated_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list conversations: %w", err)
+	}
+	defer rows.Close()
+	result := make([]Summary, 0)
+	for rows.Next() {
+		var item Summary
+		var created, updated string
+		if err := rows.Scan(&item.ID, &item.Title, &created, &updated, &item.ProviderID, &item.ModelID); err != nil {
+			return nil, err
+		}
+		item.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
+		if err != nil { return nil, err }
+		item.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated)
+		if err != nil { return nil, err }
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (s *Store) Get(id string) (Conversation, error) {
+	id = strings.TrimSpace(id)
+	if id == "" { return Conversation{}, ErrNotFound }
+	var item Conversation
+	var created, updated string
+	err := s.db.QueryRow(`SELECT id,title,created_at,updated_at,provider_id,model_id
+		FROM conversations WHERE id = ?`, id).Scan(&item.ID, &item.Title, &created, &updated, &item.ProviderID, &item.ModelID)
+	if errors.Is(err, sql.ErrNoRows) { return Conversation{}, ErrNotFound }
+	if err != nil { return Conversation{}, fmt.Errorf("load conversation: %w", err) }
+	item.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
+	if err != nil { return Conversation{}, err }
+	item.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated)
+	if err != nil { return Conversation{}, err }
+	rows, err := s.db.Query(`SELECT id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens
+		FROM messages WHERE conversation_id = ? ORDER BY rowid ASC`, id)
+	if err != nil { return Conversation{}, fmt.Errorf("load conversation messages: %w", err) }
+	defer rows.Close()
+	item.Messages = make([]Message, 0)
+	for rows.Next() {
+		var message Message
+		var at string
+		if err := rows.Scan(&message.ID,&message.Role,&message.Content,&at,&message.ProviderID,&message.ModelID,&message.InputTokens,&message.OutputTokens); err != nil {
+			return Conversation{}, err
+		}
+		message.CreatedAt, err = time.Parse(time.RFC3339Nano, at)
+		if err != nil { return Conversation{}, err }
+		item.Messages = append(item.Messages, message)
+	}
+	return item, rows.Err()
+}
+
+// SaveExchange stores a completed user/assistant exchange atomically. A failed
+// provider call is not written as a completed conversation turn.
+func (s *Store) SaveExchange(conversationID, providerID, modelID, userText, assistantText string, inputTokens, outputTokens int, now time.Time) (Conversation, error) {
+	userText = strings.TrimSpace(userText)
+	if userText == "" || strings.TrimSpace(assistantText) == "" {
+		return Conversation{}, errors.New("both user and assistant messages are required")
+	}
+	if len(userText) > 1_000_000 || len(assistantText) > 2_000_000 {
+		return Conversation{}, errors.New("conversation message exceeds the supported size")
+	}
+	if now.IsZero() { now = time.Now().UTC() } else { now = now.UTC() }
+	if conversationID == "" {
+		var err error
+		conversationID, err = newID()
+		if err != nil { return Conversation{}, err }
+	}
+	userID, err := newID()
+	if err != nil { return Conversation{}, err }
+	assistantID, err := newID()
+	if err != nil { return Conversation{}, err }
+	stamp := now.Format(time.RFC3339Nano)
+	title := makeTitle(userText)
+	tx, err := s.db.Begin()
+	if err != nil { return Conversation{}, err }
+	defer tx.Rollback()
+	var exists int
+	err = tx.QueryRow(`SELECT 1 FROM conversations WHERE id = ?`, conversationID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err = tx.Exec(`INSERT INTO conversations(id,title,created_at,updated_at,provider_id,model_id)
+			VALUES(?,?,?,?,?,?)`, conversationID,title,stamp,stamp,providerID,modelID)
+	} else if err == nil {
+		_, err = tx.Exec(`UPDATE conversations SET updated_at=?,provider_id=?,model_id=? WHERE id=?`,stamp,providerID,modelID,conversationID)
+	}
+	if err != nil { return Conversation{}, fmt.Errorf("save conversation metadata: %w", err) }
+	_, err = tx.Exec(`INSERT INTO messages(id,conversation_id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens)
+		VALUES(?,?,?,?,?,?,?,?,?)`,userID,conversationID,"user",userText,stamp,providerID,modelID,0,0)
+	if err != nil { return Conversation{}, fmt.Errorf("save user message: %w", err) }
+	_, err = tx.Exec(`INSERT INTO messages(id,conversation_id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens)
+		VALUES(?,?,?,?,?,?,?,?,?)`,assistantID,conversationID,"assistant",assistantText,stamp,providerID,modelID,inputTokens,outputTokens)
+	if err != nil { return Conversation{}, fmt.Errorf("save assistant message: %w", err) }
+	if err := tx.Commit(); err != nil { return Conversation{}, fmt.Errorf("commit conversation exchange: %w", err) }
+	return s.Get(conversationID)
+}
+
+func (s *Store) Delete(id string) error {
+	result, err := s.db.Exec(`DELETE FROM conversations WHERE id = ?`, strings.TrimSpace(id))
+	if err != nil { return fmt.Errorf("delete conversation: %w", err) }
+	count, err := result.RowsAffected()
+	if err != nil { return err }
+	if count == 0 { return ErrNotFound }
+	return nil
+}
+
+func makeTitle(value string) string {
+	value = strings.Join(strings.Fields(value), " ")
+	runes := []rune(value)
+	if len(runes) > 64 { return string(runes[:61]) + "..." }
+	return value
+}
+
+func newID() (string, error) {
+	var bytes [16]byte
+	if _, err := rand.Read(bytes[:]); err != nil { return "", fmt.Errorf("generate conversation ID: %w", err) }
+	return hex.EncodeToString(bytes[:]), nil
+}

@@ -191,3 +191,74 @@ export async function listProviderModels(providerId: string): Promise<ProviderMo
 export async function testProviderModel(providerId: string, modelId: string, consent: boolean): Promise<ModelTestResult> {
   return await Call.ByName(`${providerService}.TestProviderModel`, providerId, modelId, consent) as ModelTestResult;
 }
+
+
+export type ConversationMessage = {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  createdAt: string;
+  providerId?: string;
+  modelId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  streaming?: boolean;
+  incomplete?: boolean;
+};
+
+export type ConversationSummary = {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  providerId?: string;
+  modelId?: string;
+};
+
+export type Conversation = ConversationSummary & {
+  messages: ConversationMessage[];
+};
+
+export type SendMessageResult = {
+  status: 'generated' | 'approval_required' | 'blocked' | 'error' | 'not_found' | 'cancelled';
+  message: string;
+  partialText?: string;
+  conversation: Conversation;
+};
+
+const chatService = 'github.com/xBukoPie/Agent-Hub/internal/chatservice.Service';
+
+export async function listConversations(): Promise<ConversationSummary[]> {
+  return await Call.ByName(`${chatService}.ListConversations`) as ConversationSummary[];
+}
+
+export async function getConversation(id: string): Promise<Conversation> {
+  return await Call.ByName(`${chatService}.GetConversation`, id) as Conversation;
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  await Call.ByName(`${chatService}.DeleteConversation`, id);
+}
+
+export async function sendChatMessage(
+  requestId: string,
+  conversationId: string,
+  providerId: string,
+  modelId: string,
+  content: string,
+  consent: boolean
+): Promise<SendMessageResult> {
+  return await Call.ByName(
+    `${chatService}.SendMessage`,
+    requestId,
+    conversationId,
+    providerId,
+    modelId,
+    content,
+    consent
+  ) as SendMessageResult;
+}
+
+export async function cancelChatMessage(requestId: string): Promise<boolean> {
+  return await Call.ByName(`${chatService}.CancelMessage`, requestId) as boolean;
+}
