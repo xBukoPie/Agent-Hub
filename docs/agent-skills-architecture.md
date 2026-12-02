@@ -105,7 +105,7 @@ A later execution engine may expose explicitly registered skill resources as ope
 ## Initial implementation increments
 
 1. Define and test skill identity, metadata, installation scope, and assignment resolution. **Implemented.**
-2. Add safe local discovery and metadata-only loading. **Implemented; local test execution is pending.**
+2. Add safe local discovery and metadata-only loading. **Implemented; the previous increment passed local Go tests.**
 3. Add safe instruction preview, checksum-backed trust review, and verified instruction loading. **Implemented; local build/test verification is pending.**
 4. Add resource loading, install/import/export, and provenance management.
 5. Add agent profile persistence and skill assignment UI.
