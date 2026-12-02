@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/xBukoPie/Agent-Hub/internal/skills"
 )
@@ -43,13 +44,13 @@ func (p AgentProfile) Validate() error {
 	if err := skills.ValidateAgentID(p.ID); err != nil {
 		return fmt.Errorf("%w: invalid ID", ErrInvalidAgentProfile)
 	}
-	if strings.TrimSpace(p.Name) == "" || len(p.Name) > maxAgentNameLength {
+	if strings.TrimSpace(p.Name) == "" || len(p.Name) > maxAgentNameLength || !utf8.ValidString(p.Name) {
 		return fmt.Errorf("%w: name is required and must be at most %d characters", ErrInvalidAgentProfile, maxAgentNameLength)
 	}
-	if len(p.Description) > 1024 {
+	if len(p.Description) > 1024 || !utf8.ValidString(p.Description) {
 		return fmt.Errorf("%w: description exceeds 1024 characters", ErrInvalidAgentProfile)
 	}
-	if len(p.Instructions) > maxAgentPromptBytes {
+	if len(p.Instructions) > maxAgentPromptBytes || !utf8.ValidString(p.Instructions) {
 		return fmt.Errorf("%w: instructions exceed 64 KiB", ErrInvalidAgentProfile)
 	}
 	if strings.TrimSpace(p.ProviderID) != "" && len(p.ProviderID) > 128 {
@@ -143,7 +144,7 @@ func (s *ProfileStore) Save(profile AgentProfile) (AgentProfile, error) {
 	for i := range doc.Profiles {
 		if doc.Profiles[i].ID != profile.ID { continue }
 		profile.CreatedAt = doc.Profiles[i].CreatedAt
-		if profile.CreatedAt.IsZero() { profile.CreatedAt = now }
+		profile.CreatedAt = now
 		profile.UpdatedAt = now
 		doc.Profiles[i] = cloneProfile(profile)
 		found = true
