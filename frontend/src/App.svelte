@@ -8,7 +8,7 @@
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, listInstalledSkills, getAgentSkills, setGlobalSkillEnabled, setAgentSkillEnabled } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -126,6 +126,12 @@
   let usageWindow: 'lifetime' | 'daily' | 'monthly' = 'monthly';
   let usageOverview: UsageOverview | null = null;
   let usageLoading = false;
+  let installedSkills: InstalledSkill[] = [];
+  let effectiveSkills: InstalledSkill[] = [];
+  let skillsLoading = false;
+  let skillAgentId = 'agent-a';
+  let skillError = '';
+  let savingSkill = '';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -135,6 +141,8 @@
   $: allEnabledModels = providers.filter((provider) => provider.enabled).flatMap((provider) => providerModelsById[provider.id] ?? []);
   $: selectableModels = allEnabledModels.filter((model) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput));
   $: selectableProviders = providers.filter((provider) => provider.enabled && selectableModels.some((model) => model.ref.providerId === provider.id));
+  $: effectiveSkillNames = new Set(effectiveSkills.map((skill) => skill.metadata.name));
+  $: visibleSkills = installedSkills.filter((skill) => skill.scope === 'global' || skill.agentId === skillAgentId);
   $: selectedProviderModels = selectableModels.filter((model) => model.ref.providerId === selectedProviderId);
   function modelMatchesFilters(model: ProviderModel): boolean {
     const query = modelSearchTerm.trim().toLowerCase();
@@ -174,7 +182,7 @@
         maxTokens: policy.maxTokens ?? 0
       };
       usageWindow = executionPolicy.budgetWindow;
-      await Promise.all([loadProviders(), loadUsageOverview(usageWindow)]);
+      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData()]);
       await loadConversations();
     } catch {
       backendAvailable = false;
@@ -427,6 +435,44 @@
       showNotice('Provider and saved credential removed.');
     } catch (error) { showNotice(error instanceof Error ? error.message : 'Could not remove provider.'); }
   }
+  async function loadSkillData() {
+    if (!backendAvailable) return;
+    skillsLoading = true;
+    skillError = '';
+    try {
+      const [installed, effective] = await Promise.all([
+        listInstalledSkills(),
+        getAgentSkills(skillAgentId.trim())
+      ]);
+      installedSkills = installed ?? [];
+      effectiveSkills = effective ?? [];
+    } catch (error) {
+      skillError = error instanceof Error ? error.message : 'Could not load installed skills.';
+    } finally {
+      skillsLoading = false;
+    }
+  }
+
+  async function changeSkillAssignment(skill: InstalledSkill, enabled: boolean) {
+    if (!backendAvailable || savingSkill) return;
+    const key = skill.scope + ':' + skill.agentId + ':' + skill.metadata.name;
+    savingSkill = key;
+    skillError = '';
+    try {
+      if (skill.scope === 'global') {
+        await setGlobalSkillEnabled(skillAgentId.trim(), skill.metadata.name, enabled);
+      } else {
+        await setAgentSkillEnabled(skillAgentId.trim(), skill.metadata.name, enabled);
+      }
+      await loadSkillData();
+      showNotice(enabled ? 'Skill enabled for this agent.' : 'Skill disabled for this agent.');
+    } catch (error) {
+      skillError = error instanceof Error ? error.message : 'Could not update skill assignment.';
+    } finally {
+      savingSkill = '';
+    }
+  }
+
   async function loadUsageOverview(window: 'lifetime' | 'daily' | 'monthly' = usageWindow) {
     if (!backendAvailable) return;
     usageLoading = true;
@@ -963,6 +1009,41 @@
                 <div class="agent-card-footer"><span><span class="status-dot muted"></span> Draft profile</span><button onclick={() => showNotice(agent.name + ' is illustrative sample content.')}>View profile <ArrowRight size={14} /></button></div>
               </article>
             {/each}
+          </div>
+          <div class="skills-manager">
+            <div class="skills-manager-heading">
+              <div><span class="panel-kicker">AGENT SKILLS</span><h2>Installed skills</h2><p>Global skills are available by default. Agent-local skills are isolated to their assigned agent. Skill instructions and scripts are not executed by this manager.</p></div>
+              <button class="subtle-button" disabled={!backendAvailable || skillsLoading} onclick={() => void loadSkillData()}><ArrowRight size={14} /> Refresh</button>
+            </div>
+            <div class="skills-agent-picker">
+              <label for="skills-agent-id">Agent ID</label>
+              <input id="skills-agent-id" bind:value={skillAgentId} maxlength="128" placeholder="e.g. agent-a" />
+              <button class="subtle-button" disabled={!backendAvailable || skillsLoading || !skillAgentId.trim()} onclick={() => void loadSkillData()}>{skillsLoading ? 'Loading…' : 'Load assignments'}</button>
+            </div>
+            {#if skillError}<p class="skills-error" role="alert">{skillError}</p>{/if}
+            {#if skillsLoading}
+              <div class="empty-state">Loading installed skill metadata…</div>
+            {:else if !backendAvailable}
+              <div class="empty-state">Connect to the desktop backend to manage installed skills.</div>
+            {:else if visibleSkills.length === 0}
+              <div class="empty-state">No skills discovered. Add a skill package containing a valid SKILL.md to the global or selected agent folder under the Agent Hub skills directory.</div>
+            {:else}
+              <div class="skills-list">
+                {#each visibleSkills as skill}
+                  {@const enabled = effectiveSkillNames.has(skill.metadata.name)}
+                  {@const key = skill.scope + ':' + skill.agentId + ':' + skill.metadata.name}
+                  <article class="skill-row">
+                    <div class="skill-row-main">
+                      <div class="skill-row-title"><strong>{skill.metadata.name}</strong><span class:global={skill.scope === 'global'}>{skill.scope === 'global' ? 'GLOBAL' : 'AGENT-LOCAL'}</span><span class="skill-trust">{skill.trust.toUpperCase()}</span></div>
+                      <p>{skill.metadata.description}</p>
+                      {#if skill.scope === 'agent'}<small>Assigned to {skill.agentId}</small>{/if}
+                    </div>
+                    <label class="skill-toggle"><span>{enabled ? 'Enabled' : 'Disabled'}</span><input type="checkbox" checked={enabled} disabled={savingSkill !== '' || skill.trust === 'blocked'} onchange={(event) => void changeSkillAssignment(skill, event.currentTarget.checked)} /></label>
+                  </article>
+                {/each}
+              </div>
+            {/if}
+            <p class="skills-manager-footnote">This interface currently manages discovery and per-agent enablement only. Installation, instruction preview, trust review, resource loading, and execution will be added in later increments.</p>
           </div>
         </section>
 
