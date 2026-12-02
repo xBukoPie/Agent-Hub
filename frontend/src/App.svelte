@@ -929,7 +929,7 @@
                   {#each usageOverview.recentRecords as record}
                     <div class="timeline-item usage-record">
                       <span class="timeline-icon"><Activity size={17} /></span>
-                      <div><strong>{record.operation} · {record.providerId}</strong><p>{record.modelId || 'No model ID'} · {record.source === 'actual' ? 'Provider-reported usage' : 'Estimated usage'} · {record.requests} request(s)</p><small>{record.inputTokens.toLocaleString()} input / {record.outputTokens.toLocaleString()} output tokens</small></div>
+                      <div><strong>{record.operation} · {record.providerId}</strong><p>{record.modelId || 'No model ID'} · {record.source === 'actual' ? 'Provider-reported usage' : 'Estimated usage'} · {record.requests ?? 0} request(s)</p><small>{(record.inputTokens ?? 0).toLocaleString()} input / {(record.outputTokens ?? 0).toLocaleString()} output tokens</small></div>
                       <time>{new Date(record.occurredAt).toLocaleString()}</time>
                     </div>
                   {/each}
