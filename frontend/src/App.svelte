@@ -608,7 +608,7 @@
     skillPreviewError = '';
     skillError = '';
     try {
-      const agentId = skill.scope === 'agent' ? (skill.agentId ?? '') : skillAgentId.trim();
+      const agentId = skill.scope === 'agent' ? (skill.agentId ?? '') : '';
       await uninstallSkill(agentId, skill.scope, skill.metadata.name);
       pendingSkillUninstall = '';
       if (skillPreview && skillPreview.scope === skill.scope && skillPreview.agentId === skill.agentId && skillPreview.metadata.name === skill.metadata.name) {
