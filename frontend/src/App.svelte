@@ -1591,21 +1591,21 @@
             {#if agentTaskResult}
               <div class="agent-task-result"><div class="section-toolbar"><span>TASK RESULT · {agentTaskResult.status.toUpperCase()}</span><small>{agentTaskResult.agentName} · {agentTaskResult.providerId}/{agentTaskResult.modelId}</small></div>
                 {#if agentTaskResult.output}<pre class="skill-instructions agent-task-output">{agentTaskResult.output}</pre>{:else if agentTaskResult.partialOutput}<pre class="skill-instructions agent-task-output">{agentTaskResult.partialOutput}</pre>{:else}<p>{agentTaskResult.message}</p>{/if}
-                {#if agentTaskResult.status === 'approval_required'}
-                  {#if agentTaskResult.pendingToolApproval}
-                    <div class="tool-approval-review">
-                      <span class="panel-kicker">PENDING TOOL REQUEST</span>
-                      <strong>{agentTaskResult.pendingToolApproval.toolName} · {agentTaskResult.pendingToolApproval.toolId}</strong>
-                      <p>{agentTaskResult.pendingToolApproval.description}</p>
-                      <span class="panel-kicker">EXACT ARGUMENTS TO BE EXECUTED</span>
-                      <pre class="skill-instructions agent-task-output">{agentTaskResult.pendingToolApproval.arguments}</pre>
-                    </div>
-                  {/if}
+                {#if agentTaskResult.status === 'approval_required' && agentTaskResult.pendingToolApproval}
+                  <div class="tool-approval-review">
+                    <span class="panel-kicker">PENDING TOOL REQUEST</span>
+                    <strong>{agentTaskResult.pendingToolApproval.toolName} · {agentTaskResult.pendingToolApproval.toolId}</strong>
+                    <p>{agentTaskResult.pendingToolApproval.description}</p>
+                    <span class="panel-kicker">EXACT ARGUMENTS TO BE EXECUTED</span>
+                    <pre class="skill-instructions agent-task-output">{agentTaskResult.pendingToolApproval.arguments}</pre>
+                  </div>
                   <div class="skill-preview-actions">
                     <button class="primary-action" disabled={agentTaskApprovalBusy} onclick={() => void approvePendingToolTask()}>{agentTaskApprovalBusy ? 'Resuming…' : 'Approve tool & resume'}</button>
                     <button class="subtle-button" disabled={agentTaskApprovalBusy} onclick={() => void rejectPendingToolTask()}>Reject tool call</button>
                   </div>
                   <small>Approval applies only to the pending tool call. The backend rechecks permissions and policy before execution.</small>
+                {:else if agentTaskResult.status === 'approval_required'}
+                  <small>This task needs provider consent. No tool call is pending. Run it again and review the provider-consent prompt.</small>
                 {/if}
                 <div class="skill-preview-meta"><span>{agentTaskResult.inputTokens ?? 0} INPUT TOKENS</span><span>{agentTaskResult.outputTokens ?? 0} OUTPUT TOKENS</span><span>{agentTaskResult.skills.length} SKILLS ACTIVATED</span></div>
                 {#if agentTaskResult.toolExecutions?.length}
