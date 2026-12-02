@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"mime"
 	"fmt"
 	"io"
 	"net/http"
@@ -616,18 +615,7 @@ func (p *Provider) SupportsAudioInput(mimeType string) bool {
 }
 
 func audioFormat(mimeType string) (string, bool) {
-	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(mimeType))
-	if err != nil {
-		return "", false
-	}
-	switch strings.ToLower(mediaType) {
-	case "audio/wav", "audio/wave", "audio/x-wav":
-		return "wav", true
-	case "audio/mpeg":
-		return "mp3", true
-	default:
-		return "", false
-	}
+	return modelgateway.AudioFormatForMIME(mimeType)
 }
 
 func validateAudioAttachments(messages []modelgateway.Message) error {
@@ -636,8 +624,8 @@ func validateAudioAttachments(messages []modelgateway.Message) error {
 			if _, ok := audioFormat(attachment.MIMEType); !ok {
 				return fmt.Errorf("OpenAI-compatible chat transport does not support audio MIME type %q; supported formats are WAV and MP3", attachment.MIMEType)
 			}
-			if len(attachment.Data) == 0 {
-				return errors.New("audio attachment is empty")
+			if err := modelgateway.ValidateAudioAttachment(attachment); err != nil {
+				return fmt.Errorf("validate audio attachment %q: %w", attachment.Name, err)
 			}
 		}
 	}
