@@ -74,6 +74,7 @@ func TestEvaluateRequiresApprovalForUnknownCost(t *testing.T) {
 	})
 	if err != nil { t.Fatal(err) }
 	if !decision.ApprovalRequired { t.Fatal("expected approval for unknown cost") }
+	if decision.Allowed { t.Fatal("proposal must not be executable before approval") }
 }
 
 func TestEvaluateRejectsIncompatibleCostUnit(t *testing.T) {
