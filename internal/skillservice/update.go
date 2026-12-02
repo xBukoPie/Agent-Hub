@@ -74,6 +74,9 @@ func (s *Service) StageSkillUpdate(agentID string, scope skills.Scope, skillName
 	if err != nil {
 		return SkillUpdatePreview{}, err
 	}
+	if err := verifyRealDirectoryPath(s.root, filepath.Dir(item.Root)); err != nil {
+		return SkillUpdatePreview{}, err
+	}
 	_, currentInstructions, currentChecksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
 	if err != nil {
 		return SkillUpdatePreview{}, fmt.Errorf("verify installed skill before update: %w", err)
@@ -243,6 +246,9 @@ func (s *Service) ApplyStagedSkillUpdate(agentID string, scope skills.Scope, ski
 	}
 	if item.Trust == skills.TrustBlocked {
 		return skills.InstalledSkill{}, errors.New("blocked skills cannot be updated")
+	}
+	if err := verifyRealDirectoryPath(s.root, filepath.Dir(item.Root)); err != nil {
+		return skills.InstalledSkill{}, err
 	}
 	_, _, currentChecksum, err := skills.LoadSkillPackage(item.Root, item.Metadata.Name)
 	if err != nil {
