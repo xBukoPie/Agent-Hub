@@ -89,6 +89,9 @@ func (s *Service) UninstallSkill(agentID string, scope skills.Scope, skillName s
 		}
 	}
 
+	if err := verifyRealDirectoryPath(root, expectedParent); err != nil {
+		return err
+	}
 	packageQuarantine, err := quarantineManagedDirectory(expectedParent, actualRoot)
 	if err != nil {
 		return fmt.Errorf("preserve installed skill before uninstall: %w", err)
@@ -111,6 +114,9 @@ func (s *Service) UninstallSkill(agentID string, scope skills.Scope, skillName s
 
 	{
 		if _, statErr := os.Lstat(stageRoot); statErr == nil {
+			if err := verifyRealDirectoryPath(root, filepath.Dir(stageRoot)); err != nil {
+				return rollback(err)
+			}
 			stageQuarantine, err = quarantineManagedDirectory(filepath.Dir(stageRoot), stageRoot)
 			if err != nil {
 				return rollback(fmt.Errorf("preserve staged update before uninstall: %w", err))
