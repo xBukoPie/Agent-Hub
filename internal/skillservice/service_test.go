@@ -141,6 +141,31 @@ func TestServiceTrustReconciliationFailsClosedWithoutPackageChecksum(t *testing.
 	}
 }
 
+func TestServicePreservesChecksumBackedReviewAcrossRestart(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, root, "global", "", "research", "Research information.")
+	service := startTestService(t, root)
+	preview, err := service.PreviewSkillInstructions("agent-a", skills.ScopeGlobal, "research")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.MarkSkillReviewed("agent-a", skills.ScopeGlobal, "research", preview.Checksum); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := startTestService(t, root)
+	installed, err := restarted.ListInstalledSkills()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(installed) != 1 || installed[0].Trust != skills.TrustReviewed || installed[0].Checksum != preview.Checksum {
+		t.Fatalf("checksum-backed review was not preserved: %#v", installed)
+	}
+	if _, err := restarted.LoadSkillInstructions("agent-a", skills.ScopeGlobal, "research"); err != nil {
+		t.Fatalf("unchanged reviewed package should activate after restart: %v", err)
+	}
+}
+
 func TestServiceStartupKeepsApplicationAvailableWhenSkillTreeIsUnsafe(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "global"), 0o700); err != nil {
