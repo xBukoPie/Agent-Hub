@@ -272,3 +272,37 @@ func TestRunTaskCanPauseAndResumeMultipleCallsWithoutReplayingCompletedCalls(t *
 		t.Fatalf("tool execution history contains missing or repeated calls: %#v", final.ToolExecutions)
 	}
 }
+
+func TestRunTaskAutoSelectsModelWithGrantedToolSupport(t *testing.T) {
+	toolService := newCalculatorToolService(t)
+	if err := toolService.SetAgentToolPermission("research-agent", "utility.calculator", true); err != nil { t.Fatal(err) }
+	selectorCalled := false
+	generatorCalled := false
+	runtime := New(&fakeSkills{}, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		t.Fatal("text-only generation should not run when a permitted tool is available")
+		return providerservice.ChatGenerationResult{}
+	}, nil)
+	runtime.SetToolRuntime(toolService, func(_ context.Context, providerID, modelID string, _ []modelgateway.Message, tools []modelgateway.ToolDefinition, _ bool) providerservice.ChatToolGenerationResult {
+		generatorCalled = true
+		if providerID != "routed-provider" || modelID != "tool-model" { t.Fatalf("wrong auto-selected route: %s/%s", providerID, modelID) }
+		if len(tools) != 1 || tools[0].Function.Name != "tool_utility_calculator" { t.Fatalf("wrong permitted tools: %#v", tools) }
+		return providerservice.ChatToolGenerationResult{Status:"generated", Text:"Task completed with the tool-capable model."}
+	})
+	runtime.SetAutomaticModelSelector(func(_ context.Context, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool, pinnedProviderID, pinnedModelID string) providerservice.AutomaticModelSelectionResult {
+		selectorCalled = true
+		if !consent || len(tools) != 1 || pinnedProviderID != "" || pinnedModelID != "" {
+			t.Fatalf("unexpected tool model preflight arguments: consent=%v tools=%d pinned=%s/%s", consent, len(tools), pinnedProviderID, pinnedModelID)
+		}
+		return providerservice.AutomaticModelSelectionResult{Status:"selected", ProviderID:"routed-provider", ModelID:"tool-model"}
+	})
+	input := validInput()
+	input.Auto = true
+	input.Consent = true
+	input.ProviderID = ""
+	input.ModelID = ""
+	result, err := runtime.RunTask(input)
+	if err != nil { t.Fatal(err) }
+	if result.Status != "generated" || result.ProviderID != "routed-provider" || result.ModelID != "tool-model" || !selectorCalled || !generatorCalled {
+		t.Fatalf("automatic tool task did not preserve its selected route: %#v selector=%v generator=%v", result, selectorCalled, generatorCalled)
+	}
+}
