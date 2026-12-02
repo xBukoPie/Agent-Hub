@@ -16,7 +16,7 @@ The initial runtime explicitly tells the model that no tools are available. It m
 
 ## Current limitations
 
-- Agent profiles are supplied to the runtime call; persistent agent-profile management is a later increment.
+- Agent profiles are now persisted locally as versioned JSON records. The Agents page can create, edit, list, and delete profiles. The current one-turn RunTask API still accepts a supplied profile snapshot; a profile-backed task launcher is a later increment.
 - One task maps to one provider/model generation. No planning loop, tool calls, retries, automatic model selection, or agent delegation exists yet.
 - Task results are returned to the caller and are not yet persisted as a task-history database.
 - The runtime does not infer or select skills. Callers must explicitly select skill names.
