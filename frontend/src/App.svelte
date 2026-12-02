@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, type AgentTaskResult, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -153,6 +153,13 @@
     id: '', name: '', description: '', instructions: '',
     providerId: '', modelId: '', skillNamesText: ''
   };
+  let selectedTaskAgentId = '';
+  let taskPrompt = '';
+  let agentTaskBusy = false;
+  let activeAgentTaskId = '';
+  let agentTaskStream = '';
+  let agentTaskResult: AgentTaskResult | null = null;
+  let agentTaskError = '';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -461,10 +468,60 @@
     agentProfileError = '';
     try {
       agentProfiles = await listAgentProfiles();
+      if (!selectedTaskAgentId || !agentProfiles.some((profile) => profile.id === selectedTaskAgentId)) {
+        selectedTaskAgentId = agentProfiles[0]?.id ?? '';
+      }
     } catch (error) {
       agentProfileError = error instanceof Error ? error.message : 'Could not load agent profiles.';
     } finally {
       agentProfilesLoading = false;
+    }
+  }
+
+  async function runSelectedAgentTask() {
+    const profile = agentProfiles.find((item) => item.id === selectedTaskAgentId);
+    const task = taskPrompt.trim();
+    if (!backendAvailable || !profile || !task || agentTaskBusy) return;
+    if (!profile.providerId || !profile.modelId) {
+      agentTaskError = 'Set a preferred provider and model in this agent profile before running a task.';
+      return;
+    }
+    agentTaskBusy = true;
+    agentTaskError = '';
+    agentTaskResult = null;
+    agentTaskStream = '';
+    const taskId = crypto.randomUUID();
+    activeAgentTaskId = taskId;
+    const request = { taskId, agentId: profile.id, task, consent: false };
+    try {
+      let result = await runProfileTask(request);
+      if (result.status === 'approval_required') {
+        const provider = providers.find((item) => item.id === result.providerId);
+        const approved = window.confirm(
+          'This task will send the task and selected reviewed skill instructions to ' + (provider?.name ?? result.providerId) +
+          ' using ' + result.modelId + '. The request may consume quota or incur charges. Continue?'
+        );
+        if (!approved) { agentTaskResult = result; return; }
+        result = await runProfileTask({ ...request, consent: true });
+      }
+      agentTaskResult = result;
+      if (result.status === 'generated') taskPrompt = '';
+      else agentTaskError = result.message || 'The agent task did not complete.';
+    } catch (error) {
+      agentTaskError = error instanceof Error ? error.message : 'Could not run the agent task.';
+    } finally {
+      activeAgentTaskId = '';
+      agentTaskBusy = false;
+    }
+  }
+
+  async function cancelSelectedAgentTask() {
+    if (!activeAgentTaskId) return;
+    try {
+      const requested = await cancelProfileTask(activeAgentTaskId);
+      if (!requested) agentTaskError = 'The task has already completed.';
+    } catch (error) {
+      agentTaskError = error instanceof Error ? error.message : 'Could not cancel the agent task.';
     }
   }
 
