@@ -299,9 +299,9 @@ func (s *Service) TestProviderModel(providerID, modelID string, consent bool) Mo
 		result.Message = "The execution policy blocked this test: " + strings.Join(decision.Reasons, ", ")
 		return result
 	}
-	if decision.ApprovalRequired && !consent {
+	if !consent {
 		result.Status = "approval_required"
-		result.Message = "This test sends a generation request with unknown cost. Explicit user confirmation is required."
+		result.Message = "This test sends a generation request and may consume quota or incur charges. Explicit user confirmation is required."
 		return result
 	}
 	if err := s.ledger.Append(estimate); err != nil {
