@@ -1352,7 +1352,7 @@
   $: imageAttachmentCaption = !imageAttachmentEnabled
     ? 'Local history · Select a model declaring image input to attach images'
     : selectedProviderId === '__auto__'
-      ? 'Local history · Auto will select a model with declared image input'
+      ? 'Local history · Auto will select a model with declared or verified image input'
       : 'Local history · Image input enabled for this model · Live provider streaming';
 
   async function handleImageSelection(event: Event) {
