@@ -91,3 +91,29 @@ func TestGenerateRejectsUnsupportedAudioFormatBeforeSending(t *testing.T) {
 		t.Fatalf("provider received %d requests for an unsupported format", requests)
 	}
 }
+
+
+func TestGenerateRejectsMismatchedAudioContainerBeforeSending(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL, nil)
+	_, err := provider.Generate(context.Background(), modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID: "test", ID: "model-a"},
+		Messages: []modelgateway.Message{{
+			Role: modelgateway.RoleUser,
+			AudioAttachments: []modelgateway.AudioAttachment{{
+				Name: "not-really-mp3.mp3", MIMEType: "audio/mpeg", Data: []byte("ordinary text, not audio"),
+			}},
+		}},
+	})
+	if err == nil {
+		t.Fatal("MIME type without a matching MP3 container was accepted")
+	}
+	if requests != 0 {
+		t.Fatalf("provider received %d requests for invalid audio bytes", requests)
+	}
+}
