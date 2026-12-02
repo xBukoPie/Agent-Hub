@@ -570,15 +570,20 @@
   }
 
   async function refreshSkillTrustAfterResourceError() {
-    if (!skillPreview) return;
+    const preview = skillPreview;
+    if (!preview) return;
     try {
       installedSkills = await refreshSkills();
       const current = installedSkills.find((skill) =>
-        skill.scope === skillPreview?.scope &&
-        skill.agentId === skillPreview?.agentId &&
-        skill.metadata.name === skillPreview?.metadata.name
+        skill.scope === preview.scope &&
+        skill.agentId === preview.agentId &&
+        skill.metadata.name === preview.metadata.name
       );
-      if (!current || current.trust !== 'reviewed') {
+      const stillShowingSameSkill = skillPreview &&
+        skillPreview.scope === preview.scope &&
+        skillPreview.agentId === preview.agentId &&
+        skillPreview.metadata.name === preview.metadata.name;
+      if (stillShowingSameSkill && (!current || current.trust !== 'reviewed')) {
         skillPreview = { ...skillPreview, trust: current?.trust ?? 'unreviewed' };
         loadedSkillInstructions = null;
         skillResources = [];
@@ -590,15 +595,27 @@
   }
 
   async function loadSkillResources() {
-    if (!skillPreview || !loadedSkillInstructions || !backendAvailable || skillResourcesLoading) return;
+    const preview = skillPreview;
+    if (!preview || !loadedSkillInstructions || !backendAvailable || skillResourcesLoading) return;
     skillResourcesLoading = true;
     skillResourcesError = '';
     selectedSkillResource = null;
     try {
-      skillResources = await listSkillResources(skillAgentId.trim(), skillPreview.scope, skillPreview.metadata.name);
+      const resources = await listSkillResources(skillAgentId.trim(), preview.scope, preview.metadata.name);
+      if (skillPreview &&
+        skillPreview.scope === preview.scope &&
+        skillPreview.agentId === preview.agentId &&
+        skillPreview.metadata.name === preview.metadata.name) {
+        skillResources = resources;
+      }
     } catch (error) {
-      skillResourcesError = error instanceof Error ? error.message : 'Could not list skill resources.';
-      await refreshSkillTrustAfterResourceError();
+      if (skillPreview &&
+        skillPreview.scope === preview.scope &&
+        skillPreview.agentId === preview.agentId &&
+        skillPreview.metadata.name === preview.metadata.name) {
+        skillResourcesError = error instanceof Error ? error.message : 'Could not list skill resources.';
+        await refreshSkillTrustAfterResourceError();
+      }
     } finally {
       skillResourcesLoading = false;
     }
