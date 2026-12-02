@@ -249,6 +249,77 @@ func (l *Ledger) Records(start, end time.Time) ([]Record, error) {
 
 // EffectiveRecords omits estimates that have been superseded by provider-reported
 // actual usage, matching the records counted by Snapshot.
+// ReserveEstimate evaluates and durably appends an estimate while holding the
+// ledger lock. This prevents concurrent tool invocations from both passing the
+// same request/token/cost ceiling before either reservation becomes visible.
+func (l *Ledger) ReserveEstimate(policy executionpolicy.Policy, start, end time.Time, proposed Record, approvalGranted bool) (Decision, error) {
+	if l == nil {
+		return Decision{}, errors.New("usage ledger is unavailable")
+	}
+	if err := policy.Validate(); err != nil {
+		return Decision{}, err
+	}
+	if err := proposed.Validate(); err != nil {
+		return Decision{}, err
+	}
+	if proposed.Source != SourceEstimate {
+		return Decision{}, ErrInvalidRecord
+	}
+	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
+		return Decision{}, ErrInvalidWindow
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return Decision{}, ErrClosed
+	}
+	if l.writeErr != nil {
+		return Decision{}, l.writeErr
+	}
+
+	snapshot := &Ledger{records: append([]Record(nil), l.records...)}
+	decision, err := snapshot.Evaluate(policy, start, end, proposed)
+	if err != nil {
+		return Decision{}, err
+	}
+	if decision.Blocked || (decision.ApprovalRequired && !approvalGranted) {
+		decision.Allowed = false
+		return decision, nil
+	}
+	if l.ids == nil {
+		l.ids = make(map[string]struct{})
+	}
+	if _, exists := l.ids[proposed.ID]; exists {
+		return Decision{}, ErrDuplicateID
+	}
+	proposed.Cost = cloneCost(proposed.Cost)
+	if l.file != nil {
+		encoded, err := json.Marshal(proposed)
+		if err != nil {
+			return Decision{}, err
+		}
+		encoded = append(encoded, byte(10))
+		written, err := l.file.Write(encoded)
+		if err != nil {
+			l.writeErr = err
+			return Decision{}, err
+		}
+		if written != len(encoded) {
+			l.writeErr = io.ErrShortWrite
+			return Decision{}, l.writeErr
+		}
+		if err := l.file.Sync(); err != nil {
+			l.writeErr = err
+			return Decision{}, err
+		}
+	}
+	l.records = append(l.records, proposed)
+	l.ids[proposed.ID] = struct{}{}
+	decision.Allowed = true
+	return decision, nil
+}
+
 func (l *Ledger) EffectiveRecords(start, end time.Time) ([]Record, error) {
 	records, err := l.Records(start, end)
 	if err != nil {
