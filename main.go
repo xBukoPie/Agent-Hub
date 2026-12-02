@@ -9,11 +9,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/appservice"
-	"github.com/xBukoPie/Agent-Hub/internal/builtintools"
 	"github.com/xBukoPie/Agent-Hub/internal/agentruntime"
+	"github.com/xBukoPie/Agent-Hub/internal/builtintools"
 	"github.com/xBukoPie/Agent-Hub/internal/chatservice"
-	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
 	"github.com/xBukoPie/Agent-Hub/internal/config"
+	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/credentialservice"
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
@@ -22,8 +22,8 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
-	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
 // Build the frontend first with: npm --prefix frontend run build.
