@@ -1270,6 +1270,7 @@
     chatMessages = [];
     chatError = '';
     composer = '';
+    selectedImages = [];
     navigate('chat');
   }
 
@@ -1297,6 +1298,7 @@
       activeConversation = conversation;
       activeConversationId = conversation.id;
       chatMessages = conversation.messages;
+      selectedImages = [];
       chatError = '';
       if (selectedProviderId !== '__auto__') {
         if (conversation.providerId) selectedProviderId = conversation.providerId;
@@ -1407,6 +1409,10 @@
       return;
     }
     const automaticRouting = selectedProviderId === '__auto__';
+    if (automaticRouting && selectedImages.length > 0) {
+      chatError = 'Image messages require a manually selected model with declared image-understanding support.';
+      return;
+    }
     if (!automaticRouting && (!selectedProviderId || !selectedModelId)) {
       chatError = 'Choose Auto routing, or select a provider and text model before sending.';
       return;
