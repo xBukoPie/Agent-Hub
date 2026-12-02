@@ -71,6 +71,7 @@ type TaskResult struct {
 	StartedAt time.Time `json:"startedAt"`
 	FinishedAt time.Time `json:"finishedAt"`
 	ToolExecutions []ToolExecutionSummary `json:"toolExecutions,omitempty"`
+	PendingToolApproval *PendingToolApproval `json:"pendingToolApproval,omitempty"`
 }
 
 type SkillContextPreparer interface {
@@ -94,6 +95,13 @@ type ToolExecutionSummary struct {
 	ExecutionID string `json:"executionId,omitempty"`
 	Status string `json:"status"`
 	DurationMillis int64 `json:"durationMillis,omitempty"`
+}
+
+type PendingToolApproval struct {
+	ToolID string `json:"toolId"`
+	ToolName string `json:"toolName"`
+	Description string `json:"description"`
+	Arguments string `json:"arguments"`
 }
 
 type Service struct {
@@ -222,6 +230,11 @@ func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 				s.mu.Lock()
 				if pending := s.pendingToolTasks[input.TaskID]; pending != nil {
 					pending.skills = append([]SkillActivation(nil), result.Skills...)
+					definition := pending.byFunction[pending.currentCall.Function.Name]
+					result.PendingToolApproval = &PendingToolApproval{
+						ToolID: definition.ID, ToolName: definition.Name,
+						Description: definition.Description, Arguments: pending.currentCall.Function.Arguments,
+					}
 				}
 				s.mu.Unlock()
 			}
