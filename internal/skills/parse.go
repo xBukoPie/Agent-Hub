@@ -52,6 +52,9 @@ func ParseSkillFile(data []byte, directoryName string) (Metadata, string, error)
 	}
 
 	frontmatter := bytes.Join(lines[1:closing], []byte("\n"))
+	if len(frontmatter) > maxFrontmatterSize {
+		return Metadata{}, "", fmt.Errorf("%w: frontmatter exceeds %d bytes", ErrInvalidSkillFile, maxFrontmatterSize)
+	}
 	decoder := yaml.NewDecoder(bytes.NewReader(frontmatter))
 	var document yaml.Node
 	if err := decoder.Decode(&document); err != nil {
