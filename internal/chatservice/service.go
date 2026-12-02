@@ -114,10 +114,10 @@ func (s *Service) SendMessageWithAttachments(requestID, conversationID, provider
 	return s.sendMessage(requestID, conversationID, providerID, modelID, content, attachments, consent, "", "")
 }
 
-// SendMessageAutoWithAttachments is intentionally rejected until automatic routing
-// can filter and pin candidates by declared image-understanding capability.
+// SendMessageAutoWithAttachments routes image-bearing history only to candidates
+// whose catalogs explicitly declare image-understanding input support.
 func (s *Service) SendMessageAutoWithAttachments(requestID, conversationID, pinnedProviderID, pinnedModelID, content string, attachments []conversationstore.Attachment, consent bool) (SendMessageResult, error) {
-	return SendMessageResult{Status:"blocked", Message:"Image messages currently require a manually selected model with declared image-understanding support."}, nil
+	return s.sendMessage(requestID, conversationID, "", "", content, attachments, consent, pinnedProviderID, pinnedModelID)
 }
 
 func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, content string, attachments []conversationstore.Attachment, consent bool, pinnedProviderID, pinnedModelID string) (SendMessageResult, error) {
@@ -168,10 +168,7 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 	for _, message := range history {
 		if len(message.Attachments) > 0 { requiresImageInput = true; break }
 	}
-	if requiresImageInput && autoRoute {
-		return SendMessageResult{Status:"blocked", Message:"This conversation contains images. Choose a manually selected model with declared image-understanding support; Auto routing does not yet filter image-capable models."}, nil
-	}
-	if requiresImageInput && !s.modelSupportsImageInput(providerID, modelID) {
+	if requiresImageInput && !autoRoute && !s.modelSupportsImageInput(providerID, modelID) {
 		return SendMessageResult{Status:"blocked", Message:"The selected model has no explicit image-understanding capability declaration. Choose a model that declares image input support."}, nil
 	}
 	var generation providerservice.ChatGenerationResult
