@@ -446,7 +446,7 @@ func (s *Service) recheckBeforeExecution(job *executionJob) string {
 		job.tool.definition.Risk == RiskDestructive) && !job.approvalGranted {
 		return "execution-now-requires-user-approval"
 	}
-	start, end, err := toolUsageWindow(policy.BudgetWindow, time.Now())
+	start, end, err := toolUsageWindow(policy.BudgetWindow, job.result.StartedAt)
 	if err != nil {
 		return "usage-window-invalid"
 	}
