@@ -1,4 +1,4 @@
-import { Call } from '@wailsio/runtime';
+import { Call, Events } from '@wailsio/runtime';
 
 export type Appearance = {
   compactMode: boolean;
@@ -615,4 +615,10 @@ export async function getToolExecution(executionId: string): Promise<ToolExecuti
 
 export async function cancelToolExecution(executionId: string): Promise<boolean> {
   return await Call.ByName(`${toolAuthorizationService}.CancelToolExecution`, executionId) as boolean;
+}
+
+export function onToolExecutionUpdated(handler: (result: ToolExecutionResult) => void): () => void {
+  return Events.On('tool:execution:updated', (event) => {
+    handler(event.data as ToolExecutionResult);
+  });
 }
