@@ -71,6 +71,13 @@ func TestServiceAgentSkillAssignments(t *testing.T) {
 	if _, err := service.SetAgentSkillEnabled("agent-a", "game-dev", false); err != nil {
 		t.Fatal(err)
 	}
+	assignments, err := service.GetAgentSkillAssignments("agent-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if assignments.GlobalEnabled["writing"] || assignments.LocalEnabled["game-dev"] {
+		t.Fatalf("assignment state was not persisted: %#v", assignments)
+	}
 	effective, err := service.GetAgentSkills("agent-a")
 	if err != nil {
 		t.Fatal(err)
