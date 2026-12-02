@@ -90,8 +90,13 @@ func (s *Service) StartToolCall(agentID, toolID, inputJSON, approvalToken string
 	}
 	s.pruneApprovalsLocked(now)
 	if s.activeExecutionCountLocked() >= maxActiveToolExecutions {
+		result := ToolExecutionResult{Status: "blocked", Reasons: []string{"active-tool-execution-limit-reached"}}
+		auditErr := s.appendAuditLocked(agentID, toolID, "", inputHashText, result.Status, result.Reasons, 0)
 		s.mu.Unlock()
-		return ToolExecutionResult{Status: "blocked", Reasons: []string{"active-tool-execution-limit-reached"}}, nil
+		if auditErr != nil {
+			return result, fmt.Errorf("active execution limit blocked the call and audit failed: %w", auditErr)
+		}
+		return result, nil
 	}
 
 	permitted, err := s.permissions.Allowed(agentID, toolID)
@@ -106,8 +111,13 @@ func (s *Service) StartToolCall(agentID, toolID, inputJSON, approvalToken string
 		if !exists || !now.Before(challenge.ExpiresAt) ||
 			challenge.AgentID != agentID || challenge.ToolID != toolID ||
 			challenge.InputSHA256 != inputHashText {
+			result := ToolExecutionResult{Status: "blocked", Reasons: []string{"approval-token-invalid-expired-or-mismatched"}}
+			auditErr := s.appendAuditLocked(agentID, toolID, "", inputHashText, result.Status, result.Reasons, 0)
 			s.mu.Unlock()
-			return ToolExecutionResult{Status: "blocked", Reasons: []string{"approval-token-invalid-expired-or-mismatched"}}, nil
+			if auditErr != nil {
+				return result, fmt.Errorf("invalid approval token blocked the call and audit failed: %w", auditErr)
+			}
+			return result, nil
 		}
 		approvalGranted = true
 	}
@@ -301,7 +311,7 @@ func (s *Service) appendAuditLocked(agentID, toolID, executionID, inputHash, sta
 
 func (s *Service) pruneApprovalsLocked(now time.Time) {
 	for token, challenge := range s.approvals {
-		if now.After(challenge.ExpiresAt) {
+		if !now.Before(challenge.ExpiresAt) {
 			delete(s.approvals, token)
 		}
 	}
