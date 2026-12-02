@@ -86,3 +86,24 @@ func TestGenerateSwarmPlanRequiresConfiguredCoordinatorModel(t *testing.T) {
 		t.Fatal("expected a configured provider/model requirement")
 	}
 }
+
+func TestGenerateSwarmPlanPropagatesProviderApprovalWithoutPlan(t *testing.T) {
+	service := &Service{
+		profiles: plannerProfileRepository{
+			"coordinator": {ID: "coordinator", Name: "Coordinator", ProviderID: "provider", ModelID: "model"},
+		},
+		planGenerator: func(_ context.Context, _, _ string, _ []modelgateway.Message, consent bool) PlanGenerationResult {
+			if consent {
+				t.Fatal("initial call must not imply user consent")
+			}
+			return PlanGenerationResult{Status: "approval_required", Message: "Explicit provider approval is required."}
+		},
+	}
+	result, err := service.GenerateSwarmPlan("Do work", []string{"coordinator"}, "coordinator", false)
+	if err != nil {
+		t.Fatalf("GenerateSwarmPlan returned error: %v", err)
+	}
+	if result.Status != "approval_required" || result.Plan != nil {
+		t.Fatalf("expected an approval pause with no generated plan, got %#v", result)
+	}
+}
