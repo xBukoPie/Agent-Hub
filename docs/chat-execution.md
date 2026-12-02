@@ -27,6 +27,12 @@ The store supports listing, restoring, and deleting conversations. Completed use
 
 Provider calls use the configured adapter and credential store. Credentials are not returned to the frontend. Chat prompts are sent only to the selected provider; Agent Hub does not synchronize conversation history to an Agent Hub cloud service.
 
+## Image message transport foundation
+
+The provider-neutral message contract now has an optional image attachment list. The OpenAI-compatible adapter encodes attached images using the chat-completions content-parts format with data URLs; ordinary text-only messages retain the existing string content format. The Cloudflare Workers AI adapter explicitly rejects image attachments rather than silently dropping them.
+
+This is a backend transport foundation only. The Chat composer does not yet select, validate, preview, persist, or submit image attachments, and automatic routing does not yet select image-capable models. Those pieces must be completed before image input is available in the application UI. Provider capability declarations are metadata, not a runtime guarantee that every endpoint accepts a particular image format or size.
+
 ## Approval behavior
 
 Unknown provider pricing remains unknown and is not treated as free. The existing execution policy can require confirmation for unknown cost and external data. The frontend asks for confirmation when the backend returns `approval_required`; the backend repeats policy checks when the approved request is retried. Hard policy blocks cannot be overridden by the consent flag.
