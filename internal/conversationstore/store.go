@@ -353,6 +353,36 @@ func (s *Store) Delete(id string) error {
 	return nil
 }
 
+// HasMediaAssetReference reports whether any saved message retains an asset.
+// It intentionally checks persisted references before allowing local deletion.
+func (s *Store) HasMediaAssetReference(id string) (bool, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, errors.New("media asset ID is required")
+	}
+	rows, err := s.db.Query("SELECT media_assets_json FROM messages")
+	if err != nil {
+		return false, fmt.Errorf("check media asset references: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var encoded string
+		if err := rows.Scan(&encoded); err != nil {
+			return false, err
+		}
+		var references []MediaAssetReference
+		if err := json.Unmarshal([]byte(encoded), &references); err != nil {
+			return false, fmt.Errorf("decode media asset references: %w", err)
+		}
+		for _, reference := range references {
+			if reference.ID == id {
+				return true, nil
+			}
+		}
+	}
+	return false, rows.Err()
+}
+
 
 func validateMediaAssetReferences(assets []MediaAssetReference) error {
 	seen := make(map[string]struct{}, len(assets))
