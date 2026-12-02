@@ -63,9 +63,10 @@ func TestGenerateChatFallsBackWhenStreamingIsExplicitlyUnsupported(t *testing.T)
 	}))
 	defer server.Close()
 
+	ledger := usageledger.New()
 	service := NewWithUsageLedger(
 		providerconfig.NewStore(filepath.Join(t.TempDir(),"providers.json")),
-		memoryCredentials{},nil,usageledger.New(),executionpolicy.Default(),
+		memoryCredentials{},nil,ledger,executionpolicy.Default(),
 	)
 	if err := service.ServiceStartup(context.Background(),application.ServiceOptions{}); err != nil { t.Fatal(err) }
 	if _,err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
@@ -79,6 +80,11 @@ func TestGenerateChatFallsBackWhenStreamingIsExplicitlyUnsupported(t *testing.T)
 	}
 	if requests != 2 || len(chunks) != 0 {
 		t.Fatalf("non-streaming fallback should not emit live chunks: requests = %d, chunks = %#v",requests,chunks)
+	}
+	totals,err := ledger.Snapshot(time.Time{},time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 2 {
+		t.Fatalf("ledger should count the rejected stream request and ordinary fallback: %#v",totals)
 	}
 }
 
