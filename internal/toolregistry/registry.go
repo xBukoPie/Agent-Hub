@@ -187,7 +187,7 @@ func (r *Registry) validateInput(toolID string, input json.RawMessage) error {
 		return fmt.Errorf("tool %q is not registered", toolID)
 	}
 	trimmed := bytes.TrimSpace(input)
-	if len(trimmed) == 0 || len(trimmed) > 1<<20 || trimmed[0] != '{' {
+	if len(input) == 0 || len(input) > 1<<20 || len(trimmed) == 0 || trimmed[0] != '{' {
 		return errors.New("tool input must be a JSON object and must not exceed 1 MiB")
 	}
 	return tool.validate(input)
