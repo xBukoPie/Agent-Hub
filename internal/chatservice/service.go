@@ -232,14 +232,21 @@ func (s *Service) modelSupportsImageInput(providerID, modelID string) bool {
 	if err != nil { return false }
 	for _, model := range models {
 		if model.Ref.ID != modelID { continue }
+		supported := false
 		for _, detail := range model.CapabilityDetails {
-			if detail.Operation == modelgateway.OperationImageUnderstanding &&
-				detail.Direction == modelgateway.CapabilityInput &&
-				detail.Modality == modelgateway.ModalityImage &&
-				(detail.Verification == modelgateway.CapabilityDeclared || detail.Verification == modelgateway.CapabilityVerified) {
-				return true
+			if detail.Operation != modelgateway.OperationImageUnderstanding ||
+				detail.Direction != modelgateway.CapabilityInput ||
+				detail.Modality != modelgateway.ModalityImage {
+				continue
+			}
+			if detail.Verification == modelgateway.CapabilityUnsupported || detail.Verification == modelgateway.CapabilityStale {
+				return false
+			}
+			if detail.Verification == modelgateway.CapabilityDeclared || detail.Verification == modelgateway.CapabilityVerified {
+				supported = true
 			}
 		}
+		return supported
 	}
 	return false
 }
