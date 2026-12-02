@@ -144,3 +144,56 @@ func TestRunTaskStopsWhenToolRequiresApproval(t *testing.T) {
 		t.Fatalf("approval gate was bypassed: %#v", result)
 	}
 }
+
+
+func TestRunTaskResumesExactPendingToolCallAfterApproval(t *testing.T) {
+	policy := executionpolicy.Default()
+	policy.Mode = executionpolicy.ModeApproval
+	dir := t.TempDir()
+	registry := toolregistry.NewRegistry()
+	if err := builtintools.Register(registry); err != nil { t.Fatal(err) }
+	permissions, err := toolregistry.OpenPermissionStore(filepath.Join(dir, "permissions.json"))
+	if err != nil { t.Fatal(err) }
+	if err := permissions.SetAllowed("research-agent", "utility.calculator", true); err != nil { t.Fatal(err) }
+	audit, err := toolregistry.OpenAuditStore(filepath.Join(dir, "audit.jsonl"))
+	if err != nil { t.Fatal(err) }
+	toolService := toolregistry.NewService(registry, permissions, usageledger.New(), audit, func() executionpolicy.Policy { return policy })
+	t.Cleanup(func(){ _ = toolService.ServiceShutdown() })
+
+	generationCalls := 0
+	runtime := New(&fakeSkills{}, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		t.Fatal("text-only generation should not be used")
+		return providerservice.ChatGenerationResult{}
+	}, nil)
+	runtime.SetToolRuntime(toolService, func(_ context.Context, _, _ string, messages []modelgateway.Message, _ []modelgateway.ToolDefinition, consent bool) providerservice.ChatToolGenerationResult {
+		generationCalls++
+		if !consent { t.Fatal("continuation must preserve the original provider consent") }
+		if generationCalls == 1 {
+			return providerservice.ChatToolGenerationResult{Status: "generated", ToolCalls: []modelgateway.ToolCall{{
+				ID: "approval-call-1", Type: "function",
+				Function: modelgateway.ToolCallFunction{Name: "tool_utility_calculator", Arguments: `{"expression":"6 * 7"}`},
+			}}}
+		}
+		if len(messages) == 0 || messages[len(messages)-1].Role != modelgateway.RoleTool ||
+			messages[len(messages)-1].ToolCallID != "approval-call-1" ||
+			!strings.Contains(messages[len(messages)-1].Content, `"result":42`) {
+			t.Fatalf("original model conversation was not resumed with the approved tool result: %#v", messages)
+		}
+		return providerservice.ChatToolGenerationResult{Status: "generated", Text: "The approved calculation returned 42."}
+	})
+	input := validInput()
+	input.Consent = true
+	pending, err := runtime.RunTask(input)
+	if err != nil { t.Fatal(err) }
+	if pending.Status != "approval_required" || len(pending.ToolExecutions) != 1 {
+		t.Fatalf("expected pending approval, got %#v", pending)
+	}
+	resumed, err := runtime.ResumeToolTask(input.TaskID)
+	if err != nil { t.Fatal(err) }
+	if resumed.Status != "generated" || resumed.Output != "The approved calculation returned 42." || generationCalls != 2 {
+		t.Fatalf("task did not resume correctly: %#v; generation calls=%d", resumed, generationCalls)
+	}
+	if len(resumed.ToolExecutions) != 1 || resumed.ToolExecutions[0].Status != "completed" {
+		t.Fatalf("approved tool trace was not finalized: %#v", resumed.ToolExecutions)
+	}
+}
