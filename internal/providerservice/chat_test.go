@@ -36,7 +36,7 @@ func TestGenerateChatStreamForwardsProviderChunks(t *testing.T) {
 	if _,err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
 
 	var chunks []string
-	result := service.GenerateChatStream(context.Background(),"test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},true,func(chunk string) {
+	result := GenerateChatStream(service, context.Background(),"test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},true,func(chunk string) {
 		chunks = append(chunks,chunk)
 	})
 	if result.Status != "generated" || result.Text != "first second" {
@@ -71,7 +71,7 @@ func TestGenerateChatFallsBackWhenStreamingIsExplicitlyUnsupported(t *testing.T)
 	if _,err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
 
 	var chunks []string
-	result := service.GenerateChatStream(context.Background(),"test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},true,func(chunk string) {
+	result := GenerateChatStream(service, context.Background(),"test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},true,func(chunk string) {
 		chunks = append(chunks,chunk)
 	})
 	if result.Status != "generated" || result.Text != "ordinary response" {
