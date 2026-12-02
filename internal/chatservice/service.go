@@ -95,6 +95,20 @@ func (s *Service) DeleteConversation(id string) error {
 // SendMessage performs one explicit text-generation turn. The provider service
 // independently enforces execution policy, consent, and usage ceilings.
 func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, content string, consent bool) (SendMessageResult, error) {
+	return s.sendMessage(requestID, conversationID, providerID, modelID, content, consent, "", "")
+}
+
+// SendMessageAuto retries an Auto-routed request against the exact model shown
+// in the approval prompt, preventing consent from silently applying to a new
+// candidate if provider discovery changes between attempts.
+func (s *Service) SendMessageAuto(requestID, conversationID, pinnedProviderID, pinnedModelID, content string, consent bool) (SendMessageResult, error) {
+	if strings.TrimSpace(pinnedProviderID) == "" || strings.TrimSpace(pinnedModelID) == "" {
+		return SendMessageResult{}, errors.New("a pinned provider and model are required for approved automatic routing")
+	}
+	return s.sendMessage(requestID, conversationID, "", "", content, consent, pinnedProviderID, pinnedModelID)
+}
+
+func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, content string, consent bool, pinnedProviderID, pinnedModelID string) (SendMessageResult, error) {
 	requestID = strings.TrimSpace(requestID)
 	if requestID == "" || len(requestID) > 128 {
 		return SendMessageResult{}, errors.New("a valid request ID is required")
@@ -140,7 +154,7 @@ func (s *Service) SendMessage(requestID, conversationID, providerID, modelID, co
 	var generation providerservice.ChatGenerationResult
 	stream := func(chunk string) { s.emitStreamChunk(requestID, chunk) }
 	if autoRoute {
-		generation = providerservice.GenerateAutomaticChatStream(s.providers, ctx, routingPreference, history, consent, stream)
+		generation = providerservice.GenerateAutomaticChatStream(s.providers, ctx, routingPreference, history, consent, stream, pinnedProviderID, pinnedModelID)
 	} else {
 		generation = providerservice.GenerateChatStream(s.providers, ctx, providerID, modelID, history, consent, stream)
 	}
