@@ -77,6 +77,7 @@ func OpenPermissionStore(path string) (*PermissionStore, error) {
 }
 
 func (s *PermissionStore) Allowed(agentID, toolID string) (bool, error) {
+	agentID = strings.TrimSpace(agentID)
 	if s == nil {
 		return false, errors.New("tool permission store is unavailable")
 	}
@@ -97,6 +98,7 @@ func (s *PermissionStore) Allowed(agentID, toolID string) (bool, error) {
 }
 
 func (s *PermissionStore) List(agentID string) ([]string, error) {
+	agentID = strings.TrimSpace(agentID)
 	if s == nil {
 		return nil, errors.New("tool permission store is unavailable")
 	}
@@ -115,6 +117,7 @@ func (s *PermissionStore) List(agentID string) ([]string, error) {
 // SetAllowed stores an explicit allow-list grant. All tools are denied by
 // default, and revoking one agent never changes another agent's permissions.
 func (s *PermissionStore) SetAllowed(agentID, toolID string, allowed bool) error {
+	agentID = strings.TrimSpace(agentID)
 	if s == nil {
 		return errors.New("tool permission store is unavailable")
 	}
