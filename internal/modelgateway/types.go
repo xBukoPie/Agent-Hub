@@ -78,8 +78,39 @@ type Model struct {
 }
 
 type Message struct {
-	Role    MessageRole `json:"role"`
-	Content string      `json:"content"`
+	Role       MessageRole `json:"role"`
+	Content    string      `json:"content"`
+	Name       string      `json:"name,omitempty"`
+	ToolCallID string      `json:"toolCallId,omitempty"`
+	ToolCalls  []ToolCall  `json:"toolCalls,omitempty"`
+}
+
+type ToolDefinition struct {
+	Type     string         `json:"type"`
+	Function ToolFunction   `json:"function"`
+}
+
+type ToolFunction struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+type ToolCall struct {
+	ID       string           `json:"id"`
+	Type     string           `json:"type"`
+	Function ToolCallFunction `json:"function"`
+}
+
+type ToolCallFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// ToolCallingProvider is optional. Providers without this interface continue
+// to support ordinary text generation but are not advertised as tool-capable.
+type ToolCallingProvider interface {
+	GenerateWithTools(ctx context.Context, request GenerateRequest) (GenerateResponse, error)
 }
 
 type GenerateRequest struct {
@@ -87,6 +118,8 @@ type GenerateRequest struct {
 	Messages         []Message `json:"messages"`
 	Temperature      *float64  `json:"temperature,omitempty"`
 	MaxOutputTokens  *int      `json:"maxOutputTokens,omitempty"`
+	Tools            []ToolDefinition `json:"tools,omitempty"`
+	ToolChoice       string            `json:"toolChoice,omitempty"`
 }
 
 type TokenUsage struct {
@@ -97,6 +130,7 @@ type TokenUsage struct {
 type GenerateResponse struct {
 	Model ModelRef   `json:"model"`
 	Text  string     `json:"text"`
+	ToolCalls []ToolCall `json:"toolCalls,omitempty"`
 	Usage TokenUsage `json:"usage"`
 }
 
