@@ -1308,7 +1308,10 @@
         );
         if (!approved) return;
         chatMessages = [...previousMessages, pendingUserMessage];
-        result = await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, true);
+        // Bind approval to the exact provider/model presented in the confirmation.
+        const approvedProviderId = automaticRouting ? chosenProviderId : requestProviderId;
+        const approvedModelId = automaticRouting ? chosenModelId : requestModelId;
+        result = await sendChatMessage(requestId, activeConversationId, approvedProviderId, approvedModelId, value, true);
       }
       if (result.status !== 'generated') {
         if (result.partialText) {
