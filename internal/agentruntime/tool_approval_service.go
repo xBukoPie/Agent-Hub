@@ -18,6 +18,9 @@ func (s *ProfileTaskService) ApproveToolTask(taskID string) (TaskResult, error) 
 	s.mu.Unlock()
 	defer s.wg.Done()
 	taskID = strings.TrimSpace(taskID)
+	if !s.runtime.HasPendingToolApproval(taskID) {
+		return TaskResult{}, errors.New("no pending tool approval exists for this task")
+	}
 	if err := s.history.ResumeToolApproval(taskID); err != nil { return TaskResult{}, err }
 	result, runErr := s.runtime.ResumeToolTask(taskID)
 	if runErr != nil {
