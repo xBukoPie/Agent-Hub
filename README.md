@@ -25,7 +25,7 @@ A Windows-first desktop workspace for working with multiple AI models and agents
 
 The interface includes nine primary workspaces: Chat, Projects, Knowledge, Agents, Swarm, Integrations, Models, Activity, and Settings. Navigation, command search, sample project/agent views, and the monochrome charcoal theme are implemented.
 
-The chat and sample domain content remain illustrative. No model request, provider connection, agent execution, MCP/CLI operation, cloud sync, or knowledge indexing is implemented.
+Chat is connected to local conversation storage, configured providers, model selection, streaming where supported, policy checks, and usage accounting. The Projects, Knowledge, Swarm, and several sample agent/workspace views remain illustrative or incomplete; MCP/CLI execution, cloud sync, and knowledge indexing are not implied by the current UI.
 
 ### Backend foundation
 
@@ -62,6 +62,20 @@ The first concrete adapter is implemented under `internal/providers/openaicompat
 This adapter currently supports text-only, non-streaming chat completions. Tool calls, multimodal payloads, streaming, connection status checks, and Models UI integration remain future increments.
 
 See [Model Gateway Foundation](docs/model-gateway.md) for package boundaries, adapter configuration, supported API behavior, and deliberate non-goals.
+
+
+### Chat media attachments
+
+Agent Hub uses a local-first media asset store. Original audio/video bytes are kept outside SQLite; conversation messages retain validated asset references and metadata. The workspace media library lists reusable local assets without loading their bytes until needed. Reusing an asset does not duplicate its stored file, and removing it from a draft does not delete the library asset.
+
+- **Audio:** WAV and MP3 can be submitted through the OpenAI-compatible adapter only when the selected model explicitly declares audio input. The adapter validates the MIME/container and sends the original bytes using its `input_audio` payload. Cloudflare Workers AI does not currently accept audio attachments.
+- **Video:** MP4, MOV, WebM, and AVI containers are signature-checked, stored, previewed, and reusable locally. Video attachments cannot currently be submitted to any configured provider adapter; the composer blocks sending while a video is attached. No frame extraction, transcoding, or video analysis is implemented.
+- **Limits:** Up to four audio/video assets combined per message. Audio and video each have a separate 25 MiB per-file and combined-per-kind request limit. Images have their existing separate limits.
+- **Privacy and consent:** Media remains local until a user submits a supported request. Provider transfer is subject to the normal execution policy, cost approval, and selected provider/model.
+- **Playback:** Video playback depends on Windows WebView2 and installed codec support. A file may pass container validation and still fail to play on a particular system. Imported videos do not currently include caption tracks.
+- **Scope:** The library is workspace-wide, not project-specific. Projects do not yet have a persistence contract for project-owned media references.
+
+See [Model Gateway Foundation](docs/model-gateway.md), [Model Routing](docs/model-routing.md), and [Multimodal Orchestration Architecture](docs/multimodal-orchestration-architecture.md) for adapter and routing details.
 
 ## Development requirements
 
@@ -108,7 +122,7 @@ See [Model Gateway Foundation](docs/model-gateway.md) for credential storage bou
 
 The Models workspace now has a first functional provider manager backed by `internal/providerservice` and `internal/providerconfig`. It supports OpenAI-compatible provider definitions, credential-presence checks, enable/disable, removal, connection checks through `GET /models`, and explicit model discovery.
 
-Provider metadata is stored in `providers.json`; API keys remain in Windows Credential Manager. Connection results are session-local. Chat model selection, streaming, tool calls, multimodal requests, and non-OpenAI-compatible adapters are not connected yet.
+Provider metadata is stored in `providers.json`; API keys remain in Windows Credential Manager. Connection results are session-local. Chat uses the configured provider/model catalog; actual support still depends on the selected adapter and model.
 
 See [Model Gateway Foundation](docs/model-gateway.md) for current provider-management behavior and limitations.
 
