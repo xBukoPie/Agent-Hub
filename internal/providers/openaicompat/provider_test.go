@@ -92,6 +92,62 @@ func TestGenerateMapsChatCompletionAndUsage(t *testing.T) {
 	}
 }
 
+
+func TestGenerateStreamEmitsIncrementalChunksAndUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" || r.Method != http.MethodPost {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		var body struct {
+			Stream bool `json:"stream"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil { t.Fatalf("decode request: %v", err) }
+		if !body.Stream { t.Fatal("stream flag was not enabled") }
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, ok := w.(http.Flusher)
+		if !ok { t.Fatal("response writer does not support flushing") }
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n"))
+		flusher.Flush()
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":3}}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL+"/v1", staticKey("key"))
+	var chunks []string
+	response, err := provider.GenerateStream(context.Background(), modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID:"test", ID:"model-a"},
+		Messages: []modelgateway.Message{{Role:modelgateway.RoleUser, Content:"Hi"}},
+	}, func(chunk string) { chunks = append(chunks, chunk) })
+	if err != nil { t.Fatalf("GenerateStream() error = %v", err) }
+	if strings.Join(chunks, "") != "Hello world" || response.Text != "Hello world" {
+		t.Fatalf("chunks = %#v, response = %#v", chunks, response)
+	}
+	if response.Usage.InputTokens != 9 || response.Usage.OutputTokens != 3 {
+		t.Fatalf("usage = %#v", response.Usage)
+	}
+}
+
+func TestGenerateStreamAcceptsProviderThatReturnsOneShotJSON(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"content":"Complete response"}}],"usage":{"prompt_tokens":4,"completion_tokens":2}}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL, nil)
+	var chunks []string
+	response, err := provider.GenerateStream(context.Background(), modelgateway.GenerateRequest{
+		Model:modelgateway.ModelRef{ProviderID:"test",ID:"model-a"},
+		Messages:[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},
+	}, func(chunk string) { chunks = append(chunks,chunk) })
+	if err != nil { t.Fatalf("GenerateStream() error = %v",err) }
+	if response.Text != "Complete response" || len(chunks) != 1 || chunks[0] != response.Text {
+		t.Fatalf("chunks = %#v, response = %#v",chunks,response)
+	}
+}
+
 func TestGenerateSendsOptionalParameters(t *testing.T) {
 	temperature := 0.25
 	maxTokens := 128
