@@ -73,7 +73,7 @@ func (s *Service) UninstallSkill(agentID string, scope skills.Scope, skillName s
 
 	stageRoot := s.skillUpdateStageRoot(item)
 	var stageQuarantine string
-	if item.PendingUpdate != nil {
+	{
 		stageInfo, statErr := os.Lstat(stageRoot)
 		if statErr == nil {
 			if err := verifyRealDirectoryPath(root, filepath.Dir(stageRoot)); err != nil {
@@ -107,7 +107,7 @@ func (s *Service) UninstallSkill(agentID string, scope skills.Scope, skillName s
 		return cause
 	}
 
-	if item.PendingUpdate != nil {
+	{
 		if _, statErr := os.Lstat(stageRoot); statErr == nil {
 			stageQuarantine, err = quarantineManagedDirectory(filepath.Dir(stageRoot), stageRoot)
 			if err != nil {
