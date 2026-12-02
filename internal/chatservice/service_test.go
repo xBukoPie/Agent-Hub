@@ -85,7 +85,6 @@ func TestCancelMessageStopsActiveGeneration(t *testing.T) {
 
 
 func TestCancelStreamReturnsPartialTextWithoutSavingExchange(t *testing.T) {
-	started := make(chan struct{},1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" { http.NotFound(w,r); return }
 		w.Header().Set("Content-Type","text/event-stream")
@@ -93,7 +92,6 @@ func TestCancelStreamReturnsPartialTextWithoutSavingExchange(t *testing.T) {
 		if !ok { t.Fatal("response writer does not support flushing") }
 		_,_ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"partial answer\"}}]}\n\n"))
 		flusher.Flush()
-		started <- struct{}{}
 		<-r.Context().Done()
 	}))
 	defer server.Close()
@@ -106,7 +104,11 @@ func TestCancelStreamReturnsPartialTextWithoutSavingExchange(t *testing.T) {
 	if _,err := provider.SaveProvider(providerservice.SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
 	store,err := conversationstore.Open(filepath.Join(t.TempDir(),"conversations.db"))
 	if err != nil { t.Fatal(err) }
-	service := New(store,provider)
+	chunks := make(chan string,1)
+	service := New(store,provider,func(_ string,data any) {
+		payload,ok := data.(map[string]string)
+		if ok { chunks <- payload["chunk"] }
+	})
 
 	resultCh := make(chan SendMessageResult,1)
 	errCh := make(chan error,1)
@@ -116,9 +118,10 @@ func TestCancelStreamReturnsPartialTextWithoutSavingExchange(t *testing.T) {
 		errCh <- sendErr
 	}()
 	select {
-	case <-started:
+	case chunk := <-chunks:
+		if chunk != "partial answer" { t.Fatalf("first chunk = %q",chunk) }
 	case <-time.After(3*time.Second):
-		t.Fatal("first response chunk was not received")
+		t.Fatal("first response chunk was not received by the chat service")
 	}
 	if !service.CancelMessage("partial-cancel") { t.Fatal("active streaming request could not be cancelled") }
 	select {
