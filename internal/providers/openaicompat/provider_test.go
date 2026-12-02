@@ -291,7 +291,7 @@ func TestGenerateWithToolsSendsFunctionSchemasAndMapsToolCalls(t *testing.T) {
 			t.Fatalf("tool request mapping = %#v", request)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"tool_utility_calculator","arguments":"{\\"expression\\":\\"6 * 7\\"}"}}]}}],"usage":{"prompt_tokens":21,"completion_tokens":8}}`))
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"tool_utility_calculator","arguments":"{\"expression\":\"6 * 7\"}"}}]}}],"usage":{"prompt_tokens":21,"completion_tokens":8}}`))
 	}))
 	defer server.Close()
 
