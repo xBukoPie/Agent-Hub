@@ -47,19 +47,31 @@ type Metadata struct {
 	AllowedTools  []string          `json:"allowedTools,omitempty"`
 }
 
+// PendingUpdate records a validated package staged separately from the
+// installed skill. The staged directory is derived from the skill identity;
+// its contents are re-hashed before preview and apply.
+type PendingUpdate struct {
+	Metadata Metadata  `json:"metadata"`
+	Checksum string    `json:"checksum"`
+	Revision string    `json:"revision"`
+	StagedAt time.Time `json:"stagedAt"`
+}
+
 // InstalledSkill describes a skill package without embedding its files.
 // Root is a local package directory and must be checked before reading resources.
 type InstalledSkill struct {
-	Metadata    Metadata  `json:"metadata"`
-	Scope       Scope     `json:"scope"`
-	AgentID     string    `json:"agentId,omitempty"`
-	Root        string    `json:"root"`
-	Source      string    `json:"source,omitempty"`
-	Version     string    `json:"version,omitempty"`
-	Revision    string    `json:"revision,omitempty"`
-	Checksum    string    `json:"checksum,omitempty"`
-	Trust       TrustState `json:"trust"`
-	InstalledAt time.Time `json:"installedAt"`
+	Metadata      Metadata       `json:"metadata"`
+	Scope         Scope          `json:"scope"`
+	AgentID       string         `json:"agentId,omitempty"`
+	Root          string         `json:"root"`
+	Source        string         `json:"source,omitempty"`
+	Version       string         `json:"version,omitempty"`
+	Revision      string         `json:"revision,omitempty"`
+	Checksum      string         `json:"checksum,omitempty"`
+	Trust         TrustState     `json:"trust"`
+	InstalledAt   time.Time      `json:"installedAt"`
+	UpdatedAt     time.Time      `json:"updatedAt,omitempty"`
+	PendingUpdate *PendingUpdate `json:"pendingUpdate,omitempty"`
 }
 
 // AgentAssignments stores per-agent overrides. Global skills are enabled by
