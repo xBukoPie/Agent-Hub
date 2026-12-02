@@ -12,6 +12,11 @@ func (s *ProfileTaskService) ApproveToolTask(taskID string) (TaskResult, error) 
 	if s == nil || s.runtime == nil || s.history == nil {
 		return TaskResult{}, errors.New("profile task service is unavailable")
 	}
+	s.mu.Lock()
+	if s.closed { s.mu.Unlock(); return TaskResult{}, errors.New("profile task service is shutting down") }
+	s.wg.Add(1)
+	s.mu.Unlock()
+	defer s.wg.Done()
 	taskID = strings.TrimSpace(taskID)
 	if err := s.history.ResumeToolApproval(taskID); err != nil { return TaskResult{}, err }
 	result, runErr := s.runtime.ResumeToolTask(taskID)
@@ -40,6 +45,11 @@ func (s *ProfileTaskService) RejectToolTask(taskID string) (TaskResult, error) {
 	if s == nil || s.runtime == nil || s.history == nil {
 		return TaskResult{}, errors.New("profile task service is unavailable")
 	}
+	s.mu.Lock()
+	if s.closed { s.mu.Unlock(); return TaskResult{}, errors.New("profile task service is shutting down") }
+	s.wg.Add(1)
+	s.mu.Unlock()
+	defer s.wg.Done()
 	taskID = strings.TrimSpace(taskID)
 	if !s.runtime.RejectPendingToolTask(taskID) {
 		return TaskResult{}, errors.New("no pending tool approval exists for this task")
