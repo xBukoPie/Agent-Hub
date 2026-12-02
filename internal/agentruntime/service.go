@@ -80,6 +80,7 @@ type Service struct {
 	mu sync.Mutex
 	active map[string]context.CancelFunc
 	closed bool
+	wg sync.WaitGroup
 }
 
 func New(skillContext SkillContextPreparer, generate GenerateFunc, emit func(string, any)) *Service {
@@ -97,9 +98,15 @@ func (s *Service) ServiceShutdown() error {
 	if s == nil { return nil }
 	s.mu.Lock()
 	s.closed = true
-	for _, cancel := range s.active { cancel() }
-	s.active = make(map[string]context.CancelFunc)
+	cancels := make([]context.CancelFunc, 0, len(s.active))
+	for _, cancel := range s.active {
+		cancels = append(cancels, cancel)
+	}
 	s.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+	s.wg.Wait()
 	return nil
 }
 
@@ -128,12 +135,14 @@ func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 		return TaskResult{}, ErrTaskAlreadyRunning
 	}
 	s.active[input.TaskID] = cancel
+	s.wg.Add(1)
 	s.mu.Unlock()
 	defer func() {
 		cancel()
 		s.mu.Lock()
 		delete(s.active, input.TaskID)
 		s.mu.Unlock()
+		s.wg.Done()
 	}()
 
 	started := time.Now().UTC()
