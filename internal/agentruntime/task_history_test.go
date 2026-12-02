@@ -33,6 +33,7 @@ func TestTaskHistoryPersistsTaskResultAndEvents(t *testing.T) {
 		TaskID: record.TaskID, Status: "generated", Message: "done",
 		Output: "Comparison complete.", InputTokens: 21, OutputTokens: 13,
 		Skills: []SkillActivation{{Name: "research", Checksum: "sha256:abc"}},
+		ToolExecutions: []ToolExecutionSummary{{ToolID: "utility.calculator", ExecutionID: "execution-1", Status: "completed", DurationMillis: 2}},
 		StartedAt: time.Now().UTC().Add(-time.Second), FinishedAt: time.Now().UTC(),
 	}
 	if err := store.Finish(record.TaskID, result, nil); err != nil { t.Fatal(err) }
@@ -48,6 +49,9 @@ func TestTaskHistoryPersistsTaskResultAndEvents(t *testing.T) {
 	}
 	if len(got.Skills) != 1 || got.Skills[0].Checksum != "sha256:abc" {
 		t.Fatalf("skill provenance was not persisted: %#v", got.Skills)
+	}
+	if len(got.ToolExecutions) != 1 || got.ToolExecutions[0].ToolID != "utility.calculator" || got.ToolExecutions[0].Status != "completed" {
+		t.Fatalf("tool execution trace was not persisted: %#v", got.ToolExecutions)
 	}
 	if len(got.Events) != 2 || got.Events[0].Status != "running" || got.Events[1].Status != "completed" {
 		t.Fatalf("unexpected lifecycle events: %#v", got.Events)
