@@ -272,3 +272,48 @@ func TestRequestCancellationIsPropagated(t *testing.T) {
 		t.Fatal("ListModels() expected cancellation error")
 	}
 }
+
+func TestGenerateWithToolsSendsFunctionSchemasAndMapsToolCalls(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Tools []struct {
+				Type string `json:"type"`
+				Function struct {
+					Name string `json:"name"`
+					Parameters map[string]any `json:"parameters"`
+				} `json:"function"`
+			} `json:"tools"`
+			ToolChoice string `json:"tool_choice"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Fatal(err) }
+		if len(request.Tools) != 1 || request.Tools[0].Function.Name != "tool_utility_calculator" ||
+			request.ToolChoice != "auto" || request.Tools[0].Type != "function" {
+			t.Fatalf("tool request mapping = %#v", request)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"model-a","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"tool_utility_calculator","arguments":"{\\"expression\\":\\"6 * 7\\"}"}}]}}],"usage":{"prompt_tokens":21,"completion_tokens":8}}`))
+	}))
+	defer server.Close()
+
+	provider := newProvider(t, server.URL+"/v1", nil)
+	response, err := provider.GenerateWithTools(context.Background(), modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID: "test", ID: "model-a"},
+		Messages: []modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Calculate 6 * 7."}},
+		Tools: []modelgateway.ToolDefinition{{
+			Type: "function",
+			Function: modelgateway.ToolFunction{
+				Name: "tool_utility_calculator", Description: "Calculate arithmetic.",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"],"additionalProperties":false}`),
+			},
+		}},
+	})
+	if err != nil { t.Fatalf("GenerateWithTools() error = %v", err) }
+	if len(response.ToolCalls) != 1 || response.ToolCalls[0].ID != "call-1" ||
+		response.ToolCalls[0].Function.Name != "tool_utility_calculator" ||
+		response.ToolCalls[0].Function.Arguments != `{"expression":"6 * 7"}` {
+		t.Fatalf("tool calls = %#v", response.ToolCalls)
+	}
+	if response.Usage.InputTokens != 21 || response.Usage.OutputTokens != 8 {
+		t.Fatalf("usage = %#v", response.Usage)
+	}
+}
