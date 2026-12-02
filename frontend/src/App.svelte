@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Bot, Check, ChevronDown,
-    ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FolderKanban,
+    ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FileAudio, FolderKanban,
     GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings, Square,
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, deleteMediaAsset, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -77,6 +77,9 @@
   let composer = '';
   let selectedImages: ImageAttachment[] = [];
   let imageInput: HTMLInputElement | undefined;
+  let selectedAudioAssets: { asset: MediaAssetReference; previewURL: string }[] = [];
+  let audioInput: HTMLInputElement | undefined;
+  let audioSources: Record<string, string> = {};
   let imageReadBusy = false;
   let notice = '';
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1237,7 +1240,7 @@
       // Browser preview has no desktop event bridge; the normal backend check handles that mode.
     }
     void loadBackendState();
-    return () => { unsubscribe(); unsubscribeAgent(); };
+    return () => { unsubscribe(); unsubscribeAgent(); for (const source of Object.values(audioSources)) URL.revokeObjectURL(source); };
   });
 
   function showNotice(message: string) {
@@ -1263,8 +1266,21 @@
     searchTerm = '';
   }
 
+  function discardSelectedAudioAssets() {
+    const discarded = [...selectedAudioAssets];
+    selectedAudioAssets = [];
+    for (const item of discarded) {
+      URL.revokeObjectURL(item.previewURL);
+      const nextSources = { ...audioSources };
+      delete nextSources[item.asset.id];
+      audioSources = nextSources;
+      void deleteMediaAsset(item.asset.id).catch(() => {});
+    }
+  }
+
   function startNewChat() {
     if (chatBusy) return;
+    discardSelectedAudioAssets();
     activeConversationId = '';
     activeConversation = null;
     chatMessages = [];
@@ -1295,9 +1311,11 @@
     if (!backendAvailable || chatBusy) return;
     try {
       const conversation = await getConversation(id);
+      discardSelectedAudioAssets();
       activeConversation = conversation;
       activeConversationId = conversation.id;
       chatMessages = conversation.messages;
+      void hydrateConversationAudio(conversation.messages);
       selectedImages = [];
       chatError = '';
       if (selectedProviderId !== '__auto__') {
@@ -1319,6 +1337,7 @@
       activeConversation = null;
       chatMessages = [];
       selectedImages = [];
+      discardSelectedAudioAssets();
       conversations = await listConversations();
       showNotice('Conversation deleted from this device.');
     } catch (error) {
@@ -1354,6 +1373,146 @@
     : selectedProviderId === '__auto__'
       ? 'Local history · Auto will select a model with declared or verified image input'
       : 'Local history · Image input enabled for this model · Live provider streaming';
+
+  function modelDeclaresAudioInput(model: ProviderModel): boolean {
+    const details = model.capabilityDetails?.filter((detail) =>
+      detail.operation === 'audio-understanding' && detail.direction === 'input' && detail.modality === 'audio'
+    ) ?? [];
+    return details.some((detail) => detail.verification === 'declared' || detail.verification === 'verified') &&
+      !details.some((detail) => detail.verification === 'unsupported' || detail.verification === 'stale');
+  }
+
+  function providerSupportsAudioTransport(provider: ProviderInfo | undefined, mimeType: string): boolean {
+    if (!provider || !provider.enabled || provider.kind !== 'openai-compatible') return false;
+    return ['audio/wav', 'audio/wave', 'audio/x-wav', 'audio/mpeg'].includes(mimeType.toLowerCase());
+  }
+
+  function modelSupportsAudio(provider: ProviderInfo | undefined, model: ProviderModel | undefined, mimeType: string): boolean {
+    return providerSupportsAudioTransport(provider, mimeType) && !!model && modelDeclaresAudioInput(model);
+  }
+
+  function autoSupportsAudio(mimeType: string): boolean {
+    return providers.some((provider) =>
+      providerSupportsAudioTransport(provider, mimeType) &&
+      (providerModelsById[provider.id] ?? []).some((model) => modelSupportsAudio(provider, model, mimeType))
+    );
+  }
+
+  $: selectedAudioProvider = providers.find((provider) => provider.id === selectedProviderId);
+  $: selectedAudioModel = (providerModelsById[selectedProviderId] ?? []).find((model) => model.ref.id === selectedModelId);
+  $: audioAttachmentEnabled = selectedProviderId === '__auto__'
+    ? autoSupportsAudio('audio/wav') || autoSupportsAudio('audio/mpeg')
+    : modelSupportsAudio(selectedAudioProvider, selectedAudioModel, 'audio/wav') ||
+      modelSupportsAudio(selectedAudioProvider, selectedAudioModel, 'audio/mpeg');
+  $: audioAttachmentCaption = selectedProviderId === '__auto__'
+    ? (audioAttachmentEnabled ? 'Auto will select a model and adapter that support the original WAV/MP3 format' : 'No configured model and adapter currently declare WAV/MP3 audio input')
+    : (audioAttachmentEnabled ? 'Selected model and adapter support WAV/MP3 audio input' : 'Select an OpenAI-compatible model that declares audio input');
+  
+  function detectAudioMIME(data: ArrayBuffer): string {
+    const bytes = new Uint8Array(data);
+    if (bytes.length >= 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45) return 'audio/wav';
+    const hasID3 = bytes.length >= 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
+    const hasMPEGFrame = bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
+    if (hasID3 || hasMPEGFrame) return 'audio/mpeg';
+    throw new Error('Unsupported audio file. Select a valid WAV or MP3 file; file extensions alone are not accepted.');
+  }
+
+  function arrayBufferToBase64(data: ArrayBuffer): string {
+    const bytes = new Uint8Array(data);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+    }
+    return btoa(binary);
+  }
+
+  function createAudioObjectURL(base64Data: string, mimeType: string): string {
+    const binary = atob(base64Data);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mimeType });
+    return URL.createObjectURL(blob);
+  }
+
+  async function hydrateConversationAudio(messages: ConversationMessage[]) {
+    const references = messages.flatMap((message) => message.mediaAssets ?? []).filter((asset) => asset.kind === 'audio');
+    for (const asset of references) {
+      if (audioSources[asset.id]) continue;
+      try {
+        const stored = await getMediaAssetContent(asset.id);
+        const source = createAudioObjectURL(stored.data, stored.asset.mimeType || asset.mimeType);
+        audioSources = { ...audioSources, [asset.id]: source };
+      } catch {
+        // A missing local asset should not prevent the rest of the conversation from loading.
+      }
+    }
+  }
+
+  async function handleAudioSelection(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length) return;
+    if (!audioAttachmentEnabled) {
+      chatError = 'Choose Auto routing with a compatible audio model, or select a model and adapter that explicitly support audio input.';
+      return;
+    }
+    if (selectedAudioAssets.length + files.length > 4) {
+      chatError = 'Attach no more than 4 audio files per message.';
+      return;
+    }
+    const alreadySelectedBytes = selectedAudioAssets.reduce((total, item) => total + item.asset.sizeBytes, 0);
+    const incomingBytes = files.reduce((total, file) => total + file.size, 0);
+    if (alreadySelectedBytes + incomingBytes > 25 * 1024 * 1024) {
+      chatError = 'Combined audio attachment size must be 25 MiB or smaller.';
+      return;
+    }
+    imageReadBusy = true;
+    chatError = '';
+    const imported: { asset: MediaAssetReference; previewURL: string }[] = [];
+    try {
+      for (const file of files) {
+        if (file.size <= 0 || file.size > 25 * 1024 * 1024) {
+          throw new Error('Each audio file must be between 1 byte and 25 MiB.');
+        }
+        const data = await file.arrayBuffer();
+        const mimeType = detectAudioMIME(data);
+        const providerCanSend = selectedProviderId === '__auto__'
+          ? autoSupportsAudio(mimeType)
+          : modelSupportsAudio(selectedAudioProvider, selectedAudioModel, mimeType);
+        if (!providerCanSend) {
+          throw new Error('The selected routing option has no model and provider adapter supporting ' + mimeType + '. Choose another model or Auto routing.');
+        }
+        const asset = await importMediaAsset(file.name.slice(0, 180), mimeType, 'audio', arrayBufferToBase64(data));
+        const previewURL = URL.createObjectURL(file);
+        imported.push({ asset, previewURL });
+      }
+      selectedAudioAssets = [...selectedAudioAssets, ...imported];
+      for (const item of imported) audioSources = { ...audioSources, [item.asset.id]: item.previewURL };
+    } catch (error) {
+      for (const item of imported) {
+        URL.revokeObjectURL(item.previewURL);
+        void deleteMediaAsset(item.asset.id).catch(() => {});
+      }
+      chatError = error instanceof Error ? error.message : 'Could not attach the selected audio files.';
+    } finally {
+      imageReadBusy = false;
+    }
+  }
+
+  function removeSelectedAudio(id: string) {
+    const item = selectedAudioAssets.find((entry) => entry.asset.id === id);
+    if (!item) return;
+    selectedAudioAssets = selectedAudioAssets.filter((entry) => entry.asset.id !== id);
+    URL.revokeObjectURL(item.previewURL);
+    const nextSources = { ...audioSources };
+    delete nextSources[id];
+    audioSources = nextSources;
+    void deleteMediaAsset(id).catch((error) => showNotice(error instanceof Error ? error.message : 'Could not remove the local audio file.'));
+  }
 
   async function handleImageSelection(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -1405,7 +1564,7 @@
 
   async function submitDraft() {
     const value = composer.trim();
-    if ((!value && selectedImages.length === 0) || chatBusy || imageReadBusy) return;
+    if ((!value && selectedImages.length === 0 && selectedAudioAssets.length === 0) || chatBusy || imageReadBusy) return;
     if (!backendAvailable) {
       chatError = 'The desktop backend is unavailable. Chat cannot run in browser preview mode.';
       return;
@@ -1418,6 +1577,31 @@
     const requestProviderId = automaticRouting ? '' : selectedProviderId;
     const requestModelId = automaticRouting ? '' : selectedModelId;
     const requestAttachments = [...selectedImages];
+    const requestMediaAssets = selectedAudioAssets.map((item) => item.asset);
+    const hasImages = requestAttachments.length > 0;
+    const hasAudio = requestMediaAssets.length > 0;
+    const sendRequest = (consent: boolean, pinnedProviderId = '', pinnedModelId = '') => {
+      const providerId = automaticRouting ? '' : requestProviderId;
+      const modelId = automaticRouting ? '' : requestModelId;
+      if (hasImages && hasAudio) {
+        return automaticRouting
+          ? sendAutoChatMessageWithAttachmentsAndMediaAssets(requestId, activeConversationId, pinnedProviderId, pinnedModelId, value, requestAttachments, requestMediaAssets, consent)
+          : sendChatMessageWithAttachmentsAndMediaAssets(requestId, activeConversationId, providerId, modelId, value, requestAttachments, requestMediaAssets, consent);
+      }
+      if (hasImages) {
+        return automaticRouting
+          ? sendAutoChatMessageWithAttachments(requestId, activeConversationId, pinnedProviderId, pinnedModelId, value, requestAttachments, consent)
+          : sendChatMessageWithAttachments(requestId, activeConversationId, providerId, modelId, value, requestAttachments, consent);
+      }
+      if (hasAudio) {
+        return automaticRouting
+          ? sendAutoChatMessageWithMediaAssets(requestId, activeConversationId, pinnedProviderId, pinnedModelId, value, requestMediaAssets, consent)
+          : sendChatMessageWithMediaAssets(requestId, activeConversationId, providerId, modelId, value, requestMediaAssets, consent);
+      }
+      return automaticRouting
+        ? sendAutoChatMessage(requestId, activeConversationId, pinnedProviderId, pinnedModelId, value, consent)
+        : sendChatMessage(requestId, activeConversationId, providerId, modelId, value, consent);
+    };
     chatBusy = true;
     chatStreamStarted = false;
     chatError = '';
@@ -1429,15 +1613,12 @@
       role: 'user',
       content: value,
       attachments: requestAttachments,
+      mediaAssets: requestMediaAssets,
       createdAt: new Date().toISOString()
     };
     chatMessages = [...previousMessages, pendingUserMessage];
     try {
-      let result = requestAttachments.length > 0
-        ? automaticRouting
-          ? await sendAutoChatMessageWithAttachments(requestId, activeConversationId, '', '', value, requestAttachments, false)
-          : await sendChatMessageWithAttachments(requestId, activeConversationId, requestProviderId, requestModelId, value, requestAttachments, false)
-        : await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, false);
+      let result = await sendRequest(false);
       if (result.status === 'approval_required') {
         chatMessages = previousMessages;
         const chosenProviderId = result.selectedProviderId || requestProviderId;
@@ -1453,15 +1634,7 @@
         if (!approved) return;
         chatMessages = [...previousMessages, pendingUserMessage];
         // Bind approval to the exact provider/model presented in the confirmation.
-        if (automaticRouting) {
-          result = requestAttachments.length > 0
-            ? await sendAutoChatMessageWithAttachments(requestId, activeConversationId, chosenProviderId, chosenModelId, value, requestAttachments, true)
-            : await sendAutoChatMessage(requestId, activeConversationId, chosenProviderId, chosenModelId, value, true);
-        } else {
-          result = requestAttachments.length > 0
-            ? await sendChatMessageWithAttachments(requestId, activeConversationId, requestProviderId, requestModelId, value, requestAttachments, true)
-            : await sendChatMessage(requestId, activeConversationId, requestProviderId, requestModelId, value, true);
-        }
+        result = await sendRequest(true, chosenProviderId, chosenModelId);
       }
       if (result.status !== 'generated') {
         if (result.partialText) {
@@ -1487,8 +1660,10 @@
       activeConversation = result.conversation;
       activeConversationId = result.conversation.id;
       chatMessages = result.conversation.messages;
+      void hydrateConversationAudio(result.conversation.messages);
       composer = '';
       selectedImages = [];
+      selectedAudioAssets = [];
       conversations = await listConversations();
     } catch (error) {
       chatMessages = chatMessages.map((message) => message.id === 'stream-' + requestId
@@ -1688,6 +1863,20 @@
                         {/each}
                       </div>
                     {/if}
+                    {#if message.mediaAssets?.some((asset) => asset.kind === 'audio')}
+                      <div class="chat-message-audio">
+                        {#each message.mediaAssets.filter((asset) => asset.kind === 'audio') as asset}
+                          <div class="chat-message-audio-item">
+                            <span title={asset.name}><FileAudio size={14} /> {asset.name}</span>
+                            {#if audioSources[asset.id]}
+                              <audio controls preload="metadata" src={audioSources[asset.id]}></audio>
+                            {:else}
+                              <small>Local audio preview unavailable</small>
+                            {/if}
+                          </div>
+                        {/each}
+                      </div>
+                    {/if}
                     {#if message.content}<p>{message.content}</p>{/if}
                     {#if message.streaming}<small>STREAMING RESPONSE</small>{:else if message.incomplete}<small>INCOMPLETE · This response was not saved to conversation history</small>{:else if message.role === 'assistant' && (message.inputTokens || message.outputTokens)}<small>{message.inputTokens ?? 0} input · {message.outputTokens ?? 0} output tokens</small>{/if}
                   </article>
@@ -1737,18 +1926,32 @@
                   {/each}
                 </div>
               {/if}
+              {#if selectedAudioAssets.length > 0}
+                <div class="composer-audio-list">
+                  {#each selectedAudioAssets as item}
+                    <div class="composer-audio-item">
+                      <div class="composer-audio-heading"><FileAudio size={15} /><span title={item.asset.name}>{item.asset.name}</span><small>{(item.asset.sizeBytes / (1024 * 1024)).toFixed(1)} MB</small>
+                        <button type="button" aria-label="Remove {item.asset.name}" onclick={() => removeSelectedAudio(item.asset.id)} disabled={chatBusy}><X size={13} /></button>
+                      </div>
+                      <audio controls preload="metadata" src={item.previewURL}></audio>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
               <textarea bind:value={composer} rows="2" placeholder="Message Agent Hub..." aria-label="Message Agent Hub" disabled={chatBusy} onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submitDraft(); } }}></textarea>
               <div class="composer-footer">
                 <div class="composer-tools">
                   <input bind:this={imageInput} class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onchange={handleImageSelection} />
+                  <input bind:this={audioInput} class="visually-hidden" type="file" accept="audio/wav,audio/wave,audio/x-wav,audio/mpeg,.wav,.mp3" multiple onchange={handleAudioSelection} />
                   <button class="composer-tool" aria-label="Attach images" title={imageAttachmentEnabled ? 'Attach images (PNG, JPEG, WebP, GIF)' : 'Choose a model that declares image understanding'} disabled={chatBusy || imageReadBusy || !imageAttachmentEnabled} onclick={() => imageInput?.click()}><Paperclip size={16} /></button>
+                  <button class="composer-tool" aria-label="Attach audio" title={audioAttachmentCaption} disabled={chatBusy || imageReadBusy || !audioAttachmentEnabled} onclick={() => audioInput?.click()}><FileAudio size={16} /></button>
                   <span class="composer-tool-label muted-tool"><Plug size={15} /> Tools later</span>
                   <span class="composer-tool-label muted-tool"><Bot size={15} /> Agents later</span>
                 </div>
-                <button class="send-button" disabled={chatBusy ? !activeChatRequestId : (!composer.trim() && selectedImages.length === 0) || !backendAvailable || imageReadBusy} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
+                <button class="send-button" disabled={chatBusy ? !activeChatRequestId : (!composer.trim() && selectedImages.length === 0 && selectedAudioAssets.length === 0) || !backendAvailable || imageReadBusy} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
               </div>
             </div>
-            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? imageAttachmentCaption : 'Desktop backend required · Browser preview does not send requests'}</div>
+            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? imageAttachmentCaption + ' · ' + audioAttachmentCaption : 'Desktop backend required · Browser preview does not send requests'}</div>
           </div>
 
           <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Automatic or manual model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
