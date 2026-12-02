@@ -1,6 +1,14 @@
 package modelgateway
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrStreamingUnsupported indicates the endpoint explicitly rejected the
+// streaming mode before producing a completion. Callers may safely retry once
+// through the provider's ordinary generation method.
+var ErrStreamingUnsupported = errors.New("provider does not support streaming")
 
 type ProviderID string
 
