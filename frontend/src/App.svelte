@@ -1578,6 +1578,7 @@
     const requestModelId = automaticRouting ? '' : selectedModelId;
     const requestAttachments = [...selectedImages];
     const requestMediaAssets = selectedAudioAssets.map((item) => item.asset);
+    const requestId = crypto.randomUUID();
     const hasImages = requestAttachments.length > 0;
     const hasAudio = requestMediaAssets.length > 0;
     const sendRequest = (consent: boolean, pinnedProviderId = '', pinnedModelId = '') => {
@@ -1605,7 +1606,6 @@
     chatBusy = true;
     chatStreamStarted = false;
     chatError = '';
-    const requestId = crypto.randomUUID();
     activeChatRequestId = requestId;
     const previousMessages = chatMessages;
     const pendingUserMessage: ConversationMessage = {
