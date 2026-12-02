@@ -49,11 +49,11 @@ func TestServiceAuthorizesAndAuditsWithoutExecutingTool(t *testing.T) {
 	if err := audit.file.Sync(); err != nil { t.Fatal(err) }
 	data, err := os.ReadFile(filepath.Join(dir, "tool-audit.jsonl"))
 	if err != nil { t.Fatal(err) }
-	lines := 0
-	for _, char := range data { if char == '\n' { lines++ } }
-	if lines != 3 { t.Fatalf("expected three audit records, got %d: %s", lines, string(data)) }
-	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	lineCount := 0
+	for _, char := range data { if char == '\n' { lineCount++ } }
+	if lineCount != 3 { t.Fatalf("expected three audit records, got %d: %s", lineCount, string(data)) }
+	auditLines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
 	var last AuditRecord
-	if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(auditLines[len(auditLines)-1], &last); err != nil { t.Fatal(err) }
 	if last.Status != "authorized" { t.Fatalf("last audit event should be authorized: %#v", last) }
 }
