@@ -508,7 +508,33 @@ func (s *Service) generateChatStream(parent context.Context, providerID, modelID
 		response, err = streaming.GenerateStream(ctx, request, streamChunk)
 		if errors.Is(err, modelgateway.ErrStreamingUnsupported) && ctx.Err() == nil {
 			// The endpoint explicitly rejected stream mode before returning a
-			// completion, so one ordinary generation attempt is safe.
+			// completion. Account for that extra request and re-check the budget
+			// before issuing the ordinary generation request.
+			fallbackEstimateID, idErr := usageRecordID()
+			if idErr != nil {
+				result.Message = "Could not create a usage record for the non-streaming fallback."
+				return result
+			}
+			fallbackEstimate := usageledger.Record{
+				ID: fallbackEstimateID, OccurredAt: time.Now().UTC(),
+				ProviderID: providerID, ModelID: modelID,
+				Operation: "chat-stream-fallback", Source: usageledger.SourceEstimate,
+				Requests: 1, ExternalProvider: external, ExternalData: external,
+			}
+			fallbackDecision, decisionErr := s.ledger.Evaluate(policy, windowStart, windowEnd, fallbackEstimate)
+			if decisionErr != nil {
+				result.Message = "Could not evaluate fallback usage policy: " + safeError(decisionErr)
+				return result
+			}
+			if fallbackDecision.Blocked {
+				result.Status = "blocked"
+				result.Message = "Execution policy blocked the additional non-streaming fallback request: " + strings.Join(fallbackDecision.Reasons, ", ")
+				return result
+			}
+			if appendErr := s.ledger.Append(fallbackEstimate); appendErr != nil {
+				result.Message = "Could not record fallback usage; the fallback request was not sent: " + safeError(appendErr)
+				return result
+			}
 			response, err = adapter.Generate(ctx, request)
 		}
 	} else {
