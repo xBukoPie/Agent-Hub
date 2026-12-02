@@ -18,11 +18,13 @@ const maxAuditRecordBytes = 64 * 1024
 
 type AuditRecord struct {
 	ID         string    `json:"id"`
+	ExecutionID string   `json:"executionId,omitempty"`
 	AgentID    string    `json:"agentId"`
 	ToolID     string    `json:"toolId"`
 	InputSHA256 string   `json:"inputSha256"`
 	Status     string    `json:"status"`
 	Reasons    []string  `json:"reasons,omitempty"`
+	DurationMillis int64 `json:"durationMillis,omitempty"`
 	OccurredAt time.Time `json:"occurredAt"`
 }
 
