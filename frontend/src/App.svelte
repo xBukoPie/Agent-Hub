@@ -8,7 +8,7 @@
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -132,6 +132,10 @@
   let skillAgentId = 'agent-a';
   let skillError = '';
   let savingSkill = '';
+  let skillPreview: SkillPreview | null = null;
+  let loadedSkillInstructions: SkillInstructions | null = null;
+  let skillPreviewError = '';
+  let skillActionBusy = '';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -478,6 +482,66 @@
       skillError = error instanceof Error ? error.message : 'Could not update skill assignment.';
     } finally {
       savingSkill = '';
+    }
+  }
+
+  async function previewSkill(skill: InstalledSkill) {
+    if (!backendAvailable || skill.trust === 'blocked' || !skillAgentId.trim()) return;
+    const key = skill.scope + ':' + skill.agentId + ':' + skill.metadata.name;
+    skillActionBusy = key;
+    skillPreviewError = '';
+    loadedSkillInstructions = null;
+    try {
+      skillPreview = await previewSkillInstructions(skillAgentId.trim(), skill.scope, skill.metadata.name);
+    } catch (error) {
+      skillPreview = null;
+      skillPreviewError = error instanceof Error ? error.message : 'Could not preview skill instructions.';
+    } finally {
+      skillActionBusy = '';
+    }
+  }
+
+  async function reviewSkill() {
+    if (!skillPreview || !backendAvailable || skillActionBusy) return;
+    const key = skillPreview.scope + ':' + skillPreview.agentId + ':' + skillPreview.metadata.name;
+    skillActionBusy = key;
+    skillPreviewError = '';
+    try {
+      const reviewed = await markSkillReviewed(skillAgentId.trim(), skillPreview.scope, skillPreview.metadata.name, skillPreview.checksum);
+      skillPreview = { ...skillPreview, trust: reviewed.trust };
+      installedSkills = installedSkills.map((skill) =>
+        skill.scope === reviewed.scope && skill.agentId === reviewed.agentId && skill.metadata.name === reviewed.metadata.name
+          ? reviewed
+          : skill
+      );
+      showNotice('Skill package marked as reviewed.');
+    } catch (error) {
+      skillPreviewError = error instanceof Error ? error.message : 'Could not save skill review.';
+    } finally {
+      skillActionBusy = '';
+    }
+  }
+
+  async function verifyAndLoadSkill() {
+    if (!skillPreview || !backendAvailable || skillActionBusy) return;
+    const key = skillPreview.scope + ':' + skillPreview.agentId + ':' + skillPreview.metadata.name;
+    skillActionBusy = key;
+    skillPreviewError = '';
+    try {
+      loadedSkillInstructions = await loadSkillInstructions(skillAgentId.trim(), skillPreview.scope, skillPreview.metadata.name);
+      showNotice('Reviewed skill instructions loaded and package integrity verified.');
+    } catch (error) {
+      skillPreviewError = error instanceof Error ? error.message : 'Could not verify and load skill instructions.';
+      if (skillPreviewError.toLowerCase().includes('changed')) {
+        skillPreview = { ...skillPreview, trust: 'unreviewed' };
+        installedSkills = installedSkills.map((skill) =>
+          skill.scope === skillPreview?.scope && skill.agentId === skillPreview?.agentId && skill.metadata.name === skillPreview?.metadata.name
+            ? { ...skill, trust: 'unreviewed', checksum: '' }
+            : skill
+        );
+      }
+    } finally {
+      skillActionBusy = '';
     }
   }
 
@@ -1046,11 +1110,31 @@
                       {#if skill.scope === 'agent'}<small>Assigned to {skill.agentId}</small>{/if}
                     </div>
                     <label class="skill-toggle"><span>{enabled ? 'Enabled' : 'Disabled'}</span><input type="checkbox" checked={enabled} disabled={savingSkill !== '' || skill.trust === 'blocked'} onchange={(event) => void changeSkillAssignment(skill, event.currentTarget.checked)} /></label>
+                    <button class="subtle-button skill-preview-button" disabled={!!skillActionBusy || skill.trust === 'blocked'} onclick={() => void previewSkill(skill)}>{skillActionBusy === skill.scope + ':' + skill.agentId + ':' + skill.metadata.name ? 'Loading…' : 'Preview instructions'}</button>
                   </article>
                 {/each}
               </div>
             {/if}
-            <p class="skills-manager-footnote">This interface currently manages discovery and per-agent enablement only. Installation, instruction preview, trust review, resource loading, and execution will be added in later increments.</p>
+            {#if skillPreview}
+              <div class="skill-preview-panel">
+                <div class="skill-preview-heading">
+                  <div><span class="panel-kicker">SKILL INSTRUCTION PREVIEW</span><h3>{skillPreview.metadata.name}</h3><p>{skillPreview.metadata.description}</p></div>
+                  <button class="subtle-button" disabled={!!skillActionBusy} onclick={() => { skillPreview = null; loadedSkillInstructions = null; skillPreviewError = ''; }}>Close preview</button>
+                </div>
+                <div class="skill-preview-meta"><span>{skillPreview.scope === 'global' ? 'GLOBAL PACKAGE' : 'AGENT-LOCAL PACKAGE'}</span><span>TRUST: {skillPreview.trust.toUpperCase()}</span><span>SHA-256: {skillPreview.checksum.slice(0, 16)}…</span></div>
+                <pre class="skill-instructions">{skillPreview.instructions || '(This skill has no instruction body.)'}</pre>
+                <div class="skill-preview-actions">
+                  {#if skillPreview.trust === 'unreviewed'}
+                    <button class="primary-action" disabled={!!skillActionBusy} onclick={() => void reviewSkill()}>{skillActionBusy ? 'Verifying…' : 'I reviewed these instructions'}</button>
+                  {:else if skillPreview.trust === 'reviewed'}
+                    <button class="primary-action" disabled={!!skillActionBusy || !isSkillEnabled(installedSkills.find((skill) => skill.scope === skillPreview?.scope && skill.agentId === skillPreview?.agentId && skill.metadata.name === skillPreview?.metadata.name) ?? ({ metadata: skillPreview.metadata, scope: skillPreview.scope, agentId: skillPreview.agentId, trust: skillPreview.trust } as InstalledSkill))} onclick={() => void verifyAndLoadSkill()}>{skillActionBusy ? 'Verifying…' : 'Verify & load reviewed instructions'}</button>
+                  {/if}
+                  {#if loadedSkillInstructions}<span class="skill-loaded-status"><Check size={14} /> Package integrity verified. Instructions are loaded for inspection; no agent runtime has executed them.</span>{/if}
+                </div>
+              </div>
+            {/if}
+            {#if skillPreviewError}<p class="skills-error" role="alert">{skillPreviewError}</p>{/if}
+            <p class="skills-manager-footnote">Instruction preview is inert. Marking a skill reviewed records the exact package checksum. Loading requires an enabled assignment and a matching checksum. Scripts are never executed and declared tools never grant permissions.</p>
           </div>
         </section>
 
