@@ -149,3 +149,18 @@ func TestPersistentLedgerCreatesMissingParentDirectory(t *testing.T) {
 	}); err != nil { t.Fatal(err) }
 	if err := ledger.Close(); err != nil { t.Fatal(err) }
 }
+
+
+func TestEvaluateManualModeIsBlocked(t *testing.T) {
+	ledger := New()
+	policy := executionpolicy.Default()
+	policy.Mode = executionpolicy.ModeManual
+	decision, err := ledger.Evaluate(policy, time.Time{}, time.Time{}, Record{
+		ID: "proposal", OccurredAt: time.Now().UTC(), ProviderID: "p",
+		Operation: "model-test", Source: SourceEstimate, Requests: 1,
+	})
+	if err != nil { t.Fatal(err) }
+	if decision.Allowed || !decision.Blocked {
+		t.Fatalf("manual-mode decision = %#v, want blocked and not allowed", decision)
+	}
+}
