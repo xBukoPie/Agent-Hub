@@ -2056,7 +2056,7 @@
             </div>
           </div>
           <div class="provider-card capability-evidence-card">
-            <p class="model-catalog-note">Evidence comes only from real, user-requested agent tasks. It stores capability state and timestamps, not prompts or tool arguments. Clearing it does not change provider-owned declarations.</p>
+            <p class="model-catalog-note">These stored observations come only from real, user-requested agent tasks. They contain capability state and timestamps, not prompts or tool arguments. An observation is active only while the provider configuration and credential still match; Auto routing ignores older evidence. Clearing it does not change provider-owned declarations.</p>
             {#if capabilityEvidenceLoading && capabilityEvidence.length === 0}
               <div class="provider-empty compact-empty"><p>Loading local capability observations…</p></div>
             {:else if capabilityEvidence.length}
@@ -2067,7 +2067,7 @@
                     <div class="provider-model-identity"><strong>{capabilityEvidenceProviderName(evidence.providerId)}</strong><small>{evidence.modelId}</small></div>
                     <div class="provider-model-facts">
                       <span><small>Operation</small><strong>{evidence.detail.operation} · {evidence.detail.direction}</strong></span>
-                      <span><small>Observation</small><strong>{evidence.detail.verification === 'verified' ? 'Runtime verified' : 'Runtime unsupported'}</strong></span>
+                      <span><small>Recorded outcome</small><strong>{evidence.detail.verification === 'verified' ? 'Verified at observation' : 'Unsupported at observation'}</strong></span>
                       <span><small>Last observed</small><strong>{evidence.detail.lastObservedAt ? new Date(evidence.detail.lastObservedAt).toLocaleString() : 'Unknown'}</strong></span>
                     </div>
                     <div class="provider-model-actions"><button class="subtle-button danger-action" disabled={clearingCapabilityEvidence[evidenceKey]} onclick={() => void clearModelCapabilityEvidence(evidence)}>{clearingCapabilityEvidence[evidenceKey] ? 'Clearing…' : 'Clear evidence'}</button></div>
