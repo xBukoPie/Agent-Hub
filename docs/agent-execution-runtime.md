@@ -2,7 +2,7 @@
 
 ## First execution slice
 
-The runtime is a bounded, single-agent task turn. It is deliberately separate from ordinary chat and now supports a limited native tool loop. It does not provide a task graph, agent delegation, or swarm execution.
+The runtime is a bounded, single-agent task turn. It is deliberately separate from ordinary chat and supports a limited native tool loop. Multi-agent task graphs and orchestration are provided by the separate Swarm service, which routes every child through this profile-backed runtime.
 
 A task request supplies an agent ID/name/instructions, provider/model selection, task text, explicitly selected skill names, and the user's consent state. The runtime:
 
@@ -14,11 +14,21 @@ A task request supplies an agent ID/name/instructions, provider/model selection,
 
 When no tools are granted, or the selected provider adapter lacks native tool calling, the runtime explicitly tells the model that no tools are available. Otherwise, only granted tools are advertised. Model tool requests are validated and executed by the backend; the model cannot grant permissions or approve calls. If a call requires approval, the runtime retains the original model messages, exact pending call, one-time approval token, remaining calls, and completed tool summaries in memory. The frontend can approve or reject that pending call. Approval resumes the same conversation after the exact call is revalidated and executed; already completed calls are not replayed. A later approval gate pauses the same task again. The token is never sent to the frontend or persisted. The runtime must not claim a tool succeeded until its result is returned. It does not execute skill scripts or load skill resources.
 
+## Swarm orchestration
+
+The separate Swarm service supports reusable teams built from 1–6 existing agent profiles and validated task graphs containing up to 12 tasks. Definitions are persisted locally. Every task is assigned to a selected team member, and dependencies must reference valid task IDs without cycles.
+
+A run executes tasks sequentially in deterministic topological order. A child task is started through the profile-backed task service, so its provider/model policy, usage accounting, skills, explicit tool grants, exact-call approvals, audit trail, and cancellation behavior remain unchanged. Only outputs from declared direct dependencies are passed to a downstream task, and those outputs are explicitly marked as untrusted data. A failed, blocked, cancelled, or approval-required child prevents downstream tasks from starting. Completed child tasks are not replayed when a paused run is continued.
+
+The coordinator planner can use one selected team member's explicitly configured provider and model to propose a task graph from a user goal. The backend validates the returned JSON, task assignments, identifiers, dependency references, and graph structure. A generated proposal is not saved or executed automatically: the user must inspect and edit it in the task editor, save the definition, and separately start a run. Provider pricing, usage limits, and explicit consent remain enforced by the provider service. The planner does not grant tools or invent agent capabilities.
+
+Active runs are persisted separately from child task history. Unfinished runs are marked interrupted on application restart and are not automatically resumed. Parallel scheduling, shared writable memory between agents, and restart-safe provider continuation are not implemented.
+
 ## Current limitations
 
 - Agent profiles are persisted locally as versioned JSON records. The Agents page can create, edit, list, and delete profiles, manage per-agent tool grants, inspect execution traces, then launch a task by saved profile ID. The backend resolves identity, instructions, and skill assignments from the stored profile; callers cannot replace those fields. Provider/model overrides are optional, and the saved preference is used when an override is omitted. The raw runtime is not registered as a frontend-callable Wails service; task launches go through the profile-backed service.
 - Tool calling is currently supported only by the OpenAI-compatible adapter. Other adapters remain text-only and are not inference-probed to discover tool support.
-- The tool loop is capped at 3 provider rounds, 6 tool calls per task, 8 tool calls per response, 8 advertised tools, 32 KiB per argument object, and 120 seconds per task. Calls execute sequentially. There are no automatic retries, automatic model selection, task graphs, or agent delegation.
+- The tool loop is capped at 3 provider rounds, 6 tool calls per task, 8 tool calls per response, 8 advertised tools, 32 KiB per argument object, and 120 seconds per task. Calls execute sequentially. There are no automatic retries or automatic model selection within a single-agent task turn.
 - A model call is not permission. Tools are advertised only when the saved agent has an explicit grant. The execution service rechecks grants, global policy, usage ceilings, and audit requirements before running each handler. Approval is per exact tool call; the approval token remains backend-only and is one-time, five-minute, and bound to agent/tool/input. Rejection closes the task without invoking the handler. If policy or permissions change while approval is pending, the execution service rechecks them and can block the call.
 - Task history is persisted in a separate local SQLite database (`agent-tasks.db`) beside application settings. Records copy the task text, agent identity, provider/model, status, result or partial output, token counts, activated-skill provenance, and lifecycle timestamps/events. History is independent of profile storage, so profile edits/deletion do not remove past runs.
 - The Agents page lists task history in pages of 50, opens full task details and lifecycle events, and supports explicit per-record deletion. History reads do not contact providers. The store is protected with restrictive local file permissions and caps history at 1,000 records; users must delete older records before another task can be started at the limit.
@@ -29,6 +39,7 @@ When no tools are granted, or the selected provider adapter lacks native tool ca
 
 ## Next increments
 
-1. Add more narrowly scoped adapters only after their schemas, risk levels, permissions, accounting, and cancellation behavior are tested.
-2. Add multi-agent delegation only after single-agent tool calls, lifecycle auditing, cancellation, and usage enforcement are reliable.
-3. Consider encrypted, restart-safe continuation state only if a safe key-management design is available; raw approval tokens must never be persisted.
+1. Add more narrowly scoped tool adapters only after their schemas, risk levels, permissions, accounting, and cancellation behavior are tested.
+2. Add bounded parallel swarm scheduling only after concurrency limits, cancellation, approval handling, usage reservation, and recovery semantics are specified and tested.
+3. Consider isolated, read-only cross-agent context sharing before any shared writable workspace; dependency outputs must remain untrusted.
+4. Consider encrypted, restart-safe continuation state only if a safe key-management design is available; raw approval tokens must never be persisted.
