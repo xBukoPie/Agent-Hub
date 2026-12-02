@@ -73,6 +73,9 @@ func (s *Service) InstallSkillFromDirectory(sourcePath string, scope skills.Scop
 	if err := os.MkdirAll(targetParent, 0o700); err != nil {
 		return skills.InstalledSkill{}, fmt.Errorf("create skill installation directory: %w", err)
 	}
+	if err := verifyRealDirectoryPath(root, targetParent); err != nil {
+		return skills.InstalledSkill{}, err
+	}
 	target := filepath.Join(targetParent, name)
 	if _, err := os.Lstat(target); err == nil {
 		return skills.InstalledSkill{}, fmt.Errorf("skill %q is already installed in this scope", name)
@@ -210,4 +213,32 @@ func copySkillDirectory(source, destination string) error {
 		}
 		return nil
 	})
+}
+
+
+// verifyRealDirectoryPath checks every managed-store component after creation
+// so an existing symlink cannot redirect an installation outside the store.
+func verifyRealDirectoryPath(root, target string) error {
+	relative, err := filepath.Rel(root, target)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("%w: installation directory escapes managed store", skills.ErrUnsafeSkillPath)
+	}
+	current := root
+	paths := []string{root}
+	if relative != "." {
+		for _, segment := range strings.Split(relative, string(filepath.Separator)) {
+			current = filepath.Join(current, segment)
+			paths = append(paths, current)
+		}
+	}
+	for _, path := range paths {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return fmt.Errorf("inspect managed skill directory: %w", err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("%w: managed skill directory must not contain symlinks: %s", skills.ErrUnsafeSkillPath, path)
+		}
+	}
+	return nil
 }
