@@ -168,9 +168,12 @@ func (s *Store) Read(id string) (Asset, []byte, error) {
 		if err != nil { return nil, fmt.Errorf("read media asset metadata %q: %w", id, err) }
 		var asset Asset
 		if err := json.Unmarshal(encoded, &asset); err != nil { return nil, fmt.Errorf("decode media asset metadata %q: %w", id, err) }
-		if asset.ID != id || asset.OriginalName == "" || asset.MIMEType == "" ||
-			(asset.Kind != "audio" && asset.Kind != "video") || asset.SizeBytes <= 0 ||
-			asset.SizeBytes > s.maxBytes || len(asset.SHA256) != 64 || asset.CreatedAt.IsZero() {
+		digest, digestErr := hex.DecodeString(asset.SHA256)
+		if asset.ID != id || strings.TrimSpace(asset.OriginalName) == "" ||
+			(asset.Kind != "audio" && asset.Kind != "video") ||
+			!strings.HasPrefix(strings.ToLower(asset.MIMEType), asset.Kind+"/") ||
+			asset.SizeBytes <= 0 || asset.SizeBytes > s.maxBytes ||
+			digestErr != nil || len(digest) != 32 || asset.CreatedAt.IsZero() {
 			return nil, fmt.Errorf("media asset metadata %q is invalid", id)
 		}
 		info, err := os.Stat(s.dataPath(id))
