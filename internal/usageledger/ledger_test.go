@@ -3,6 +3,8 @@ package usageledger
 import (
 	"errors"
 	"os"
+	"fmt"
+	"sync"
 	"path/filepath"
 	"testing"
 	"time"
@@ -163,4 +165,64 @@ func TestEvaluateManualModeIsBlocked(t *testing.T) {
 	if decision.Allowed || !decision.Blocked {
 		t.Fatalf("manual-mode decision = %#v, want blocked and not allowed", decision)
 	}
+}
+
+func TestReserveEstimateDoesNotAppendBeforeApproval(t *testing.T) {
+	ledger := New()
+	policy := executionpolicy.Default()
+	proposed := Record{
+		ID: "tool-estimate-1", OccurredAt: time.Now().UTC(), ProviderID: "tool:example",
+		Operation: "tool:example", Source: SourceEstimate, Requests: 1,
+	}
+	decision, err := ledger.ReserveEstimate(policy, time.Time{}, time.Time{}, proposed, false)
+	if err != nil { t.Fatal(err) }
+	if decision.Allowed || !decision.ApprovalRequired {
+		t.Fatalf("expected approval-required reservation: %#v", decision)
+	}
+	totals, err := ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 0 {
+		t.Fatalf("unapproved reservation changed usage totals: %#v", totals)
+	}
+	decision, err = ledger.ReserveEstimate(policy, time.Time{}, time.Time{}, proposed, true)
+	if err != nil { t.Fatal(err) }
+	if !decision.Allowed { t.Fatalf("approved reservation was not accepted: %#v", decision) }
+	totals, err = ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 1 { t.Fatalf("expected one reserved request, got %#v", totals) }
+}
+
+func TestConcurrentReservationsCannotExceedRequestBudget(t *testing.T) {
+	ledger := New()
+	policy := executionpolicy.Default()
+	policy.RequireApprovalForUnknownCost = false
+	policy.BudgetWindow = executionpolicy.WindowLifetime
+	policy.MaxRequests = 1
+	const callers = 24
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	accepted := 0
+	now := time.Now().UTC()
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			decision, err := ledger.ReserveEstimate(policy, time.Time{}, time.Time{}, Record{
+				ID: fmt.Sprintf("tool-estimate-%d", index), OccurredAt: now,
+				ProviderID: "tool:example", Operation: "tool:example",
+				Source: SourceEstimate, Requests: 1, Cost: &Cost{Amount: 0, Unit: "USD"},
+			}, true)
+			if err != nil { t.Errorf("reserve: %v", err); return }
+			if decision.Allowed {
+				mu.Lock()
+				accepted++
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if accepted != 1 { t.Fatalf("accepted %d concurrent reservations; want exactly 1", accepted) }
+	totals, err := ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 1 { t.Fatalf("request budget was exceeded: %#v", totals) }
 }
