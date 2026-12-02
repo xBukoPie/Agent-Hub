@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -61,7 +62,7 @@ func (s *Service) InstallSkillFromDirectory(sourcePath string, scope skills.Scop
 	// Never import from inside the managed store: that can cause recursive or
 	// self-overwriting copies and makes provenance ambiguous.
 	relativeSource, err := filepath.Rel(root, source)
-	if err == nil && relativeSource != ".." && !strings.HasPrefix(relativeSource, ".."+string(filepath.Separator)) && relativeSource != "." {
+	if err == nil && relativeSource != ".." && !strings.HasPrefix(relativeSource, ".."+string(filepath.Separator)) && relativeSource == "." || (relativeSource != ".." && !strings.HasPrefix(relativeSource, ".."+string(filepath.Separator))) {
 		return skills.InstalledSkill{}, fmt.Errorf("%w: source must be outside the managed skill store", skills.ErrUnsafeSkillPath)
 	}
 
@@ -101,7 +102,7 @@ func (s *Service) InstallSkillFromDirectory(sourcePath string, scope skills.Scop
 	if err != nil {
 		return skills.InstalledSkill{}, fmt.Errorf("verify staged skill package: %w", err)
 	}
-	if stagedChecksum != sourceChecksum || stagedMetadata != metadata {
+	if stagedChecksum != sourceChecksum || !reflect.DeepEqual(stagedMetadata, metadata) {
 		return skills.InstalledSkill{}, errors.New("source skill package changed during installation; nothing was installed")
 	}
 	if err := os.Rename(staging, target); err != nil {
@@ -109,7 +110,7 @@ func (s *Service) InstallSkillFromDirectory(sourcePath string, scope skills.Scop
 	}
 
 	installedMetadata, _, installedChecksum, err := skills.LoadSkillPackage(target, name)
-	if err != nil || installedChecksum != sourceChecksum || installedMetadata != metadata {
+	if err != nil || installedChecksum != sourceChecksum || !reflect.DeepEqual(installedMetadata, metadata) {
 		_ = os.RemoveAll(target)
 		if err != nil {
 			return skills.InstalledSkill{}, fmt.Errorf("verify installed skill package: %w", err)
