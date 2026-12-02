@@ -1,0 +1,150 @@
+package agentruntime
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/xBukoPie/Agent-Hub/internal/builtintools"
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
+	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
+	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
+)
+
+func newCalculatorToolService(t *testing.T) *toolregistry.Service {
+	t.Helper()
+	registry := toolregistry.NewRegistry()
+	if err := builtintools.Register(registry); err != nil { t.Fatal(err) }
+	dir := t.TempDir()
+	permissions, err := toolregistry.OpenPermissionStore(filepath.Join(dir, "permissions.json"))
+	if err != nil { t.Fatal(err) }
+	audit, err := toolregistry.OpenAuditStore(filepath.Join(dir, "audit.jsonl"))
+	if err != nil { t.Fatal(err) }
+	service := toolregistry.NewService(registry, permissions, usageledger.New(), audit, executionpolicy.Default)
+	t.Cleanup(func(){ _ = service.ServiceShutdown() })
+	return service
+}
+
+func TestRunTaskExecutesGrantedNativeToolAndContinuesModelTurn(t *testing.T) {
+	toolService := newCalculatorToolService(t)
+	if err := toolService.SetAgentToolPermission("research-agent", "utility.calculator", true); err != nil { t.Fatal(err) }
+	generationCalls := 0
+	runtime := New(&fakeSkills{}, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		t.Fatal("text-only generation should not be used when a permitted native tool is available")
+		return providerservice.ChatGenerationResult{}
+	}, nil)
+	runtime.SetToolRuntime(toolService, func(_ context.Context, providerID, modelID string, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool) providerservice.ChatToolGenerationResult {
+		generationCalls++
+		if providerID != "provider-a" || modelID != "model-a" || !consent { t.Fatalf("unexpected generation target or consent: %s/%s/%v", providerID, modelID, consent) }
+		if len(tools) != 1 || tools[0].Function.Name != "tool_utility_calculator" {
+			t.Fatalf("permitted tool schema not supplied: %#v", tools)
+		}
+		if generationCalls == 1 {
+			return providerservice.ChatToolGenerationResult{
+				Status: "generated",
+				ToolCalls: []modelgateway.ToolCall{{
+					ID: "call-1", Type: "function",
+					Function: modelgateway.ToolCallFunction{
+						Name: "tool_utility_calculator", Arguments: `{"expression":"6 * 7"}`,
+					},
+				}},
+			}
+		}
+		if len(messages) < 4 || messages[len(messages)-1].Role != modelgateway.RoleTool ||
+			messages[len(messages)-1].ToolCallID != "call-1" ||
+			!strings.Contains(messages[len(messages)-1].Content, `"result":42`) {
+			t.Fatalf("tool result was not returned to the model: %#v", messages)
+		}
+		return providerservice.ChatToolGenerationResult{Status: "generated", Text: "The result is 42."}
+	})
+	result, err := runtime.RunTask(validInput())
+	if err != nil { t.Fatal(err) }
+	if result.Status != "generated" || result.Output != "The result is 42." || generationCalls != 2 {
+		t.Fatalf("task result = %#v; generation calls = %d", result, generationCalls)
+	}
+	if len(result.ToolExecutions) != 1 || result.ToolExecutions[0].ToolID != "utility.calculator" ||
+		result.ToolExecutions[0].Status != "completed" {
+		t.Fatalf("tool execution trace = %#v", result.ToolExecutions)
+	}
+}
+
+func TestRunTaskDoesNotAdvertiseToolsWithoutExplicitAgentGrant(t *testing.T) {
+	toolService := newCalculatorToolService(t)
+	toolGeneratorCalled := false
+	textGeneratorCalled := false
+	runtime := New(&fakeSkills{}, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		textGeneratorCalled = true
+		return providerservice.ChatGenerationResult{Status: "generated", Text: "No tools were available."}
+	}, nil)
+	runtime.SetToolRuntime(toolService, func(context.Context, string, string, []modelgateway.Message, []modelgateway.ToolDefinition, bool) providerservice.ChatToolGenerationResult {
+		toolGeneratorCalled = true
+		return providerservice.ChatToolGenerationResult{Status: "generated", Text: "unexpected"}
+	})
+	result, err := runtime.RunTask(validInput())
+	if err != nil { t.Fatal(err) }
+	if result.Status != "generated" || !textGeneratorCalled || toolGeneratorCalled {
+		t.Fatalf("ungranted tool was advertised: result=%#v text=%v tool=%v", result, textGeneratorCalled, toolGeneratorCalled)
+	}
+}
+
+func TestRunTaskRejectsModelRequestedToolOutsideGrantedCatalog(t *testing.T) {
+	toolService := newCalculatorToolService(t)
+	if err := toolService.SetAgentToolPermission("research-agent", "utility.calculator", true); err != nil { t.Fatal(err) }
+	runtime := New(&fakeSkills{}, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		t.Fatal("text generation should not run after an invalid tool request")
+		return providerservice.ChatGenerationResult{}
+	}, nil)
+	runtime.SetToolRuntime(toolService, func(context.Context, string, string, []modelgateway.Message, []modelgateway.ToolDefinition, bool) providerservice.ChatToolGenerationResult {
+		return providerservice.ChatToolGenerationResult{Status: "generated", ToolCalls: []modelgateway.ToolCall{{
+			ID: "call-unknown", Type: "function",
+			Function: modelgateway.ToolCallFunction{Name: "tool_shell_exec", Arguments: `{"command":"whoami"}`},
+		}}}
+	})
+	result, err := runtime.RunTask(validInput())
+	if err != nil { t.Fatal(err) }
+	if result.Status != "blocked" || !strings.Contains(result.Message, "not permitted") || len(result.ToolExecutions) != 0 {
+		t.Fatalf("unapproved model tool request was not blocked: %#v", result)
+	}
+}
+
+func TestRunTaskStopsWhenToolRequiresApproval(t *testing.T) {
+	toolService := newCalculatorToolService(t)
+	if err := toolService.SetAgentToolPermission("research-agent", "utility.calculator", true); err != nil { t.Fatal(err) }
+	policy := executionpolicy.Default()
+	policy.Mode = executionpolicy.ModeApproval
+	// A calculator is read-only, but approval mode requires explicit approval.
+	dir := t.TempDir()
+	registry := toolregistry.NewRegistry()
+	if err := builtintools.Register(registry); err != nil { t.Fatal(err) }
+	permissions, err := toolregistry.OpenPermissionStore(filepath.Join(dir, "permissions.json"))
+	if err != nil { t.Fatal(err) }
+	if err := permissions.SetAllowed("research-agent", "utility.calculator", true); err != nil { t.Fatal(err) }
+	audit, err := toolregistry.OpenAuditStore(filepath.Join(dir, "audit.jsonl"))
+	if err != nil { t.Fatal(err) }
+	approvedService := toolregistry.NewService(registry, permissions, usageledger.New(), audit, func() executionpolicy.Policy { return policy })
+	t.Cleanup(func(){ _ = approvedService.ServiceShutdown() })
+
+	runtime := New(&fakeSkills{}, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		t.Fatal("text-only generation should not run")
+		return providerservice.ChatGenerationResult{}
+	}, nil)
+	runtime.SetToolRuntime(approvedService, func(context.Context, string, string, []modelgateway.Message, []modelgateway.ToolDefinition, bool) providerservice.ChatToolGenerationResult {
+		return providerservice.ChatToolGenerationResult{Status: "generated", ToolCalls: []modelgateway.ToolCall{{
+			ID: "call-approval", Type: "function",
+			Function: modelgateway.ToolCallFunction{Name: "tool_utility_calculator", Arguments: `{"expression":"2 + 2"}`},
+		}}}
+	})
+	result, err := runtime.RunTask(validInput())
+	if err != nil { t.Fatal(err) }
+	if result.Status != "approval_required" || len(result.ToolExecutions) != 1 ||
+		result.ToolExecutions[0].Status != "approval_required" {
+		t.Fatalf("approval gate was bypassed: %#v", result)
+	}
+	_ = json.Valid
+	_ = skillservice.AgentSkillContext{}
+}
