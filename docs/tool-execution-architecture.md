@@ -19,6 +19,19 @@ Each registered tool has:
 
 Registration rejects duplicate IDs, invalid metadata, invalid schemas, missing validators/handlers, and invalid cost estimates. Runtime input rejects non-object JSON, unknown fields, malformed JSON, trailing JSON values, and payloads larger than 1 MiB. The typed validation callback remains responsible for required fields and domain-specific constraints; the advertised JSON schema is not treated as a substitute for runtime validation. Tool registration is compiled application code only; skills and model output cannot add handlers. Handlers are not sandboxed. The invocation layer enforces a context deadline and cancellation signal, but Go cannot forcibly terminate an in-process handler that ignores its context.
 
+## First built-in adapter
+
+The first production adapter is `utility.calculator`:
+
+- Evaluates basic arithmetic locally: parentheses, unary signs, addition, subtraction, multiplication, and division.
+- Accepts one expression string, limited to 512 bytes and 64 nested parenthesis levels.
+- Rejects malformed expressions, unsupported characters/operators, division by zero, non-finite values, and numeric overflow.
+- Uses a one-second execution timeout and an explicit zero-USD usage estimate.
+- Declares read-only risk and no external service/data access.
+- Performs no filesystem, network, process, or provider operations.
+
+The calculator is deterministic and intentionally narrow. It is a first adapter for exercising the registry and invocation lifecycle, not evidence that the model-facing tool-call protocol is ready. The tool remains denied to every agent until that agent receives an explicit permission grant. Global policy, usage accounting, and the execution audit still apply.
+
 ## Per-agent permissions
 
 Permissions are stored separately from agent profiles in `tool-permissions.json`.
@@ -60,6 +73,6 @@ Approval uses a random, in-memory, one-time token bound to the agent ID, tool ID
 
 Usage is reserved before the handler starts. Provider chat and explicit model-test requests also use the same atomic reservation method. The ledger reservation performs the budget evaluation and append under one ledger lock, preventing concurrent reservations from passing the same request/token/cost ceiling. Handler compute time is recorded as an actual usage event. A cancellation or timeout is delivered through Go's context; handlers must cooperate by observing `ctx.Done()`. In-process Go handlers cannot be forcibly terminated safely, so a handler that ignores its context can continue running. Output is capped at 1 MiB, input at 1 MiB, active executions at 16, and each registered timeout is limited to 120 seconds.
 
-The registry currently has no production tool adapters registered. The invocation path is exercised by backend tests only; the agent prompt must continue to state that no tools are available until production adapters and the model-facing tool loop are added.
+The registry now contains one production adapter, `utility.calculator`. It is visible through tool discovery but remains denied to every agent by default. The invocation path can be exercised directly through the backend service, but the model-facing tool-call protocol and bounded plan/execute/observe loop are not implemented yet. Until that protocol exists, the agent runtime must not claim that it can autonomously call the calculator.
 
-This is deliberate: the invocation boundary now exists, but no tool is yet exposed to an agent. The next increment should register and test the first narrowly scoped, low-risk built-in adapter, then add the model-facing tool-call protocol without introducing autonomous planning. A bounded plan/execute/observe loop should come only after the adapter and invocation lifecycle are tested.
+This is deliberate: the first adapter validates the boundary without granting agents broad system access. The next increment should add a bounded model-facing tool-call protocol, including strict call-count/argument limits and permission-aware execution, before introducing autonomous planning or multi-agent delegation.
