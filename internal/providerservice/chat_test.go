@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,36 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
+
+
+func TestGenerateChatStreamForwardsProviderChunks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" { http.NotFound(w,r); return }
+		w.Header().Set("Content-Type","text/event-stream")
+		_,_ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"first \"}}]}\n\n"))
+		_,_ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"second\"}}]}\n\n"))
+		_,_ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	service := NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(),"providers.json")),
+		memoryCredentials{},nil,usageledger.New(),executionpolicy.Default(),
+	)
+	if err := service.ServiceStartup(context.Background(),application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _,err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+
+	var chunks []string
+	result := service.GenerateChatStream(context.Background(),"test","model-a",[]modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Hi"}},true,func(chunk string) {
+		chunks = append(chunks,chunk)
+	})
+	if result.Status != "generated" || result.Text != "first second" {
+		t.Fatalf("result = %#v",result)
+	}
+	if strings.Join(chunks,"") != result.Text || len(chunks) != 2 {
+		t.Fatalf("chunks = %#v, result = %#v",chunks,result)
+	}
+}
 
 func TestGenerateChatRequiresApprovalBeforeSendingUnknownCostRequest(t *testing.T) {
 	requests := 0
