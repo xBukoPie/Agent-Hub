@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net"
 	"net/url"
 	"sort"
 	"strings"
@@ -358,6 +359,158 @@ func (s *Service) ListProviderModels(providerID string) ([]modelgateway.Model,er
 	adapter,err:=s.adapter(provider)
 	if err!=nil { return nil,err }
 	return s.discoverModels(context.Background(),adapter)
+}
+
+type ChatGenerationResult struct {
+	Status string `json:"status"`
+	Message string `json:"message"`
+	Text string `json:"text,omitempty"`
+	InputTokens int `json:"inputTokens,omitempty"`
+	OutputTokens int `json:"outputTokens,omitempty"`
+}
+
+// GenerateChat executes one text-chat request after enforcing the same policy
+// and usage controls used by model tests. It never selects a fallback model.
+func (s *Service) GenerateChat(providerID, modelID string, messages []modelgateway.Message, consent bool) ChatGenerationResult {
+	result := ChatGenerationResult{Status:"error"}
+	if strings.TrimSpace(modelID) == "" || len(messages) == 0 {
+		result.Message = "A model and at least one message are required."
+		return result
+	}
+	if len(messages) > 101 {
+		result.Message = "This conversation is too long for the initial chat runtime. Start a new conversation or shorten its history."
+		return result
+	}
+	inputBytes := 0
+	for _, message := range messages {
+		if strings.TrimSpace(message.Content) == "" || len(message.Content) > 1_000_000 {
+			result.Message = "A message is empty or exceeds the supported size."
+			return result
+		}
+		inputBytes += len(message.Content)
+		if inputBytes > 4_000_000 {
+			result.Message = "Conversation context exceeds the 4 MB request limit."
+			return result
+		}
+	}
+	provider, ok := s.get(providerID)
+	if !ok {
+		result.Status = "not_found"
+		result.Message = "Provider not found."
+		return result
+	}
+	if !provider.Enabled {
+		result.Status = "blocked"
+		result.Message = "The selected provider is disabled."
+		return result
+	}
+	adapter, err := s.adapter(provider)
+	if err != nil {
+		result.Message = safeError(err)
+		return result
+	}
+
+	s.executionMu.Lock()
+	defer s.executionMu.Unlock()
+
+	inputEstimate := (inputBytes + 3) / 4
+	if inputEstimate < 1 { inputEstimate = 1 }
+	const maxOutputTokens = 1024
+	estimateID, err := usageRecordID()
+	if err != nil {
+		result.Message = "Could not create a usage record ID."
+		return result
+	}
+	now := time.Now().UTC()
+	external := providerUsesExternalService(provider)
+	estimate := usageledger.Record{
+		ID: estimateID, OccurredAt: now, ProviderID: providerID, ModelID: modelID,
+		Operation: "chat", Source: usageledger.SourceEstimate, Requests: 1,
+		InputTokens: int64(inputEstimate), OutputTokens: maxOutputTokens,
+		ExternalProvider: external, ExternalData: external,
+	}
+	policy := s.GetExecutionPolicy()
+	windowStart, windowEnd, _, windowErr := usageWindowBounds(string(policy.BudgetWindow), now)
+	if windowErr != nil {
+		result.Message = "Could not resolve usage budget window: " + safeError(windowErr)
+		return result
+	}
+	decision, err := s.ledger.Evaluate(policy, windowStart, windowEnd, estimate)
+	if err != nil {
+		result.Message = "Could not evaluate execution policy: " + safeError(err)
+		return result
+	}
+	if decision.Blocked {
+		result.Status = "blocked"
+		result.Message = "Execution policy blocked this request: " + strings.Join(decision.Reasons, ", ")
+		return result
+	}
+	if decision.ApprovalRequired && !consent {
+		result.Status = "approval_required"
+		result.Message = "This request requires approval before it is sent to the selected provider. Pricing or data handling may be unknown."
+		return result
+	}
+	if err := s.ledger.Append(estimate); err != nil {
+		result.Message = "Could not record estimated usage; the request was not sent: " + safeError(err)
+		return result
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	maxTokens := maxOutputTokens
+	response, err := adapter.Generate(ctx, modelgateway.GenerateRequest{
+		Model: modelgateway.ModelRef{ProviderID:modelgateway.ProviderID(providerID),ID:modelID},
+		Messages: messages,
+		MaxOutputTokens: &maxTokens,
+	})
+	if err != nil {
+		result.Message = safeError(err)
+		return result
+	}
+	if strings.TrimSpace(response.Text) == "" {
+		result.Message = "The provider returned an empty response."
+		return result
+	}
+	if response.Usage.InputTokens > 0 || response.Usage.OutputTokens > 0 {
+		actualID, idErr := usageRecordID()
+		if idErr == nil {
+			actual := usageledger.Record{
+				ID:actualID,SupersedesID:estimateID,OccurredAt:time.Now().UTC(),
+				ProviderID:providerID,ModelID:modelID,Operation:"chat",Source:usageledger.SourceActual,
+				Requests:1,InputTokens:int64(response.Usage.InputTokens),OutputTokens:int64(response.Usage.OutputTokens),
+				ExternalProvider:external,ExternalData:external,
+			}
+			if appendErr := s.ledger.Append(actual); appendErr != nil && s.logger != nil {
+				s.logger.Error("failed to record actual chat usage","provider_id",providerID,"model_id",modelID,"error",appendErr)
+			}
+		} else if s.logger != nil {
+			s.logger.Error("failed to create actual chat usage record ID","provider_id",providerID,"error",idErr)
+		}
+	}
+	result.Status = "generated"
+	result.Message = "Generation completed."
+	result.Text = response.Text
+	result.InputTokens = response.Usage.InputTokens
+	result.OutputTokens = response.Usage.OutputTokens
+	return result
+}
+
+func providerUsesExternalService(provider providerconfig.Provider) bool {
+	if provider.EffectiveKind() == providerconfig.KindCloudflareWorkersAI {
+		return true
+	}
+	config, ok := provider.EffectiveOpenAICompatible()
+	if !ok { return true }
+	parsed, err := url.Parse(config.BaseURL)
+	if err != nil { return true }
+	host := strings.ToLower(parsed.Hostname())
+	if host == "localhost" || host == "::1" || host == "127.0.0.1" {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+		return false
+	}
+	return true
 }
 
 // TestProviderModel performs one small, explicit generation request. The
