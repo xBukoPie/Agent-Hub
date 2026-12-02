@@ -104,12 +104,13 @@ type Service struct {
 	emit func(string, any)
 	mu sync.Mutex
 	active map[string]context.CancelFunc
+	pendingToolTasks map[string]*pendingToolTask
 	closed bool
 	wg sync.WaitGroup
 }
 
 func New(skillContext SkillContextPreparer, generate GenerateFunc, emit func(string, any)) *Service {
-	return &Service{skills: skillContext, generate: generate, emit: emit, active: make(map[string]context.CancelFunc)}
+	return &Service{skills: skillContext, generate: generate, emit: emit, active: make(map[string]context.CancelFunc), pendingToolTasks: make(map[string]*pendingToolTask)}
 }
 
 // SetToolRuntime enables native model tool calling. It is deliberately
