@@ -131,7 +131,7 @@ Keep large binary data out of chat transcripts and provider configuration JSON. 
 
 Do not force all providers through OpenAI-compatible endpoints. Each adapter owns provider-specific authentication, catalog discovery, capability metadata, request construction, response decoding, pagination, rate limits, and error mapping.
 
-Use typed internal task contracts for distinct operation families (text, image, audio, video, 3D, embeddings, tools). A provider may implement only a subset. Unsupported operations return typed unsupported errors. Preserve the existing OpenAI-compatible and Cloudflare Workers AI adapters; their current text-generation support is not proof of multimodal support.
+Use typed internal task contracts for distinct operation families (text, image, audio, video, 3D, embeddings, tools). A provider may implement only a subset. Unsupported operations return typed unsupported errors. Preserve the existing OpenAI-compatible and Cloudflare Workers AI adapters. The OpenAI-compatible adapter currently supports image input and WAV/MP3 audio input in addition to text; Cloudflare Workers AI remains text-only. Neither adapter currently transports video.
 
 ## Incremental implementation sequence
 
@@ -178,3 +178,32 @@ Automatic routing/fallback, project/task policy overrides, agent/tool execution,
 - Provider and tool errors remain distinguishable; unsupported capabilities are explicit.
 - Tests cover cancellation, provider SSE chunk delivery, explicit unsupported-stream fallback, completed conversation persistence, duplicate prevention, unknown pricing, unavailable entitlement, and policy precedence.
 - Documentation distinguishes implemented behavior from planned behavior.
+
+## Implementation status: chat media attachments
+
+The chat media increment now provides a local-first asset store and reusable workspace media library. The implementation preserves original audio/video bytes, stores metadata separately from the binary files, and persists references in conversation history rather than embedding media bytes in SQLite. The library is workspace-wide; project-specific ownership is deferred until Projects has a real persistence contract.
+
+### Implemented audio path
+
+- Audio assets can be imported and reused from the workspace library.
+- The chat composer currently supports WAV and MP3 for provider submission.
+- Submission requires both an enabled OpenAI-compatible adapter with the matching audio transport and a model that explicitly declares audio input.
+- The adapter validates MIME/container signatures and sends the original bytes through its `input_audio` payload. It does not transcode.
+- The per-file and combined audio request limit is 25 MiB; no more than four audio/video assets may be attached to one message.
+- Cloudflare Workers AI rejects audio attachments. Unsupported format/provider combinations fail closed.
+
+### Implemented video-local path and transport gap
+
+- MP4, MOV, WebM, and AVI containers are checked from their signatures, then stored with original bytes and metadata.
+- Video assets can be previewed locally, listed in the workspace media library, and reused as draft references.
+- Each video file and the combined video payload are limited to 25 MiB; the combined audio/video attachment count is four per message.
+- The composer blocks submission when a video is attached. Neither current adapter implements native video transport; adapter-level rejection remains in place even if model metadata declares video input.
+- No video frame extraction, transcription, transcoding, or AI video analysis is implemented. Playback depends on WebView2 and installed codecs, so successful import does not guarantee playback. Imported videos do not currently provide caption tracks.
+
+### Data handling and approval
+
+Media bytes remain in local application storage until a user submits a supported request. Only supported audio is loaded into a provider request, and normal provider consent, execution-policy, pricing, and usage checks still apply. Conversation records retain validated media references and metadata; the media bytes are not copied into SQLite. Removing a media item from a draft does not delete the workspace asset. Deletion from the media library is a separate explicit operation.
+
+### Deferred work
+
+Native video transport is not implemented. It must be added only for an adapter with verified provider documentation and tests for its exact container/payload contract. Project-specific asset references, video frame extraction, transcoding, and automatic caption generation are also outside this increment.
