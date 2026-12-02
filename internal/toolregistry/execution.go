@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+	"github.com/xBukoPie/Agent-Hub/internal/skills"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
@@ -81,6 +82,12 @@ func (s *Service) StartToolCall(agentID, toolID, inputJSON, approvalToken string
 		s.mu.Unlock()
 		return ToolExecutionResult{}, errors.New("tool execution service is shutting down")
 	}
+	if s.approvals == nil {
+		s.approvals = make(map[string]approvalChallenge)
+	}
+	if s.jobs == nil {
+		s.jobs = make(map[string]*executionJob)
+	}
 	s.pruneApprovalsLocked(now)
 	if s.activeExecutionCountLocked() >= maxActiveToolExecutions {
 		s.mu.Unlock()
@@ -96,7 +103,7 @@ func (s *Service) StartToolCall(agentID, toolID, inputJSON, approvalToken string
 	approvalGranted := false
 	if approvalToken != "" {
 		challenge, exists := s.approvals[approvalToken]
-		if !exists || now.After(challenge.ExpiresAt) ||
+		if !exists || !now.Before(challenge.ExpiresAt) ||
 			challenge.AgentID != agentID || challenge.ToolID != toolID ||
 			challenge.InputSHA256 != inputHashText {
 			s.mu.Unlock()
@@ -124,6 +131,10 @@ func (s *Service) StartToolCall(agentID, toolID, inputJSON, approvalToken string
 		result, issueErr := s.issueApprovalLocked(agentID, toolID, inputHashText, decision.Reasons, now)
 		s.mu.Unlock()
 		return result, issueErr
+	}
+	if err := s.pruneJobsLocked(); err != nil {
+		s.mu.Unlock()
+		return ToolExecutionResult{}, err
 	}
 
 	executionID, err := newAuditID()
@@ -183,10 +194,6 @@ func (s *Service) StartToolCall(agentID, toolID, inputJSON, approvalToken string
 		delete(s.approvals, approvalToken)
 	}
 
-	if err := s.pruneJobsLocked(); err != nil {
-		s.mu.Unlock()
-		return ToolExecutionResult{}, err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(tool.definition.TimeoutMillis)*time.Millisecond)
 	result := ToolExecutionResult{
 		ExecutionID: executionID,
@@ -496,20 +503,7 @@ func newApprovalToken() (string, error) {
 }
 
 func validateToolAgentID(agentID string) error {
-	if agentID == "" {
-		return errors.New("a valid agent ID is required")
-	}
-	// Reuse the same ID contract used by saved agent profiles.
-	if len(agentID) > 128 {
-		return errors.New("a valid agent ID is required")
-	}
-	for _, char := range agentID {
-		if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
-			(char >= '0' && char <= '9') || char == '-' || char == '_' || char == '.') {
-			return errors.New("a valid agent ID is required")
-		}
-	}
-	return nil
+	return skills.ValidateAgentID(agentID)
 }
 
 func cloneExecutionResult(result ToolExecutionResult) ToolExecutionResult {
