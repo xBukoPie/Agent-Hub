@@ -36,7 +36,11 @@ func TestExtractSkillArchiveAcceptsGitHubWrapperDirectory(t *testing.T) {
 	root, err := extractSkillArchive(&reader.Reader, t.TempDir())
 	if err != nil { t.Fatal(err) }
 	if filepath.Base(root) != "repo-main" { t.Fatalf("unexpected package root: %s", root) }
-	if _, err := skills.LoadSkillPackage(root, "research"); err != nil { t.Fatal(err) }
+	metadata, instructions, checksum, err := skills.LoadSkillPackage(root, "research")
+	if err != nil { t.Fatal(err) }
+	if metadata.Name != "research" || strings.TrimSpace(instructions) == "" || checksum == "" {
+		t.Fatalf("unexpected loaded package: metadata=%#v instructions=%q checksum=%q", metadata, instructions, checksum)
+	}
 }
 
 func TestImportSkillFromZIPRegistersUnreviewedPackage(t *testing.T) {
