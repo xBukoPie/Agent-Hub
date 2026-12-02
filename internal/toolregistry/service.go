@@ -110,7 +110,19 @@ func (s *Service) SetAgentToolPermission(agentID, toolID string, allowed bool) e
 	if _, ok := s.registry.get(toolID); !ok {
 		return fmt.Errorf("tool %q is not registered", toolID)
 	}
-	return s.permissions.SetAllowed(agentID, toolID, allowed)
+	if err := s.permissions.SetAllowed(agentID, toolID, allowed); err != nil {
+		return err
+	}
+	if !allowed {
+		s.mu.Lock()
+		for _, job := range s.jobs {
+			if !job.finished && job.agentID == strings.TrimSpace(agentID) && job.tool.definition.ID == toolID && job.cancel != nil {
+				job.cancel()
+			}
+		}
+		s.mu.Unlock()
+	}
+	return nil
 }
 
 // AuthorizeToolCall is a preflight only. It validates the typed input,
