@@ -289,6 +289,7 @@ func (l *Ledger) Evaluate(policy executionpolicy.Policy, start, end time.Time, p
 
 	if policy.Mode == executionpolicy.ModeManual {
 		block("manual-selection-required")
+		decision.Allowed = false
 		return decision, nil
 	}
 	if policy.Mode == executionpolicy.ModeApproval {
