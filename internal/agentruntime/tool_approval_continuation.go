@@ -341,6 +341,14 @@ func (s *Service) taskResultFromLoop(state *pendingToolTask, result toolLoopResu
 	}
 }
 
+func (s *Service) HasPendingToolApproval(taskID string) bool {
+	if s == nil { return false }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pending := s.pendingToolTasks[strings.TrimSpace(taskID)]
+	return pending != nil && !pending.busy
+}
+
 // RejectPendingToolTask discards the exact in-memory continuation. It never
 // invokes the tool handler or sends another model request.
 func (s *Service) RejectPendingToolTask(taskID string) bool {
