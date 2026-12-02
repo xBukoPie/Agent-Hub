@@ -126,3 +126,15 @@ func TestTaskHistoryMapsFailuresAndCancellation(t *testing.T) {
 		if got.Status != test.want { t.Fatalf("%s: expected %s, got %s", test.id, test.want, got.Status) }
 	}
 }
+
+func TestTaskHistoryCannotDeleteRunningTask(t *testing.T) {
+	store := openTestTaskHistory(t)
+	record := sampleHistorySummary("active-delete")
+	if err := store.StartOrResume(record, false); err != nil { t.Fatal(err) }
+	if err := store.Delete(record.TaskID); !errors.Is(err, ErrTaskAlreadyRunning) {
+		t.Fatalf("expected running task deletion to be rejected, got %v", err)
+	}
+	if _, err := store.Get(record.TaskID); err != nil {
+		t.Fatalf("running task record should remain available: %v", err)
+	}
+}
