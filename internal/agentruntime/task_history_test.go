@@ -163,3 +163,46 @@ func TestTaskHistoryListSupportsPagination(t *testing.T) {
 		seen[item.TaskID] = true
 	}
 }
+
+
+func TestTaskHistoryToolApprovalCanResumeOrBeRejected(t *testing.T) {
+	store := openTestTaskHistory(t)
+	record := sampleHistorySummary("tool-approval-resume")
+	if err := store.StartOrResume(record, false); err != nil { t.Fatal(err) }
+	if err := store.Finish(record.TaskID, TaskResult{Status: "approval_required", Message: "tool approval", ToolExecutions: []ToolExecutionSummary{{ToolID: "utility.calculator", Status: "approval_required"}}}, nil); err != nil { t.Fatal(err) }
+	if err := store.ResumeToolApproval(record.TaskID); err != nil { t.Fatal(err) }
+	if err := store.Finish(record.TaskID, TaskResult{Status: "generated", Output: "resumed"}, nil); err != nil { t.Fatal(err) }
+	got, err := store.Get(record.TaskID)
+	if err != nil { t.Fatal(err) }
+	if got.Status != "completed" || got.Output != "resumed" {
+		t.Fatalf("tool-approved task did not complete: %#v", got)
+	}
+	want := []string{"running", "approval_required", "running", "completed"}
+	if len(got.Events) != len(want) { t.Fatalf("unexpected tool approval lifecycle: %#v", got.Events) }
+	for i, status := range want {
+		if got.Events[i].Status != status { t.Fatalf("event %d: want %s, got %s", i, status, got.Events[i].Status) }
+	}
+
+	rejected := sampleHistorySummary("tool-approval-rejected")
+	if err := store.StartOrResume(rejected, false); err != nil { t.Fatal(err) }
+	if err := store.Finish(rejected.TaskID, TaskResult{Status: "approval_required", Message: "tool approval"}, nil); err != nil { t.Fatal(err) }
+	if err := store.RejectToolApproval(rejected.TaskID); err != nil { t.Fatal(err) }
+	rejectedRecord, err := store.Get(rejected.TaskID)
+	if err != nil { t.Fatal(err) }
+	if rejectedRecord.Status != "blocked" || !strings.Contains(rejectedRecord.Message, "rejected") {
+		t.Fatalf("rejected tool approval was not recorded: %#v", rejectedRecord)
+	}
+}
+
+func TestTaskHistoryMarksPendingToolApprovalInterruptedOnRestart(t *testing.T) {
+	store := openTestTaskHistory(t)
+	record := sampleHistorySummary("tool-approval-interrupted")
+	if err := store.StartOrResume(record, false); err != nil { t.Fatal(err) }
+	if err := store.Finish(record.TaskID, TaskResult{Status: "approval_required", Message: "pending tool approval"}, nil); err != nil { t.Fatal(err) }
+	if err := store.RecoverInterrupted(); err != nil { t.Fatal(err) }
+	got, err := store.Get(record.TaskID)
+	if err != nil { t.Fatal(err) }
+	if got.Status != "interrupted" || got.FinishedAt == nil {
+		t.Fatalf("pending tool approval was not marked interrupted: %#v", got)
+	}
+}
