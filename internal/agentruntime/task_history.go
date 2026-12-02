@@ -355,7 +355,7 @@ func (s *TaskHistoryStore) Delete(taskID string) error {
 	return tx.Commit()
 }
 
-// RecoverInterrupted marks tasks left in running state by an unclean shutdown.
+// RecoverInterrupted marks running tasks and pending tool approvals interrupted after an unclean shutdown.
 // It never contacts a provider or attempts to resume generation.
 func (s *TaskHistoryStore) RecoverInterrupted() error {
 	if s == nil || s.db == nil {
