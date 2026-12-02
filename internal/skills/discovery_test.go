@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -75,6 +76,25 @@ func TestDiscoverInstalledSkillsGlobalAndAgentLocal(t *testing.T) {
 	}
 	if got[2].AgentID != "agent-b" || got[2].Trust != TrustUnreviewed {
 		t.Fatalf("unexpected third skill: %#v", got[2])
+	}
+}
+
+func TestDiscoverInstalledSkillsDoesNotReadInstructionBody(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "global", "large-body", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	content := "---\nname: large-body\ndescription: Metadata should be discovered without reading the body.\n---\n" + strings.Repeat("body ", maxSkillFileSize+1)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := DiscoverInstalledSkills(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Metadata.Name != "large-body" {
+		t.Fatalf("metadata-only discovery failed: %#v", got)
 	}
 }
 
