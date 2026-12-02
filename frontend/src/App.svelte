@@ -141,7 +141,7 @@
   $: allEnabledModels = providers.filter((provider) => provider.enabled).flatMap((provider) => providerModelsById[provider.id] ?? []);
   $: selectableModels = allEnabledModels.filter((model) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput));
   $: selectableProviders = providers.filter((provider) => provider.enabled && selectableModels.some((model) => model.ref.providerId === provider.id));
-  $: effectiveSkillNames = new Set(effectiveSkills.map((skill) => skill.metadata.name));
+  $: effectiveSkillKeys = new Set(effectiveSkills.map((skill) => skill.scope + ':' + (skill.agentId ?? '') + ':' + skill.metadata.name));
   $: visibleSkills = installedSkills.filter((skill) => skill.scope === 'global' || skill.agentId === skillAgentId);
   $: selectedProviderModels = selectableModels.filter((model) => model.ref.providerId === selectedProviderId);
   function modelMatchesFilters(model: ProviderModel): boolean {
@@ -439,6 +439,7 @@
     if (!backendAvailable) return;
     skillsLoading = true;
     skillError = '';
+    effectiveSkills = [];
     try {
       installedSkills = (await refreshSkills()) ?? [];
       effectiveSkills = (await getAgentSkills(skillAgentId.trim())) ?? [];
@@ -1026,7 +1027,7 @@
             {:else}
               <div class="skills-list">
                 {#each visibleSkills as skill}
-                  {@const enabled = effectiveSkillNames.has(skill.metadata.name)}
+                  {@const enabled = effectiveSkillKeys.has(skill.scope + ':' + (skill.agentId ?? '') + ':' + skill.metadata.name)}
                   <article class="skill-row">
                     <div class="skill-row-main">
                       <div class="skill-row-title"><strong>{skill.metadata.name}</strong><span class:global={skill.scope === 'global'}>{skill.scope === 'global' ? 'GLOBAL' : 'AGENT-LOCAL'}</span><span class="skill-trust">{skill.trust.toUpperCase()}</span></div>
