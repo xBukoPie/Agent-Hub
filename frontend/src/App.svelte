@@ -62,12 +62,6 @@
     { name: 'External applications', detail: 'Connect supported desktop tools and specialized workflows.', icon: Globe, status: 'Not configured', tone: 'amber' }
   ];
 
-  const activityItems = [
-    { title: 'Workspace opened', detail: 'Local interface preview initialized', time: 'Just now', icon: Activity },
-    { title: 'Project structure reviewed', detail: 'Agent Hub · Project workspace', time: 'Earlier', icon: FolderKanban },
-    { title: 'UI milestone defined', detail: 'Presentation layer separated from backend services', time: 'Earlier', icon: Layers3 }
-  ];
-
   let activePage: PageId = 'chat';
   let sidebarCollapsed = false;
   let searchOpen = false;
@@ -155,8 +149,8 @@
       compactMode = appearance.compactMode;
       showHints = appearance.showHints;
       reduceMotion = appearance.reduceMotion;
-      executionPolicy = policy;
-      usageWindow = policy.budgetWindow || 'monthly';
+      executionPolicy = { ...policy, budgetWindow: policy.budgetWindow || 'monthly' };
+      usageWindow = executionPolicy.budgetWindow;
       await Promise.all([loadProviders(), loadUsageOverview(usageWindow)]);
     } catch {
       backendAvailable = false;
@@ -417,6 +411,7 @@
     policySaving = true;
     try {
       executionPolicy = await updateExecutionPolicy(executionPolicy);
+      usageWindow = executionPolicy.budgetWindow;
       showNotice('Execution policy saved.');
       await loadUsageOverview(executionPolicy.budgetWindow);
     } catch (error) {
@@ -912,7 +907,7 @@
         </section>
       {:else if activePage === 'activity'}
         <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL USAGE LEDGER</div><h1>Usage & Activity</h1><p>Usage recorded by Agent Hub. Viewing this page does not contact providers or consume inference tokens.</p></div><label class="usage-window-control"><span>PERIOD</span><select bind:value={usageWindow} onchange={() => void loadUsageOverview(usageWindow)}><option value="daily">Today</option><option value="monthly">This month</option><option value="lifetime">All time</option></select></label></div>
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL USAGE LEDGER</div><h1>Usage & Activity</h1><p>Currently includes recorded provider model-test operations. Viewing this page does not contact providers or consume inference tokens; chat/task execution will be added to this ledger when its runtime is implemented.</p></div><label class="usage-window-control"><span>PERIOD</span><select bind:value={usageWindow} onchange={() => void loadUsageOverview(usageWindow)}><option value="daily">Today</option><option value="monthly">This month</option><option value="lifetime">All time</option></select></label></div>
           {#if usageLoading}
             <div class="empty-state">Loading local usage records…</div>
           {:else if usageOverview}
@@ -957,7 +952,7 @@
               </div>
               <div class="settings-section" id="execution-settings">
                 <span class="panel-kicker">EXECUTION & SAFETY</span><h2>Global execution policy</h2>
-                <p>Project and task policies may add restrictions, but cannot weaken these global limits.</p>
+                <p>Project and task policies may add restrictions, but cannot weaken these global limits. Provider generation tests still require explicit confirmation.</p>
                 <label class="policy-field"><span><strong>Execution mode</strong><small>Choose how Agent Hub handles task execution.</small></span><select bind:value={executionPolicy.mode}><option value="automatic">Automatic</option><option value="approval">Approval-based</option><option value="manual">Manual</option></select></label>
                 <label class="policy-field"><span><strong>Budget period</strong><small>Reset request and token ceilings over this period.</small></span><select bind:value={executionPolicy.budgetWindow}><option value="daily">Daily</option><option value="monthly">Monthly</option><option value="lifetime">Lifetime</option></select></label>
                 <label class="policy-field"><span><strong>Maximum requests</strong><small>0 means unlimited. Applies to recorded provider requests.</small></span><input type="number" min="0" step="1" value={executionPolicy.maxRequests} oninput={(event) => updatePolicyNumber('maxRequests', event.currentTarget.value)} /></label>
@@ -965,6 +960,7 @@
                 <label class="setting-row"><span><strong>Allow external providers</strong><small>Permit operations that send requests to connected providers.</small></span><input type="checkbox" bind:checked={executionPolicy.allowExternalProviders} /></label>
                 <label class="setting-row"><span><strong>Require approval for external data</strong><small>Pause before sending user/project data to an external provider.</small></span><input type="checkbox" bind:checked={executionPolicy.requireApprovalForExternalData} /></label>
                 <label class="setting-row"><span><strong>Require approval for unknown costs</strong><small>Unknown pricing is never treated as free.</small></span><input type="checkbox" bind:checked={executionPolicy.requireApprovalForUnknownCost} /></label>
+                <p class="usage-footnote">A hard currency ceiling is not exposed yet because current adapters do not provide reliable preflight cost estimates. Unknown pricing remains approval-gated and is never treated as free.</p>
                 <div class="policy-actions"><span>Changes are saved to the local settings file.</span><button class="primary-action" disabled={!backendAvailable || policySaving} onclick={() => void saveExecutionPolicy()}>{policySaving ? 'Saving…' : 'Save execution policy'}</button></div>
                 {#if executionPolicy.mode === 'manual'}<p class="policy-note">Manual mode currently blocks the automatic provider-test path. Full manual task orchestration will be connected with the task execution runtime.</p>{/if}
               </div>
