@@ -37,7 +37,7 @@ type AgentSkillContextItem struct {
 	Checksum     string       `json:"checksum"`
 	DeclaredTools []string    `json:"declaredTools,omitempty"`
 	Instructions string       `json:"instructions"`
-	Trust        string       `json:"trust"`
+	Trust        skills.TrustState `json:"trust"`
 }
 
 // PrepareAgentSkillContext loads only the skill names explicitly selected by
@@ -113,7 +113,7 @@ func (s *Service) PrepareAgentSkillContext(agentID string, selectedSkillNames []
 			Checksum: loaded.Checksum,
 			DeclaredTools: append([]string(nil), item.Metadata.AllowedTools...),
 			Instructions: loaded.Instructions,
-			Trust: string(skills.TrustReviewed),
+			Trust: skills.TrustReviewed,
 		})
 	}
 	return context, nil
