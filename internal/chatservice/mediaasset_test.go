@@ -258,7 +258,7 @@ func TestListMediaAssetsReturnsReusableWorkspaceMetadata(t *testing.T) {
 	service.SetMediaAssetStore(store)
 	audio, err := service.ImportMediaAsset("voice.wav", "audio/wav", "audio", []byte("audio"))
 	if err != nil { t.Fatal(err) }
-	video, err := service.ImportMediaAsset("clip.mp4", "video/mp4", "video", []byte("video"))
+	video, err := service.ImportMediaAsset("clip.mp4", "video/mp4", "video", []byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'})
 	if err != nil { t.Fatal(err) }
 	listed, err := service.ListMediaAssets()
 	if err != nil { t.Fatal(err) }
@@ -267,5 +267,16 @@ func TestListMediaAssetsReturnsReusableWorkspaceMetadata(t *testing.T) {
 	for _, asset := range listed { found[asset.ID] = asset }
 	if found[audio.ID].Kind != "audio" || found[video.ID].Kind != "video" {
 		t.Fatalf("workspace library metadata = %#v", listed)
+	}
+}
+
+
+func TestImportMediaAssetRejectsVideoMIMEWithInvalidContainer(t *testing.T) {
+	store, err := mediaasset.Open(filepath.Join(t.TempDir(), "media-assets"), 1024)
+	if err != nil { t.Fatal(err) }
+	service := &Service{}
+	service.SetMediaAssetStore(store)
+	if _, err := service.ImportMediaAsset("fake.mp4", "video/mp4", "video", []byte("not a video")); err == nil {
+		t.Fatal("expected invalid MP4 container to be rejected")
 	}
 }
