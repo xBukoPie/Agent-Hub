@@ -222,3 +222,49 @@ func TestAutomaticRetryClassifierRejectsCancellationAndDeadlines(t *testing.T) {
 		t.Fatal("HTTP 429 and 5xx provider failures should be retryable")
 	}
 }
+
+
+func TestAutomaticImageRoutingExcludesTextOnlyModelsAndFallbacksOnlyToVisionModels(t *testing.T) {
+	service, factory := newFallbackTestService(t,
+		[]string{"a-text-only", "b-vision-first", "c-vision-second"},
+		map[string]int{"b-vision-first":1},
+		false,
+	)
+	visionDetail := modelgateway.CapabilityDetail{
+		Operation:modelgateway.OperationImageUnderstanding,
+		Direction:modelgateway.CapabilityInput,
+		Modality:modelgateway.ModalityImage,
+		Verification:modelgateway.CapabilityDeclared,
+		Source:modelgateway.CapabilitySourceProviderAPI,
+	}
+	factory.models[1].CapabilityDetails = []modelgateway.CapabilityDetail{visionDetail}
+	factory.models[2].CapabilityDetails = []modelgateway.CapabilityDetail{visionDetail}
+	messages := []modelgateway.Message{{
+		Role:modelgateway.RoleUser,
+		Content:"What is in this picture?",
+		Attachments:[]modelgateway.ImageAttachment{{Name:"test.png",MIMEType:"image/png",DataURL:"data:image/png;base64,aGVsbG8="}},
+	}}
+	result := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceBalance, messages, false, nil, "", "")
+	if result.Status != "generated" || result.ModelID != "c-vision-second" {
+		t.Fatalf("image-aware fallback result = %#v", result)
+	}
+	if factory.calls["a-text-only"] != 0 || factory.calls["b-vision-first"] != 1 || factory.calls["c-vision-second"] != 1 {
+		t.Fatalf("image routing attempted an incompatible model or skipped compatible fallback: %#v", factory.calls)
+	}
+}
+
+func TestAutomaticImageRoutingFailsClosedWhenNoVisionModelIsDeclared(t *testing.T) {
+	service, factory := newFallbackTestService(t, []string{"text-only"}, nil, false)
+	messages := []modelgateway.Message{{
+		Role:modelgateway.RoleUser,
+		Content:"Describe this image.",
+		Attachments:[]modelgateway.ImageAttachment{{Name:"test.png",MIMEType:"image/png",DataURL:"data:image/png;base64,aGVsbG8="}},
+	}}
+	result := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceBalance, messages, true, nil, "", "")
+	if result.Status != "error" || !strings.Contains(result.Message, "no compatible model") {
+		t.Fatalf("expected fail-closed result when no vision model is declared: %#v", result)
+	}
+	if factory.calls["text-only"] != 0 {
+		t.Fatalf("text-only model received an image request: %#v", factory.calls)
+	}
+}
