@@ -103,7 +103,7 @@ func TestTaskHistoryRecoversInterruptedTasksAndSupportsDeletion(t *testing.T) {
 	if len(got.Events) != 2 || got.Events[1].Status != "interrupted" {
 		t.Fatalf("interruption event missing: %#v", got.Events)
 	}
-	items, err := store.List(10)
+	items, err := store.List(10, 0)
 	if err != nil || len(items) != 1 { t.Fatalf("unexpected history list: %#v, %v", items, err) }
 	if err := store.Delete(record.TaskID); err != nil { t.Fatal(err) }
 	if _, err := store.Get(record.TaskID); !errors.Is(err, ErrTaskHistoryNotFound) {
