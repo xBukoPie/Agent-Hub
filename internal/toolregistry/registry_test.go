@@ -3,6 +3,7 @@ package toolregistry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
