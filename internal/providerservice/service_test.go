@@ -300,7 +300,7 @@ func TestGenerateChatWithToolsReservesAndRecordsActualUsage(t *testing.T) {
 	service := NewWithUsageLedger(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil, ledger, executionpolicy.Default())
 	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
 	if _, err := service.SaveProvider(SaveProviderInput{ID: "test", Name: "Test", BaseURL: server.URL + "/v1", Enabled: true}); err != nil { t.Fatal(err) }
-	result := service.GenerateChatWithTools(context.Background(), "test", "model-a",
+	result := GenerateChatWithTools(service, context.Background(), "test", "model-a",
 		[]modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Calculate 6 * 7."}},
 		[]modelgateway.ToolDefinition{{Type: "function", Function: modelgateway.ToolFunction{
 			Name: "tool_utility_calculator", Description: "Calculate.",
