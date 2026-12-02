@@ -1,0 +1,101 @@
+package usageledger
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+)
+
+func TestAppendAndSnapshotSeparateUsageUnits(t *testing.T) {
+	ledger := New()
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	record := Record{
+		ID: "estimate-1", OccurredAt: now, ProviderID: "provider-a",
+		ModelID: "model-a", Operation: "text-generation", Source: SourceEstimate,
+		Requests: 1, InputTokens: 100, OutputTokens: 50,
+		AudioSeconds: 2.5, Credits: 3, CreditUnit: "provider-a:credits",
+		Cost: &Cost{Amount: 0.02, Unit: "USD"},
+	}
+	if err := ledger.Append(record); err != nil { t.Fatal(err) }
+	totals, err := ledger.Snapshot(now.Add(-time.Minute), now.Add(time.Minute))
+	if err != nil { t.Fatal(err) }
+	if totals.InputTokens != 100 || totals.OutputTokens != 50 || totals.Requests != 1 {
+		t.Fatalf("unexpected token/request totals: %#v", totals)
+	}
+	if totals.Costs["USD"] != 0.02 || totals.Credits["provider-a:credits"] != 3 {
+		t.Fatalf("unexpected monetary totals: %#v", totals)
+	}
+}
+
+func TestActualRecordSupersedesEstimate(t *testing.T) {
+	ledger := New()
+	now := time.Now().UTC()
+	if err := ledger.Append(Record{
+		ID: "estimate-1", OccurredAt: now, ProviderID: "p", Operation: "generate",
+		Source: SourceEstimate, Requests: 1, InputTokens: 100,
+	}); err != nil { t.Fatal(err) }
+	if err := ledger.Append(Record{
+		ID: "actual-1", SupersedesID: "estimate-1", OccurredAt: now.Add(time.Second),
+		ProviderID: "p", Operation: "generate", Source: SourceActual,
+		Requests: 1, InputTokens: 80, OutputTokens: 20,
+	}); err != nil { t.Fatal(err) }
+	totals, err := ledger.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.InputTokens != 80 || totals.OutputTokens != 20 || totals.Requests != 1 {
+		t.Fatalf("estimate was double-counted: %#v", totals)
+	}
+}
+
+func TestEvaluateBlocksWhenTokenBudgetExceeded(t *testing.T) {
+	ledger := New()
+	now := time.Now().UTC()
+	if err := ledger.Append(Record{
+		ID: "prior", OccurredAt: now, ProviderID: "p", Operation: "prior",
+		Source: SourceActual, Requests: 1, InputTokens: 700,
+	}); err != nil { t.Fatal(err) }
+	policy := executionpolicy.Default()
+	policy.MaxTokens = 1000
+	decision, err := ledger.Evaluate(policy, time.Time{}, time.Time{}, Record{
+		ID: "proposal", OccurredAt: now.Add(time.Second), ProviderID: "p",
+		Operation: "next", Source: SourceEstimate, Requests: 1, InputTokens: 200,
+	})
+	if err != nil { t.Fatal(err) }
+	if decision.Allowed { t.Fatal("expected token budget to block proposal") }
+}
+
+func TestEvaluateRequiresApprovalForUnknownCost(t *testing.T) {
+	ledger := New()
+	policy := executionpolicy.Default()
+	decision, err := ledger.Evaluate(policy, time.Time{}, time.Time{}, Record{
+		ID: "proposal", OccurredAt: time.Now().UTC(), ProviderID: "p",
+		Operation: "image-generation", Source: SourceEstimate, Requests: 1,
+	})
+	if err != nil { t.Fatal(err) }
+	if !decision.ApprovalRequired { t.Fatal("expected approval for unknown cost") }
+}
+
+func TestEvaluateRejectsIncompatibleCostUnit(t *testing.T) {
+	ledger := New()
+	policy := executionpolicy.Default()
+	policy.MaxEstimatedCost = &executionpolicy.CostLimit{Amount: 1, Unit: "USD"}
+	_, err := ledger.Evaluate(policy, time.Time{}, time.Time{}, Record{
+		ID: "proposal", OccurredAt: time.Now().UTC(), ProviderID: "p",
+		Operation: "generate", Source: SourceEstimate, Requests: 1,
+		Cost: &Cost{Amount: 0.1, Unit: "provider:credits"},
+	})
+	if !errors.Is(err, ErrIncompatibleCostUnit) { t.Fatalf("error = %v", err) }
+}
+
+func TestAppendRejectsDuplicateIDs(t *testing.T) {
+	ledger := New()
+	record := Record{
+		ID: "same", OccurredAt: time.Now().UTC(), ProviderID: "p",
+		Operation: "generate", Source: SourceActual,
+	}
+	if err := ledger.Append(record); err != nil { t.Fatal(err) }
+	if err := ledger.Append(record); !errors.Is(err, ErrDuplicateID) {
+		t.Fatalf("error = %v, want ErrDuplicateID", err)
+	}
+}
