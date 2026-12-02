@@ -190,20 +190,6 @@ func (s *Service) persistUnreviewed(registry skills.Registry, index int, item sk
 	return item, nil
 }
 
-func (s *Service) findSkill(scope skills.Scope, agentID, skillName string) (skills.InstalledSkill, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if !s.ready {
-		return skills.InstalledSkill{}, errors.New("skill service is not ready")
-	}
-	for _, item := range s.registry.Skills {
-		if item.Scope == scope && item.AgentID == skillAgentID(scope, agentID) && item.Metadata.Name == skillName {
-			return item, nil
-		}
-	}
-	return skills.InstalledSkill{}, fmt.Errorf("%w: %s", ErrSkillNotFound, skillName)
-}
-
 func (s *Service) findSkillLocked(scope skills.Scope, agentID, skillName string) (skills.InstalledSkill, int, skills.Registry, error) {
 	s.mu.RLock()
 	if !s.ready {
