@@ -3,7 +3,10 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 )
 
 func TestLoadReturnsDefaultsWhenFileDoesNotExist(t *testing.T) {
@@ -18,6 +21,9 @@ func TestLoadReturnsDefaultsWhenFileDoesNotExist(t *testing.T) {
 	}
 	if !got.Appearance.ShowHints {
 		t.Fatal("ShowHints default should be true")
+	}
+	if got.ExecutionPolicy.Mode != executionpolicy.ModeAutomatic || got.ExecutionPolicy.BudgetWindow != executionpolicy.WindowMonthly {
+		t.Fatalf("execution policy defaults = %#v", got.ExecutionPolicy)
 	}
 }
 
@@ -40,7 +46,7 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Load() = %#v, want %#v", got, want)
 	}
 	if _, err := os.Stat(path); err != nil {
