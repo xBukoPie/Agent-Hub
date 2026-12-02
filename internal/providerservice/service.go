@@ -16,6 +16,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/xBukoPie/Agent-Hub/internal/config"
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
@@ -75,6 +76,7 @@ type Service struct {
 	adapters *provideradapter.Registry
 	ledger *usageledger.Ledger
 	policy executionpolicy.Policy
+	settingsStore *config.Store
 }
 
 func New(store *providerconfig.Store, credentialStore CredentialChecker, logger *slog.Logger) *Service {
@@ -114,13 +116,41 @@ func NewWithUsageLedger(store *providerconfig.Store, credentialStore CredentialC
 	return service
 }
 
+// SetSettingsStore connects policy persistence to the shared, non-secret settings file.
+func (s *Service) SetSettingsStore(store *config.Store) {
+	s.mu.Lock()
+	s.settingsStore = store
+	s.mu.Unlock()
+}
+
 func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
-	doc,err:=s.store.Load()
-	if err!=nil { return err }
+	doc, err := s.store.Load()
+	if err != nil {
+		return err
+	}
+
+	s.mu.RLock()
+	settingsStore := s.settingsStore
+	s.mu.RUnlock()
+	policy := executionpolicy.Default()
+	if settingsStore != nil {
+		settings, err := settingsStore.Load()
+		if err != nil {
+			return fmt.Errorf("load execution policy settings: %w", err)
+		}
+		policy = settings.ExecutionPolicy
+		if err := policy.Validate(); err != nil {
+			return fmt.Errorf("invalid persisted execution policy: %w", err)
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.providers=make(map[string]providerconfig.Provider,len(doc.Providers))
-	for _,provider:=range doc.Providers { s.providers[provider.ID]=provider }
+	s.providers = make(map[string]providerconfig.Provider, len(doc.Providers))
+	for _, provider := range doc.Providers {
+		s.providers[provider.ID] = provider
+	}
+	s.policy = policy
 	return nil
 }
 
@@ -129,6 +159,97 @@ func (s *Service) ServiceShutdown() error {
 		return s.ledger.Close()
 	}
 	return nil
+}
+
+// GetExecutionPolicy returns the active global policy without exposing credentials.
+func (s *Service) GetExecutionPolicy() executionpolicy.Policy {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	policy := s.policy
+	if policy.MaxEstimatedCost != nil {
+		cost := *policy.MaxEstimatedCost
+		policy.MaxEstimatedCost = &cost
+	}
+	return policy
+}
+
+// UpdateExecutionPolicy validates and persists the global policy before activating it.
+func (s *Service) UpdateExecutionPolicy(policy executionpolicy.Policy) (executionpolicy.Policy, error) {
+	if err := policy.Validate(); err != nil {
+		return executionpolicy.Policy{}, err
+	}
+
+	s.mu.RLock()
+	settingsStore := s.settingsStore
+	s.mu.RUnlock()
+	if settingsStore == nil {
+		return executionpolicy.Policy{}, errors.New("execution policy settings store is unavailable")
+	}
+
+	settings, err := settingsStore.Load()
+	if err != nil {
+		return executionpolicy.Policy{}, fmt.Errorf("load application settings: %w", err)
+	}
+	settings.ExecutionPolicy = policy
+	if err := settingsStore.Save(settings); err != nil {
+		return executionpolicy.Policy{}, fmt.Errorf("save execution policy: %w", err)
+	}
+
+	s.mu.Lock()
+	s.policy = policy
+	s.mu.Unlock()
+	return s.GetExecutionPolicy(), nil
+}
+
+type UsageOverview struct {
+	Window       string              `json:"window"`
+	PeriodStart  time.Time           `json:"periodStart,omitempty"`
+	PeriodEnd    time.Time           `json:"periodEnd"`
+	Totals       usageledger.Totals  `json:"totals"`
+	RecentRecords []usageledger.Record `json:"recentRecords"`
+}
+
+// GetUsageOverview reads local ledger data only. It does not contact providers.
+func (s *Service) GetUsageOverview(window string) (UsageOverview, error) {
+	start, end, normalized, err := usageWindowBounds(window, time.Now())
+	if err != nil {
+		return UsageOverview{}, err
+	}
+	records, err := s.ledger.Records(start, end)
+	if err != nil {
+		return UsageOverview{}, err
+	}
+	totals, err := s.ledger.Snapshot(start, end)
+	if err != nil {
+		return UsageOverview{}, err
+	}
+	sort.Slice(records, func(i, j int) bool {
+		return records[i].OccurredAt.After(records[j].OccurredAt)
+	})
+	if len(records) > 25 {
+		records = records[:25]
+	}
+	return UsageOverview{
+		Window: normalized, PeriodStart: start, PeriodEnd: end,
+		Totals: totals, RecentRecords: records,
+	}, nil
+}
+
+func usageWindowBounds(window string, now time.Time) (time.Time, time.Time, string, error) {
+	now = now.Local()
+	end := now.Add(time.Nanosecond)
+	switch executionpolicy.BudgetWindow(window) {
+	case "", executionpolicy.WindowLifetime:
+		return time.Time{}, end, string(executionpolicy.WindowLifetime), nil
+	case executionpolicy.WindowDaily:
+		start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		return start, end, string(executionpolicy.WindowDaily), nil
+	case executionpolicy.WindowMonthly:
+		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+		return start, end, string(executionpolicy.WindowMonthly), nil
+	default:
+		return time.Time{}, time.Time{}, "", fmt.Errorf("unsupported usage window %q", window)
+	}
 }
 
 func (s *Service) ListProviders() ([]ProviderInfo,error) {
@@ -288,7 +409,14 @@ func (s *Service) TestProviderModel(providerID, modelID string, consent bool) Mo
 		Operation: "model-test", Source: usageledger.SourceEstimate,
 		Requests: 1, InputTokens: 16, OutputTokens: 8, ExternalProvider: true,
 	}
-	decision, err := s.ledger.Evaluate(s.policy, time.Time{}, time.Time{}, estimate)
+	policy := s.GetExecutionPolicy()
+	windowStart, windowEnd, _, windowErr := usageWindowBounds(string(policy.BudgetWindow), now)
+	if windowErr != nil {
+		result.Status = "error"
+		result.Message = "Could not resolve usage budget window: " + safeError(windowErr)
+		return result
+	}
+	decision, err := s.ledger.Evaluate(policy, windowStart, windowEnd, estimate)
 	if err != nil {
 		result.Status = "error"
 		result.Message = "Could not evaluate execution policy: " + safeError(err)
