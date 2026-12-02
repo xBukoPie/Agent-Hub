@@ -100,3 +100,38 @@ func TestAppendRejectsDuplicateIDs(t *testing.T) {
 		t.Fatalf("error = %v, want ErrDuplicateID", err)
 	}
 }
+
+
+func TestPersistentLedgerSurvivesReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.jsonl")
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	ledger, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	if err := ledger.Append(Record{
+		ID: "persisted", OccurredAt: now, ProviderID: "provider-a",
+		Operation: "image-generation", Source: SourceActual,
+		Requests: 1, Images: 2, Cost: &Cost{Amount: 0.04, Unit: "USD"},
+	}); err != nil { t.Fatal(err) }
+	if err := ledger.Close(); err != nil { t.Fatal(err) }
+
+	reopened, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	totals, err := reopened.Snapshot(time.Time{}, time.Time{})
+	if err != nil { t.Fatal(err) }
+	if totals.Requests != 1 || totals.Images != 2 || totals.Costs["USD"] != 0.04 {
+		t.Fatalf("unexpected persisted totals: %#v", totals)
+	}
+	if err := reopened.Append(Record{
+		ID: "second", OccurredAt: now.Add(time.Second), ProviderID: "provider-a",
+		Operation: "text-generation", Source: SourceActual,
+	}); err != nil { t.Fatal(err) }
+}
+
+func TestPersistentLedgerRejectsCorruptHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "corrupt.jsonl")
+	if err := os.WriteFile(path, []byte("{not-json}\\n"), 0o600); err != nil { t.Fatal(err) }
+	if _, err := Open(path); err == nil {
+		t.Fatal("expected malformed ledger history to fail closed")
+	}
+}
