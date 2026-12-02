@@ -14,6 +14,8 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 )
 
+const maxToolOutputBytes = 1 << 20
+
 type RiskLevel string
 
 const (
@@ -111,6 +113,9 @@ func Register[I any, O any](
 			encoded, err := json.Marshal(output)
 			if err != nil {
 				return nil, fmt.Errorf("encode tool output: %w", err)
+			}
+			if len(encoded) > maxToolOutputBytes {
+				return nil, fmt.Errorf("tool output exceeds the %d-byte limit", maxToolOutputBytes)
 			}
 			return encoded, nil
 		},
