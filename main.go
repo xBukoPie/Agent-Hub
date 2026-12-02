@@ -137,7 +137,7 @@ func main() {
 	})
 	agentProfileTaskService := agentruntime.NewProfileTaskService(profileStore, agentRuntimeService, taskHistoryStore)
 	agentRuntimeService.SetToolRuntime(toolAuthorizationService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool) providerservice.ChatToolGenerationResult {
-		return providerService.GenerateChatWithTools(ctx, providerID, modelID, messages, tools, consent)
+		return providerservice.GenerateChatWithTools(providerService, ctx, providerID, modelID, messages, tools, consent)
 	})
 	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
 		if app != nil {
