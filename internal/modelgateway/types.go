@@ -94,11 +94,19 @@ type AudioAttachment struct {
 	Data []byte `json:"data"`
 }
 
+// VideoAttachment carries original video bytes; adapters must explicitly support its container.
+type VideoAttachment struct {
+	Name string `json:"name"`
+	MIMEType string `json:"mimeType"`
+	Data []byte `json:"data"`
+}
+
 type Message struct {
 	Role       MessageRole `json:"role"`
 	Content    string      `json:"content"`
 	Attachments []ImageAttachment `json:"attachments,omitempty"`
 	AudioAttachments []AudioAttachment `json:"audioAttachments,omitempty"`
+	VideoAttachments []VideoAttachment `json:"videoAttachments,omitempty"`
 	Name       string      `json:"name,omitempty"`
 	ToolCallID string      `json:"toolCallId,omitempty"`
 	ToolCalls  []ToolCall  `json:"toolCalls,omitempty"`
@@ -130,6 +138,11 @@ type ToolCallFunction struct {
 // from model capability metadata; both must be satisfied before routing audio.
 type AudioInputProvider interface {
 	SupportsAudioInput(mimeType string) bool
+}
+
+// VideoInputProvider advertises native transport support independently of model metadata.
+type VideoInputProvider interface {
+	SupportsVideoInput(mimeType string) bool
 }
 
 // ToolCallingProvider is optional. Providers without this interface continue

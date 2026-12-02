@@ -130,6 +130,9 @@ func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRe
 	}
 	messages := make([]chatMessage, 0, len(request.Messages))
 	for _, message := range request.Messages {
+		if len(message.VideoAttachments) > 0 {
+			return modelgateway.GenerateResponse{}, errors.New("Cloudflare Workers AI chat adapter does not currently support video attachments")
+		}
 		if len(message.AudioAttachments) > 0 {
 			return modelgateway.GenerateResponse{}, errors.New("Cloudflare Workers AI chat adapter does not currently support audio attachments")
 		}

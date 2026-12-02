@@ -33,6 +33,7 @@ type Requirements struct {
 	// provider adapter to transport. Model capability alone is insufficient.
 	AudioInputMIMETypes []string
 	RequireAudioOutput bool
+	VideoInputMIMETypes []string
 	RequireVideoInput bool
 	RequireVideoOutput bool
 	RequireToolCalling bool

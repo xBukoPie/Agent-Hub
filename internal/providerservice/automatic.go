@@ -278,7 +278,7 @@ func (s *Service) selectAutomaticModels(
 			break
 		}
 		var adapter modelgateway.Provider
-		if len(tools) > 0 || len(requirements.AudioInputMIMETypes) > 0 {
+		if len(tools) > 0 || len(requirements.AudioInputMIMETypes) > 0 || len(requirements.VideoInputMIMETypes) > 0 {
 			var adapterErr error
 			adapter, adapterErr = s.adapter(provider)
 			if adapterErr != nil {
@@ -306,6 +306,15 @@ func (s *Service) selectAutomaticModels(
 			if !allFormatsSupported {
 				continue
 			}
+		}
+		if len(requirements.VideoInputMIMETypes) > 0 {
+			videoTransport, supportsVideoTransport := adapter.(modelgateway.VideoInputProvider)
+			if !supportsVideoTransport { continue }
+			allFormatsSupported := true
+			for _, mediaType := range requirements.VideoInputMIMETypes {
+				if !videoTransport.SupportsVideoInput(mediaType) { allFormatsSupported = false; break }
+			}
+			if !allFormatsSupported { continue }
 		}
 		models, listErr := s.providerModels(discoveryCtx, provider, false)
 		if listErr != nil {

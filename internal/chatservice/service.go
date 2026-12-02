@@ -268,20 +268,26 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 			if message.Role != "user" && message.Role != "assistant" { continue }
 			audioAttachments, err := s.toGatewayAudioAttachments(message.MediaAssets)
 			if err != nil { return SendMessageResult{}, err }
+			videoAttachments, err := s.toGatewayVideoAttachments(message.MediaAssets)
+			if err != nil { return SendMessageResult{}, err }
 			history = append(history, modelgateway.Message{
 				Role:modelgateway.MessageRole(message.Role),
 				Content:message.Content,
 				Attachments:toGatewayAttachments(message.Attachments),
 				AudioAttachments:audioAttachments,
+				VideoAttachments:videoAttachments,
 			})
 		}
 	}
 	audioAttachments, err := s.toGatewayAudioAttachments(mediaAssets)
 	if err != nil { return SendMessageResult{}, err }
+	videoAttachments, err := s.toGatewayVideoAttachments(mediaAssets)
+	if err != nil { return SendMessageResult{}, err }
 	history = append(history, modelgateway.Message{
 		Role:modelgateway.RoleUser, Content:content,
 		Attachments:toGatewayAttachments(attachments),
 		AudioAttachments:audioAttachments,
+		VideoAttachments:videoAttachments,
 	})
 	requiresImageInput := false
 	for _, message := range history {
@@ -354,8 +360,9 @@ func (s *Service) toGatewayAudioAttachments(references []conversationstore.Media
 		if totalBytes > modelgateway.MaxAudioInputBytes {
 			return nil, errors.New("combined audio attachments must be no larger than 25 MiB")
 		}
+		if reference.Kind == "video" { continue }
 		if reference.Kind != "audio" {
-			return nil, errors.New("video attachments are not supported in chat generation yet")
+			return nil, errors.New("media asset reference has an unsupported kind")
 		}
 		mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(reference.MIMEType))
 		if err != nil || !strings.HasPrefix(strings.ToLower(mediaType), "audio/") {
@@ -373,6 +380,26 @@ func (s *Service) toGatewayAudioAttachments(references []conversationstore.Media
 		})
 	}
 	return result, nil
+}
+
+
+func (s *Service) toGatewayVideoAttachments(references []conversationstore.MediaAssetReference) ([]modelgateway.VideoAttachment, error) {
+	var selected []conversationstore.MediaAssetReference
+	for _, reference := range references { if reference.Kind == "video" { selected = append(selected, reference) } }
+	if len(selected)==0 { return nil,nil }
+	if len(selected)>4 { return nil,errors.New("attach no more than 4 video files per message") }
+	if s==nil || s.mediaAssets==nil { return nil,errors.New("media asset store is unavailable") }
+	result:=make([]modelgateway.VideoAttachment,0,len(selected)); var total int64
+	for _,reference:=range selected {
+		if reference.SizeBytes<=0 || reference.SizeBytes>modelgateway.MaxVideoInputBytes { return nil,errors.New("each video attachment must be no larger than 25 MiB for inline provider requests") }
+		total+=reference.SizeBytes; if total>modelgateway.MaxVideoInputBytes { return nil,errors.New("combined video attachments must be no larger than 25 MiB for inline provider requests") }
+		mediaType,_,err:=mime.ParseMediaType(strings.TrimSpace(reference.MIMEType))
+		if err!=nil || !strings.HasPrefix(strings.ToLower(mediaType),"video/") { return nil,errors.New("video asset reference has an invalid MIME type") }
+		asset,data,err:=s.mediaAssets.Read(reference.ID); if err!=nil { return nil,fmt.Errorf("read video asset %q: %w",reference.Name,err) }
+		if asset.Kind!="video" || asset.MIMEType!=strings.ToLower(mediaType) || asset.SizeBytes!=reference.SizeBytes || asset.SHA256!=reference.SHA256 || asset.OriginalName!=reference.Name || len(data)==0 { return nil,errors.New("video asset metadata does not match the conversation reference") }
+		result=append(result,modelgateway.VideoAttachment{Name:asset.OriginalName,MIMEType:asset.MIMEType,Data:data})
+	}
+	return result,nil
 }
 
 func toGatewayAttachments(attachments []conversationstore.Attachment) []modelgateway.ImageAttachment {

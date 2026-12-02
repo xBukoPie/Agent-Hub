@@ -237,6 +237,9 @@ func modalityCapabilityDetails(modalities []string, direction modelgateway.Capab
 }
 
 func (p *Provider) GenerateWithTools(ctx context.Context, request modelgateway.GenerateRequest) (modelgateway.GenerateResponse, error) {
+	if err := rejectVideoAttachments(request.Messages); err != nil {
+		return modelgateway.GenerateResponse{}, err
+	}
 	if err := validateAudioAttachments(request.Messages); err != nil {
 		return modelgateway.GenerateResponse{}, err
 	}
@@ -300,6 +303,9 @@ func (p *Provider) GenerateWithTools(ctx context.Context, request modelgateway.G
 }
 
 func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRequest) (modelgateway.GenerateResponse, error) {
+	if err := rejectVideoAttachments(request.Messages); err != nil {
+		return modelgateway.GenerateResponse{}, err
+	}
 	if err := validateAudioAttachments(request.Messages); err != nil {
 		return modelgateway.GenerateResponse{}, err
 	}
@@ -346,6 +352,9 @@ func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRe
 
 
 func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.GenerateRequest, onChunk func(string)) (modelgateway.GenerateResponse, error) {
+	if err := rejectVideoAttachments(request.Messages); err != nil {
+		return modelgateway.GenerateResponse{}, err
+	}
 	if err := validateAudioAttachments(request.Messages); err != nil {
 		return modelgateway.GenerateResponse{}, err
 	}
@@ -616,6 +625,13 @@ func (p *Provider) SupportsAudioInput(mimeType string) bool {
 
 func audioFormat(mimeType string) (string, bool) {
 	return modelgateway.AudioFormatForMIME(mimeType)
+}
+
+func rejectVideoAttachments(messages []modelgateway.Message) error {
+	for _, message := range messages {
+		if len(message.VideoAttachments)>0 { return errors.New("OpenAI-compatible chat-completions transport does not support video attachments; no video bytes were sent") }
+	}
+	return nil
 }
 
 func validateAudioAttachments(messages []modelgateway.Message) error {

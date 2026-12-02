@@ -38,6 +38,8 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 	imageCount := 0
 	audioCount := 0
 	audioMIMETypes := make(map[string]struct{})
+	videoCount := 0
+	videoMIMETypes := make(map[string]struct{})
 	usesTools := len(tools) > 0
 	for _, message := range messages {
 		totalBytes += len(message.Content) + len(message.Name) + len(message.ToolCallID)
@@ -49,6 +51,15 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 			}
 			audioMIMETypes[strings.ToLower(mediaType)] = struct{}{}
 			audioCount++
+			totalBytes += len(attachment.Name) + len(mediaType)
+		}
+		for _, attachment := range message.VideoAttachments {
+			mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(attachment.MIMEType))
+			if err != nil || !strings.HasPrefix(strings.ToLower(mediaType), "video/") {
+				return RequestAnalysis{}, errors.New("video attachment has an invalid MIME type")
+			}
+			videoMIMETypes[strings.ToLower(mediaType)] = struct{}{}
+			videoCount++
 			totalBytes += len(attachment.Name) + len(mediaType)
 		}
 		for _, call := range message.ToolCalls {
@@ -71,6 +82,7 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 	// context allowance per attachment instead of pretending byte length is
 	// an accurate token count.
 	estimated += audioCount * 8192
+	estimated += videoCount * 16384
 	estimated += len(messages) * 4
 	if estimated < 1 {
 		estimated = 1
@@ -82,6 +94,11 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 		audioMIMETypesList = append(audioMIMETypesList, mediaType)
 	}
 	sort.Strings(audioMIMETypesList)
+	videoMIMETypesList := make([]string, 0, len(videoMIMETypes))
+	for mediaType := range videoMIMETypes {
+		videoMIMETypesList = append(videoMIMETypesList, mediaType)
+	}
+	sort.Strings(videoMIMETypesList)
 
 	requirements := Requirements{
 		MinimumContextWindow: requiredContext,
@@ -90,6 +107,8 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 		RequireImageInput: imageCount > 0,
 		RequireAudioInput: audioCount > 0,
 		AudioInputMIMETypes: audioMIMETypesList,
+		RequireVideoInput: videoCount > 0,
+		VideoInputMIMETypes: videoMIMETypesList,
 	}
 	return RequestAnalysis{
 		Requirements: requirements,

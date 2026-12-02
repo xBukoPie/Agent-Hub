@@ -441,8 +441,9 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 	imagePayloadBytes := 0
 	imageCount := 0
 	audioCount := 0
+	videoCount := 0
 	for _, message := range messages {
-		if strings.TrimSpace(message.Content) == "" && len(message.Attachments) == 0 && len(message.AudioAttachments) == 0 {
+		if strings.TrimSpace(message.Content) == "" && len(message.Attachments) == 0 && len(message.AudioAttachments) == 0 && len(message.VideoAttachments) == 0 {
 			result.Message = "A message must contain text or an attachment."
 			return result
 		}
@@ -461,6 +462,11 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 				return result
 			}
 			audioCount++
+			inputBytes += len(attachment.Name) + len(attachment.MIMEType)
+		}
+		for _, attachment := range message.VideoAttachments {
+			if len(attachment.Data) == 0 { result.Message = "A video attachment is empty."; return result }
+			videoCount++
 			inputBytes += len(attachment.Name) + len(attachment.MIMEType)
 		}
 		if inputBytes > 1_000_000 || imagePayloadBytes > 14*1024*1024 {
@@ -491,6 +497,13 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 			return result
 		}
 	}
+	if videoCount > 0 {
+		if err := s.validateVideoRequest(ctx, provider, adapter, modelID, messages); err != nil {
+			result.Status = "unsupported"
+			result.Message = err.Error()
+			return result
+		}
+	}
 
 	select {
 	case s.executionGate <- struct{}{}:
@@ -501,7 +514,7 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		return result
 	}
 
-	inputEstimate := (inputBytes + 3) / 4 + imageCount*2048 + audioCount*8192
+	inputEstimate := (inputBytes + 3) / 4 + imageCount*2048 + audioCount*8192 + videoCount*16384
 	if inputEstimate < 1 { inputEstimate = 1 }
 	const maxOutputTokens = 1024
 	estimateID, err := usageRecordID()
@@ -732,6 +745,7 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 	}
 	inputBytes := 0
 	audioCount := 0
+	videoCount := 0
 	for _, message := range messages {
 		if len(message.Content) > 1_000_000 || len(message.ToolCalls) > 16 {
 			result.Message = "A message exceeds the supported size or tool-call count."
@@ -744,6 +758,11 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 				return result
 			}
 			audioCount++
+			inputBytes += len(attachment.Name) + len(attachment.MIMEType)
+		}
+		for _, attachment := range message.VideoAttachments {
+			if len(attachment.Data) == 0 { result.Message = "A video attachment is empty."; return result }
+			videoCount++
 			inputBytes += len(attachment.Name) + len(attachment.MIMEType)
 		}
 		for _, call := range message.ToolCalls {
@@ -777,6 +796,13 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 	if err != nil { result.Message = safeError(err); return result }
 	if audioCount > 0 {
 		if err := s.validateAudioRequest(ctx, provider, adapter, modelID, messages); err != nil {
+			result.Status = "unsupported"
+			result.Message = err.Error()
+			return result
+		}
+	}
+	if videoCount > 0 {
+		if err := s.validateVideoRequest(ctx, provider, adapter, modelID, messages); err != nil {
 			result.Status = "unsupported"
 			result.Message = err.Error()
 			return result
