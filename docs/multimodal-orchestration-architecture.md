@@ -122,7 +122,7 @@ Use typed internal task contracts for distinct operation families (text, image, 
 
 1. **Architecture contracts and regression baseline** — document module boundaries; add tests around existing provider behavior.
 2. **Capability and typed artifact foundations** — operation-level input/output types, capability provenance, and artifact metadata contracts.
-3. **Execution policy and usage ledger** — persist policy defaults, implement approval decisions and provider-neutral usage records; no automatic inference tests.
+3. **Execution policy and usage ledger** — persist global policy, enforce request/token budget windows, expose a local usage dashboard, and keep inference tests explicitly user-approved.
 4. **Task planner and router** — plan typed task graphs and select eligible capabilities; initially support text tasks and non-billable test providers.
 5. **Account/entitlement interfaces** — model authentication and entitlement states; integrate documented provider/CLI interfaces only.
 6. **GitHub integration** — independent OAuth/App connection, least-privilege repository access, read-only baseline before writes.
@@ -132,15 +132,18 @@ Use typed internal task contracts for distinct operation families (text, image, 
 
 ## Implementation status: policy and usage integration
 
-The first execution-policy and usage-ledger integration is now connected to the explicit model-test operation:
+The execution-policy and usage-ledger foundation is persisted and exposed in Settings and Usage & Activity. Enforcement is still connected only to the explicit model-test operation:
 
 - The desktop app opens a persistent JSONL ledger at the user's Agent Hub configuration directory (`usage.jsonl`).
 - Every model inference test requires explicit confirmation in the UI and is independently guarded by the backend. Direct backend calls without consent are rejected.
-- Policy checks run before the provider request. Manual mode and exceeded request/token/cost ceilings block execution.
+- Global Automatic, Approval-based, and Manual modes are persisted in the versioned settings file. Daily, monthly, and lifetime budget windows are supported for request/token ceilings.
+- Policy checks run before the provider request. Manual mode and exceeded request/token ceilings block execution. External-provider restrictions and unknown-cost approval are enforced.
 - An estimated usage event is persisted before the request. On success, provider-reported usage replaces that estimate. If the provider fails or does not return usage, the estimate remains labeled as an estimate.
 - A ledger write failure prevents the request from being sent when recording the estimate. Failures to record returned actual usage are logged for diagnosis.
+- The Usage & Activity page reads the local ledger only and displays request, token, image, and recent-operation records. Opening the dashboard performs no provider request.
+- Settings updates use a serialized read-modify-write operation so appearance and policy changes do not overwrite one another.
 
-This is deliberately limited to the model-test operation. A general chat/task execution runtime, configurable policy UI and policy persistence, project/task policy overrides, cancellation, and a usage dashboard are not implemented by this integration yet. The application currently supplies the default execution policy at startup; policy preferences are not yet user-configurable or persisted. Current request/token ceilings are evaluated against the complete recorded ledger because budget windows have not yet been added. Do not interpret this milestone as full task orchestration.
+This is deliberately limited to the model-test operation. A general chat/task execution runtime, project/task policy overrides, cancellation, and automatic cost estimation are not implemented yet. The UI does not expose a hard currency ceiling because current adapters cannot provide reliable preflight cost estimates; unknown costs remain approval-gated. The usage dashboard therefore reflects only operations currently written to the ledger, not all future chat, agent, or tool activity. Do not interpret this milestone as full task orchestration.
 
 ## Acceptance criteria
 
