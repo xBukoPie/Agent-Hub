@@ -236,7 +236,6 @@
       return;
     }
     taskDetailOpenId = taskId;
-    if (taskDetails[taskId]) return;
     try {
       const record = await getTaskHistory(taskId);
       taskDetails = { ...taskDetails, [taskId]: record };
