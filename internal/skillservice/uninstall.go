@@ -74,15 +74,16 @@ func (s *Service) UninstallSkill(agentID string, scope skills.Scope, skillName s
 	stageRoot := s.skillUpdateStageRoot(item)
 	var stageQuarantine string
 	if item.PendingUpdate != nil {
-		if err := verifyRealDirectoryPath(root, filepath.Dir(stageRoot)); err != nil {
-			return err
-		}
 		stageInfo, statErr := os.Lstat(stageRoot)
-		if statErr != nil {
+		if statErr == nil {
+			if err := verifyRealDirectoryPath(root, filepath.Dir(stageRoot)); err != nil {
+				return err
+			}
+			if stageInfo.Mode()&os.ModeSymlink != 0 || !stageInfo.IsDir() {
+				return fmt.Errorf("%w: staged skill update must be a real directory", skills.ErrUnsafeSkillPath)
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return fmt.Errorf("inspect staged update before uninstall: %w", statErr)
-		}
-		if stageInfo.Mode()&os.ModeSymlink != 0 || !stageInfo.IsDir() {
-			return fmt.Errorf("%w: staged skill update must be a real directory", skills.ErrUnsafeSkillPath)
 		}
 	}
 
@@ -107,9 +108,13 @@ func (s *Service) UninstallSkill(agentID string, scope skills.Scope, skillName s
 	}
 
 	if item.PendingUpdate != nil {
-		stageQuarantine, err = quarantineManagedDirectory(filepath.Dir(stageRoot), stageRoot)
-		if err != nil {
-			return rollback(fmt.Errorf("preserve staged update before uninstall: %w", err))
+		if _, statErr := os.Lstat(stageRoot); statErr == nil {
+			stageQuarantine, err = quarantineManagedDirectory(filepath.Dir(stageRoot), stageRoot)
+			if err != nil {
+				return rollback(fmt.Errorf("preserve staged update before uninstall: %w", err))
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return rollback(fmt.Errorf("inspect staged update before uninstall: %w", statErr))
 		}
 	}
 
