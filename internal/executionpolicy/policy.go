@@ -68,7 +68,7 @@ func (p PolicyOverride) Validate() error {
 	if p.Mode != nil && !validMode(*p.Mode) {
 		return ErrInvalidPolicy
 	}
-	if p.MaxRequests != nil && *p.MaxRequests < 0 {
+	if p.MaxRequests != nil && *p.MaxRequests <= 0 {
 		return ErrInvalidPolicy
 	}
 	if p.MaxTokens != nil && *p.MaxTokens < 0 {
