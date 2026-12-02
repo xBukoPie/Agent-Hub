@@ -52,6 +52,7 @@ type Metadata struct {
 // its contents are re-hashed before preview and apply.
 type PendingUpdate struct {
 	Metadata Metadata  `json:"metadata"`
+	BaseChecksum string `json:"baseChecksum"`
 	Checksum string    `json:"checksum"`
 	Revision string    `json:"revision"`
 	StagedAt time.Time `json:"stagedAt"`
