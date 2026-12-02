@@ -421,7 +421,7 @@ func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.Gene
 		if data == "[DONE]" { return nil }
 		var event struct {
 			Choices []struct {
-				Delta struct { Content any `json:"content"` } `json:"delta"`
+				Delta struct { Content string `json:"content"` } `json:"delta"`
 			} `json:"choices"`
 			Usage *struct {
 				PromptTokens int `json:"prompt_tokens"`
@@ -612,7 +612,7 @@ func providerMessageContent(message modelgateway.Message) any {
 
 type chatMessage struct {
 	Role string `json:"role"`
-	Content string `json:"content"`
+	Content any `json:"content"`
 	Name string `json:"name,omitempty"`
 	ToolCallID string `json:"tool_call_id,omitempty"`
 	ToolCalls []chatToolCall `json:"tool_calls,omitempty"`
