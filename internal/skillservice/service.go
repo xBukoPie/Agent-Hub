@@ -236,37 +236,8 @@ func (s *Service) hasSkill(scope skills.Scope, agentID, name string) bool {
 	return false
 }
 
-func validAgentID(value string) bool {
-	return value != "" && len(value) <= 128 && value == trimSpace(value) &&
-		!containsAny(value, "/\\:\x00")
-}
-
-func validSkillName(value string) bool {
+func validAgentID(value string) bool {\n\treturn skills.ValidateAgentID(value) == nil\n}\n\nfunc validSkillName(value string) bool {
 	return value != "" && len(value) <= 64 && skillNamePatternMatch(value)
-}
-
-// Small local helpers keep this service's public validation independent from
-// unexported package regexes.
-func trimSpace(value string) string {
-	start, end := 0, len(value)
-	for start < end && value[start] <= ' ' {
-		start++
-	}
-	for end > start && value[end-1] <= ' ' {
-		end--
-	}
-	return value[start:end]
-}
-
-func containsAny(value, chars string) bool {
-	for _, r := range value {
-		for _, c := range chars {
-			if r == c {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func skillNamePatternMatch(value string) bool {
