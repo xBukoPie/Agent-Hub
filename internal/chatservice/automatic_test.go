@@ -1,0 +1,65 @@
+package chatservice
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
+	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
+)
+
+func TestSendMessageSupportsAutomaticRoutingAndPersistsSelectedModel(t *testing.T) {
+	chatRequests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"chat-model"}]}`))
+		case "/v1/chat/completions":
+			chatRequests++
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"routed response\"}}]}\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := providerservice.NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")),
+		testCredentials{}, nil, usageledger.New(), executionpolicy.Default(),
+	)
+	if err := provider.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := provider.SaveProvider(providerservice.SaveProviderInput{ID:"auto-provider", Name:"Auto Provider", BaseURL:server.URL+"/v1", Enabled:true}); err != nil { t.Fatal(err) }
+
+	store, err := conversationstore.Open(filepath.Join(t.TempDir(), "conversations.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	service := New(store, provider)
+
+	preflight, err := service.SendMessage("auto-preflight", "", "", "", "Use automatic routing.", false)
+	if err != nil { t.Fatal(err) }
+	if preflight.Status != "approval_required" || preflight.SelectedProviderID != "auto-provider" || preflight.SelectedModelID != "chat-model" {
+		t.Fatalf("automatic preflight = %#v", preflight)
+	}
+	if chatRequests != 0 { t.Fatalf("sent %d chat requests before consent", chatRequests) }
+
+	result, err := service.SendMessage("auto-approved", "", "", "", "Use automatic routing.", true)
+	if err != nil { t.Fatal(err) }
+	if result.Status != "generated" || result.Conversation.ProviderID != "auto-provider" || result.Conversation.ModelID != "chat-model" {
+		t.Fatalf("automatic chat result = %#v", result)
+	}
+	if len(result.Conversation.Messages) != 2 || result.Conversation.Messages[1].Content != "routed response" {
+		t.Fatalf("saved automatic conversation = %#v", result.Conversation)
+	}
+	if chatRequests != 1 { t.Fatalf("chat requests = %d, want 1", chatRequests) }
+}
