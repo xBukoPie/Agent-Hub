@@ -80,7 +80,7 @@ export type InstalledSkill = {
   trust: SkillTrust;
   installedAt: string;
   updatedAt?: string;
-  pendingUpdate?: { metadata: InstalledSkill['metadata']; baseChecksum: string; checksum: string; revision: string; stagedAt: string };
+  pendingUpdate?: { baseChecksum: string; checksum: string; revision: string; stagedAt: string };
 };
 export type SkillPreview = {
   metadata: InstalledSkill['metadata'];
