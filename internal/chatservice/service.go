@@ -266,6 +266,7 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 		history = make([]modelgateway.Message, 0, len(conversation.Messages)+1)
 		for _, message := range conversation.Messages {
 			if message.Role != "user" && message.Role != "assistant" { continue }
+			if len(message.MediaAssets) > 4 { return SendMessageResult{}, errors.New("a message can retain no more than 4 audio or video files") }
 			audioAttachments, err := s.toGatewayAudioAttachments(message.MediaAssets)
 			if err != nil { return SendMessageResult{}, err }
 			videoAttachments, err := s.toGatewayVideoAttachments(message.MediaAssets)
@@ -279,6 +280,7 @@ func (s *Service) sendMessage(requestID, conversationID, providerID, modelID, co
 			})
 		}
 	}
+	if len(mediaAssets) > 4 { return SendMessageResult{}, errors.New("attach no more than 4 audio or video files per message") }
 	audioAttachments, err := s.toGatewayAudioAttachments(mediaAssets)
 	if err != nil { return SendMessageResult{}, err }
 	videoAttachments, err := s.toGatewayVideoAttachments(mediaAssets)
@@ -353,6 +355,7 @@ func (s *Service) toGatewayAudioAttachments(references []conversationstore.Media
 	result := make([]modelgateway.AudioAttachment, 0, len(references))
 	var totalBytes int64
 	for _, reference := range references {
+		if reference.Kind == "video" { continue }
 		if reference.SizeBytes <= 0 || reference.SizeBytes > modelgateway.MaxAudioInputBytes {
 			return nil, errors.New("each audio attachment must be no larger than 25 MiB")
 		}
@@ -360,7 +363,6 @@ func (s *Service) toGatewayAudioAttachments(references []conversationstore.Media
 		if totalBytes > modelgateway.MaxAudioInputBytes {
 			return nil, errors.New("combined audio attachments must be no larger than 25 MiB")
 		}
-		if reference.Kind == "video" { continue }
 		if reference.Kind != "audio" {
 			return nil, errors.New("media asset reference has an unsupported kind")
 		}
