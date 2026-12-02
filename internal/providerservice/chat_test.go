@@ -77,8 +77,8 @@ func TestGenerateChatFallsBackWhenStreamingIsExplicitlyUnsupported(t *testing.T)
 	if result.Status != "generated" || result.Text != "ordinary response" {
 		t.Fatalf("result = %#v",result)
 	}
-	if requests != 2 || len(chunks) != 1 || chunks[0] != result.Text {
-		t.Fatalf("requests = %d, chunks = %#v",requests,chunks)
+	if requests != 2 || len(chunks) != 0 {
+		t.Fatalf("non-streaming fallback should not emit live chunks: requests = %d, chunks = %#v",requests,chunks)
 	}
 }
 
