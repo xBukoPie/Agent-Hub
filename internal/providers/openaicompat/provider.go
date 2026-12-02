@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"mime"
 	"fmt"
 	"io"
 	"net/http"
@@ -236,6 +238,9 @@ func modalityCapabilityDetails(modalities []string, direction modelgateway.Capab
 }
 
 func (p *Provider) GenerateWithTools(ctx context.Context, request modelgateway.GenerateRequest) (modelgateway.GenerateResponse, error) {
+	if err := validateAudioAttachments(request.Messages); err != nil {
+		return modelgateway.GenerateResponse{}, err
+	}
 	if request.Model.ProviderID != p.id {
 		return modelgateway.GenerateResponse{}, fmt.Errorf("request provider %q does not match adapter %q", request.Model.ProviderID, p.id)
 	}
@@ -296,6 +301,9 @@ func (p *Provider) GenerateWithTools(ctx context.Context, request modelgateway.G
 }
 
 func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRequest) (modelgateway.GenerateResponse, error) {
+	if err := validateAudioAttachments(request.Messages); err != nil {
+		return modelgateway.GenerateResponse{}, err
+	}
 	if request.Model.ProviderID != p.id {
 		return modelgateway.GenerateResponse{}, fmt.Errorf("request provider %q does not match adapter %q", request.Model.ProviderID, p.id)
 	}
@@ -339,6 +347,9 @@ func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRe
 
 
 func (p *Provider) GenerateStream(ctx context.Context, request modelgateway.GenerateRequest, onChunk func(string)) (modelgateway.GenerateResponse, error) {
+	if err := validateAudioAttachments(request.Messages); err != nil {
+		return modelgateway.GenerateResponse{}, err
+	}
 	if request.Model.ProviderID != p.id {
 		return modelgateway.GenerateResponse{}, fmt.Errorf("request provider %q does not match adapter %q", request.Model.ProviderID, p.id)
 	}
@@ -585,19 +596,61 @@ type chatContentPart struct {
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
 	ImageURL *chatImageURL `json:"image_url,omitempty"`
+	InputAudio *chatInputAudio `json:"input_audio,omitempty"`
 }
 
 type chatImageURL struct {
 	URL string `json:"url"`
 }
 
+type chatInputAudio struct {
+	Data string `json:"data"`
+	Format string `json:"format"`
+}
+
+// SupportsAudioInput reports the exact MIME types this chat-completions
+// adapter can encode using the documented input_audio WAV/MP3 payload shape.
+func (p *Provider) SupportsAudioInput(mimeType string) bool {
+	_, ok := audioFormat(mimeType)
+	return ok
+}
+
+func audioFormat(mimeType string) (string, bool) {
+	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(mimeType))
+	if err != nil {
+		return "", false
+	}
+	switch strings.ToLower(mediaType) {
+	case "audio/wav", "audio/wave", "audio/x-wav":
+		return "wav", true
+	case "audio/mpeg":
+		return "mp3", true
+	default:
+		return "", false
+	}
+}
+
+func validateAudioAttachments(messages []modelgateway.Message) error {
+	for _, message := range messages {
+		for _, attachment := range message.AudioAttachments {
+			if _, ok := audioFormat(attachment.MIMEType); !ok {
+				return fmt.Errorf("OpenAI-compatible chat transport does not support audio MIME type %q; supported formats are WAV and MP3", attachment.MIMEType)
+			}
+			if len(attachment.Data) == 0 {
+				return errors.New("audio attachment is empty")
+			}
+		}
+	}
+	return nil
+}
+
 // providerMessageContent preserves the string form for text-only turns and
-// uses the OpenAI-compatible content-parts form when images are attached.
+// uses content parts when images or audio are attached.
 func providerMessageContent(message modelgateway.Message) any {
-	if len(message.Attachments) == 0 {
+	if len(message.Attachments) == 0 && len(message.AudioAttachments) == 0 {
 		return message.Content
 	}
-	parts := make([]chatContentPart, 0, len(message.Attachments)+1)
+	parts := make([]chatContentPart, 0, len(message.Attachments)+len(message.AudioAttachments)+1)
 	if strings.TrimSpace(message.Content) != "" {
 		parts = append(parts, chatContentPart{Type:"text", Text:message.Content})
 	}
@@ -605,6 +658,13 @@ func providerMessageContent(message modelgateway.Message) any {
 		parts = append(parts, chatContentPart{
 			Type:"image_url",
 			ImageURL:&chatImageURL{URL:attachment.DataURL},
+		})
+	}
+	for _, attachment := range message.AudioAttachments {
+		format, _ := audioFormat(attachment.MIMEType)
+		parts = append(parts, chatContentPart{
+			Type:"input_audio",
+			InputAudio:&chatInputAudio{Data:base64.StdEncoding.EncodeToString(attachment.Data), Format:format},
 		})
 	}
 	return parts

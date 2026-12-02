@@ -79,18 +79,26 @@ type Model struct {
 }
 
 // ImageAttachment carries a validated image data URL through the provider-neutral
-// message contract. The frontend must enforce file-size limits before encoding;
-// provider adapters must reject formats they do not support.
+// message contract. Provider adapters reject formats they do not support.
 type ImageAttachment struct {
 	Name string `json:"name"`
 	MIMEType string `json:"mimeType"`
 	DataURL string `json:"dataUrl"`
 }
 
+// AudioAttachment carries original audio bytes and their declared MIME type.
+// The bytes are never transcoded by the gateway or provider adapters.
+type AudioAttachment struct {
+	Name string `json:"name"`
+	MIMEType string `json:"mimeType"`
+	Data []byte `json:"data"`
+}
+
 type Message struct {
 	Role       MessageRole `json:"role"`
 	Content    string      `json:"content"`
 	Attachments []ImageAttachment `json:"attachments,omitempty"`
+	AudioAttachments []AudioAttachment `json:"audioAttachments,omitempty"`
 	Name       string      `json:"name,omitempty"`
 	ToolCallID string      `json:"toolCallId,omitempty"`
 	ToolCalls  []ToolCall  `json:"toolCalls,omitempty"`
@@ -116,6 +124,12 @@ type ToolCall struct {
 type ToolCallFunction struct {
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
+}
+
+// AudioInputProvider is optional. It describes transport support separately
+// from model capability metadata; both must be satisfied before routing audio.
+type AudioInputProvider interface {
+	SupportsAudioInput(mimeType string) bool
 }
 
 // ToolCallingProvider is optional. Providers without this interface continue

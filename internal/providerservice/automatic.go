@@ -277,13 +277,35 @@ func (s *Service) selectAutomaticModels(
 		if err := discoveryCtx.Err(); err != nil {
 			break
 		}
-		if len(tools) > 0 {
-			adapter, adapterErr := s.adapter(provider)
+		var adapter modelgateway.Provider
+		if len(tools) > 0 || len(requirements.AudioInputMIMETypes) > 0 {
+			var adapterErr error
+			adapter, adapterErr = s.adapter(provider)
 			if adapterErr != nil {
 				discoveryErrors = append(discoveryErrors, provider.ID+": "+safeError(adapterErr))
 				continue
 			}
-			if _, supportsToolProtocol := adapter.(modelgateway.ToolCallingProvider); !supportsToolProtocol { continue }
+		}
+		if len(tools) > 0 {
+			if _, supportsToolProtocol := adapter.(modelgateway.ToolCallingProvider); !supportsToolProtocol {
+				continue
+			}
+		}
+		if len(requirements.AudioInputMIMETypes) > 0 {
+			audioTransport, supportsAudioTransport := adapter.(modelgateway.AudioInputProvider)
+			if !supportsAudioTransport {
+				continue
+			}
+			allFormatsSupported := true
+			for _, mediaType := range requirements.AudioInputMIMETypes {
+				if !audioTransport.SupportsAudioInput(mediaType) {
+					allFormatsSupported = false
+					break
+				}
+			}
+			if !allFormatsSupported {
+				continue
+			}
 		}
 		models, listErr := s.providerModels(discoveryCtx, provider, false)
 		if listErr != nil {

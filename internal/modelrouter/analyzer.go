@@ -2,6 +2,9 @@ package modelrouter
 
 import (
 	"errors"
+	"mime"
+	"sort"
+	"strings"
 
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 )
@@ -33,10 +36,21 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 
 	totalBytes := 0
 	imageCount := 0
+	audioCount := 0
+	audioMIMETypes := make(map[string]struct{})
 	usesTools := len(tools) > 0
 	for _, message := range messages {
 		totalBytes += len(message.Content) + len(message.Name) + len(message.ToolCallID)
 		imageCount += len(message.Attachments)
+		for _, attachment := range message.AudioAttachments {
+			mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(attachment.MIMEType))
+			if err != nil || !strings.HasPrefix(strings.ToLower(mediaType), "audio/") {
+				return RequestAnalysis{}, errors.New("audio attachment has an invalid MIME type")
+			}
+			audioMIMETypes[strings.ToLower(mediaType)] = struct{}{}
+			audioCount++
+			totalBytes += len(attachment.Name) + len(mediaType)
+		}
 		for _, call := range message.ToolCalls {
 			totalBytes += len(call.ID) + len(call.Type) + len(call.Function.Name) + len(call.Function.Arguments)
 			usesTools = true
@@ -53,17 +67,29 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 	// image tokenization varies, but image-bearing requests must not be
 	// analyzed as text-only or receive a zero-cost context estimate.
 	estimated += imageCount * 2048
+	// Audio tokenization is provider-specific. Reserve a conservative fixed
+	// context allowance per attachment instead of pretending byte length is
+	// an accurate token count.
+	estimated += audioCount * 8192
 	estimated += len(messages) * 4
 	if estimated < 1 {
 		estimated = 1
 	}
 	requiredContext := estimated + outputTokens + contextSafetyReserveTokens
 
+	audioMIMETypesList := make([]string, 0, len(audioMIMETypes))
+	for mediaType := range audioMIMETypes {
+		audioMIMETypesList = append(audioMIMETypesList, mediaType)
+	}
+	sort.Strings(audioMIMETypesList)
+
 	requirements := Requirements{
 		MinimumContextWindow: requiredContext,
 		MinimumOutputTokens: outputTokens,
 		RequireToolCalling: usesTools,
 		RequireImageInput: imageCount > 0,
+		RequireAudioInput: audioCount > 0,
+		AudioInputMIMETypes: audioMIMETypesList,
 	}
 	return RequestAnalysis{
 		Requirements: requirements,
