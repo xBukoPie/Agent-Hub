@@ -485,6 +485,16 @@
     }
   }
 
+  function canLoadPreviewedSkill(): boolean {
+    if (!skillPreview) return false;
+    const installed = installedSkills.find((skill) =>
+      skill.scope === skillPreview?.scope &&
+      skill.agentId === skillPreview?.agentId &&
+      skill.metadata.name === skillPreview?.metadata.name
+    );
+    return !!installed && isSkillEnabled(installed);
+  }
+
   async function previewSkill(skill: InstalledSkill) {
     if (!backendAvailable || skill.trust === 'blocked' || !skillAgentId.trim()) return;
     const key = skill.scope + ':' + skill.agentId + ':' + skill.metadata.name;
@@ -1127,7 +1137,7 @@
                   {#if skillPreview.trust === 'unreviewed'}
                     <button class="primary-action" disabled={!!skillActionBusy} onclick={() => void reviewSkill()}>{skillActionBusy ? 'Verifying…' : 'I reviewed these instructions'}</button>
                   {:else if skillPreview.trust === 'reviewed'}
-                    <button class="primary-action" disabled={!!skillActionBusy || !isSkillEnabled(installedSkills.find((skill) => skill.scope === skillPreview?.scope && skill.agentId === skillPreview?.agentId && skill.metadata.name === skillPreview?.metadata.name) ?? ({ metadata: skillPreview.metadata, scope: skillPreview.scope, agentId: skillPreview.agentId, trust: skillPreview.trust } as InstalledSkill))} onclick={() => void verifyAndLoadSkill()}>{skillActionBusy ? 'Verifying…' : 'Verify & load reviewed instructions'}</button>
+                    <button class="primary-action" disabled={!!skillActionBusy || !canLoadPreviewedSkill()} onclick={() => void verifyAndLoadSkill()}>{skillActionBusy ? 'Verifying…' : 'Verify & load reviewed instructions'}</button>
                   {/if}
                   {#if loadedSkillInstructions}<span class="skill-loaded-status"><Check size={14} /> Package integrity verified. Instructions are loaded for inspection; no agent runtime has executed them.</span>{/if}
                 </div>
