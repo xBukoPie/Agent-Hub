@@ -72,6 +72,18 @@ func TestOpenMigratesLegacyConversationTable(t *testing.T) {
 	_, err = db.Exec(`INSERT INTO conversations(id,title,created_at,updated_at,provider_id,model_id)
 		VALUES('legacy','Legacy','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','','')`)
 	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`CREATE TABLE messages (
+		id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+		role TEXT NOT NULL CHECK(role IN ('user','assistant','system')),
+		content TEXT NOT NULL, created_at TEXT NOT NULL,
+		provider_id TEXT NOT NULL DEFAULT '', model_id TEXT NOT NULL DEFAULT '',
+		input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+		FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+	)`)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`INSERT INTO messages(id,conversation_id,role,content,created_at)
+		VALUES('legacy-message','legacy','user','Existing text','2026-01-01T00:00:00Z')`)
+	if err != nil { t.Fatal(err) }
 	if err := db.Close(); err != nil { t.Fatal(err) }
 
 	store, err := Open(path)
@@ -80,6 +92,7 @@ func TestOpenMigratesLegacyConversationTable(t *testing.T) {
 	got, err := store.Get("legacy")
 	if err != nil { t.Fatal(err) }
 	if got.RoutingPreference != "" { t.Fatalf("legacy override = %q, want inherited default", got.RoutingPreference) }
+	if len(got.Messages) != 1 || got.Messages[0].Content != "Existing text" || len(got.Messages[0].Attachments) != 0 { t.Fatalf("legacy messages after attachment migration = %#v", got.Messages) }
 }
 
 
