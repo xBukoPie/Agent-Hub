@@ -227,7 +227,8 @@ func TestSwarmRunPausesForProviderConsentAndDoesNotReplayCompletedNodes(t *testi
 	}
 	service := newTestSwarmService(t, runner, history)
 	definition := testDefinition("approval", []Task{
-		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Do A."},
+		{ID:"pre", Title:"Pre", AgentID:"worker", Prompt:"Complete first."},
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Do A.", DependsOn:[]string{"pre"}},
 		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Do B.", DependsOn:[]string{"a"}},
 	})
 	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
@@ -237,14 +238,25 @@ func TestSwarmRunPausesForProviderConsentAndDoesNotReplayCompletedNodes(t *testi
 	if _, err := service.ContinueSwarmRun(run.ID, true); err != nil { t.Fatal(err) }
 	waitForRunStatus(t, service, run.ID, "completed")
 	calls := runner.callSnapshot()
-	var aCalls, bCalls int
-	for _, call := range calls {
-		if strings.HasSuffix(call.TaskID, "-a") { aCalls++ }
-		if strings.HasSuffix(call.TaskID, "-b") { bCalls++ }
+	var preCalls, aCalls, bCalls int
+	var approvedRetry *agentruntime.ProfileTaskInput
+	for i := range calls {
+		call := calls[i]
+		switch {
+		case strings.HasSuffix(call.TaskID, "-pre"):
+			preCalls++
+		case strings.HasSuffix(call.TaskID, "-a"):
+			aCalls++
+			if call.Consent { approvedRetry = &calls[i] }
+		case strings.HasSuffix(call.TaskID, "-b"):
+			bCalls++
+		}
 	}
-	if aCalls != 2 || bCalls != 1 { t.Fatalf("completed children were replayed or skipped: A=%d B=%d", aCalls, bCalls) }
-	if !calls[1].Consent || calls[1].ProviderID != "provider" || calls[1].ModelID != "model" {
-		t.Fatalf("provider approval retry did not pin the selected route: %#v", calls[1])
+	if preCalls != 1 || aCalls != 2 || bCalls != 1 {
+		t.Fatalf("completed children were replayed or skipped: pre=%d A=%d B=%d", preCalls, aCalls, bCalls)
+	}
+	if approvedRetry == nil || approvedRetry.ProviderID != "provider" || approvedRetry.ModelID != "model" {
+		t.Fatalf("provider approval retry did not pin the selected route: %#v", approvedRetry)
 	}
 }
 
