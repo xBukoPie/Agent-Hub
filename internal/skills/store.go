@@ -128,7 +128,7 @@ func validateRegistry(doc Registry) error {
 			if err := pending.Metadata.Validate(skill.Metadata.Name); err != nil {
 				return fmt.Errorf("%w: invalid staged update for %q: %v", ErrInvalidRegistry, skill.Metadata.Name, err)
 			}
-			if len(pending.Checksum) != 64 || strings.TrimSpace(pending.Revision) == "" || pending.StagedAt.IsZero() {
+			if len(pending.BaseChecksum) != 64 || len(pending.Checksum) != 64 || strings.TrimSpace(pending.Revision) == "" || pending.StagedAt.IsZero() {
 				return fmt.Errorf("%w: incomplete staged update for %q", ErrInvalidRegistry, skill.Metadata.Name)
 			}
 		}
