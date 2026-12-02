@@ -55,6 +55,8 @@ func TestStagedSkillUpdateCanBeReviewedAndApplied(t *testing.T) {
 	service := startTestService(t, root)
 	item, checksum := prepareStagedUpdate(t, service, root, "research")
 
+	// The pending update metadata and staged files must survive an app restart.
+	service = startTestService(t, root)
 	preview, err := service.GetStagedSkillUpdate("agent-a", skills.ScopeGlobal, "research")
 	if err != nil { t.Fatal(err) }
 	if preview.Checksum != checksum || preview.Revision != "main" || len(preview.Files) != 3 {
