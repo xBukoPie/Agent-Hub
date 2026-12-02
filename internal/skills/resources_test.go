@@ -21,7 +21,7 @@ func TestListAndReadSkillResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resources) != 1 || resources[0].Path != "references/guide.md" || !resources[0].IsText {
+	if len(resources) != 1 || resources[0].Path != "references/guide.md" || !resources[0].IsText || resources[0].MediaType != "text/markdown; charset=utf-8" {
 		t.Fatalf("unexpected resources: %#v", resources)
 	}
 	data, err := ReadSkillResource(root, "references/guide.md")
@@ -107,5 +107,22 @@ func TestBinaryResourceWithValidUTF8RemainsBinary(t *testing.T) {
 	}
 	if data.IsText {
 		t.Fatal("valid UTF-8 bytes in a binary media type must remain binary")
+	}
+}
+
+func TestMediaTypeForCommonSkillResourcesIsPlatformIndependent(t *testing.T) {
+	cases := map[string]string{
+		"README.MD":       "text/markdown; charset=utf-8",
+		"references.txt":  "text/plain; charset=utf-8",
+		"config.yaml":     "application/yaml",
+		"example.json":    "application/json",
+		"script.ps1":      "text/plain; charset=utf-8",
+		"diagram.svg":     "image/svg+xml",
+		"archive.unknown": "application/octet-stream",
+	}
+	for name, expected := range cases {
+		if actual := mediaTypeForPath(name, nil); actual != expected {
+			t.Errorf("mediaTypeForPath(%q) = %q, want %q", name, actual, expected)
+		}
 	}
 }
