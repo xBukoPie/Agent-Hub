@@ -9,7 +9,7 @@
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, type SkillPreview, type SkillInstructions, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, previewSkillInstructions, markSkillReviewed, loadSkillInstructions } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -144,6 +144,9 @@
   let skillImportPath = '';
   let skillImportScope: 'global' | 'agent' = 'global';
   let skillImportBusy = false;
+  let skillZIPPath = '';
+  let skillGitHubURL = '';
+  let skillGitHubRef = 'HEAD';
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -490,6 +493,29 @@
     }
   }
 
+  async function importSkillZIP() {
+    if (!backendAvailable || skillImportBusy || !skillZIPPath.trim()) return;
+    if (skillImportScope === 'agent' && !skillAgentId.trim()) { skillError = 'Enter an Agent ID before installing an agent-local skill.'; return; }
+    skillImportBusy = true; skillError = '';
+    try {
+      const installed = await importSkillFromZIP(skillZIPPath.trim(), skillImportScope, skillImportScope === 'agent' ? skillAgentId.trim() : '');
+      skillZIPPath = ''; await loadSkillData();
+      showNotice('Imported ' + installed.metadata.name + ' from ZIP. Review its instructions before activation.');
+    } catch (error) { skillError = error instanceof Error ? error.message : 'Could not import ZIP skill package.'; }
+    finally { skillImportBusy = false; }
+  }
+
+  async function importSkillGitHub() {
+    if (!backendAvailable || skillImportBusy || !skillGitHubURL.trim()) return;
+    if (skillImportScope === 'agent' && !skillAgentId.trim()) { skillError = 'Enter an Agent ID before installing an agent-local skill.'; return; }
+    skillImportBusy = true; skillError = '';
+    try {
+      const installed = await importSkillFromGitHub(skillGitHubURL.trim(), skillGitHubRef.trim() || 'HEAD', skillImportScope, skillImportScope === 'agent' ? skillAgentId.trim() : '');
+      skillGitHubURL = ''; skillGitHubRef = 'HEAD'; await loadSkillData();
+      showNotice('Imported ' + installed.metadata.name + ' from GitHub. Review its instructions before activation.');
+    } catch (error) { skillError = error instanceof Error ? error.message : 'Could not import GitHub skill package.'; }
+    finally { skillImportBusy = false; }
+  }
   function isSkillEnabled(skill: InstalledSkill): boolean {
     if (skill.trust === 'blocked') return false;
     if (skill.scope === 'global') return skillAssignments.globalEnabled?.[skill.metadata.name] ?? true;
@@ -1216,6 +1242,18 @@
               <button class="subtle-button" disabled={!backendAvailable || skillImportBusy || !skillImportPath.trim() || skillsLoading} onclick={() => void importLocalSkill()}>{skillImportBusy ? 'Installing…' : 'Install folder'}</button>
             </div>
             <p class="skills-manager-footnote">Import copies the selected folder into the Agent Hub managed skill storage. The source is left unchanged. New packages remain unreviewed; scripts are copied as inert files and are never run.</p>
+            <div class="skills-agent-picker skill-import-row">
+              <label for="skill-zip-path">ZIP archive</label>
+              <input id="skill-zip-path" bind:value={skillZIPPath} placeholder="Path to a .zip skill package" />
+              <button class="subtle-button" disabled={!backendAvailable || skillImportBusy || !skillZIPPath.trim() || skillsLoading} onclick={() => void importSkillZIP()}>{skillImportBusy ? 'Importing…' : 'Import ZIP'}</button>
+            </div>
+            <div class="skills-agent-picker skill-import-row">
+              <label for="skill-github-url">Public GitHub repository</label>
+              <input id="skill-github-url" bind:value={skillGitHubURL} placeholder="https://github.com/owner/repository" />
+              <input class="skill-ref-input" aria-label="Git ref" bind:value={skillGitHubRef} placeholder="Branch, tag, or commit" />
+              <button class="subtle-button" disabled={!backendAvailable || skillImportBusy || !skillGitHubURL.trim() || skillsLoading} onclick={() => void importSkillGitHub()}>{skillImportBusy ? 'Importing…' : 'Import GitHub'}</button>
+            </div>
+            <p class="skills-manager-footnote">ZIP imports are limited to safe package contents. GitHub import currently supports public repositories only. Private repositories require a future GitHub authorization integration. Imported skills remain unreviewed; scripts are never executed.</p>
             {#if skillError}<p class="skills-error" role="alert">{skillError}</p>{/if}
             {#if skillsLoading}
               <div class="empty-state">Loading installed skill metadata…</div>
