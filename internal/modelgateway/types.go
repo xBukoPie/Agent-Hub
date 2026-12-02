@@ -78,9 +78,19 @@ type Model struct {
 	MaxOutputTokens int             `json:"maxOutputTokens,omitempty"`
 }
 
+// ImageAttachment carries a validated image data URL through the provider-neutral
+// message contract. The frontend must enforce file-size limits before encoding;
+// provider adapters must reject formats they do not support.
+type ImageAttachment struct {
+	Name string `json:"name"`
+	MIMEType string `json:"mimeType"`
+	DataURL string `json:"dataUrl"`
+}
+
 type Message struct {
 	Role       MessageRole `json:"role"`
 	Content    string      `json:"content"`
+	Attachments []ImageAttachment `json:"attachments,omitempty"`
 	Name       string      `json:"name,omitempty"`
 	ToolCallID string      `json:"toolCallId,omitempty"`
 	ToolCalls  []ToolCall  `json:"toolCalls,omitempty"`
