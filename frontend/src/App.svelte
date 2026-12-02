@@ -543,7 +543,8 @@
     skillActionBusy = key;
     skillPreviewError = '';
     try {
-      const updated = await applyStagedSkillUpdate(skillAgentId.trim(), preview.scope, preview.metadata.name, preview.checksum);
+      const agentId = preview.scope === 'agent' ? (preview.agentId ?? skillAgentId.trim()) : skillAgentId.trim();
+      const updated = await applyStagedSkillUpdate(agentId, preview.scope, preview.metadata.name, preview.checksum);
       skillUpdatePreview = null;
       await loadSkillData();
       showNotice('Updated ' + updated.metadata.name + '. Review the new instructions before activation.');
@@ -561,7 +562,8 @@
     skillActionBusy = key;
     skillPreviewError = '';
     try {
-      await discardStagedSkillUpdate(skillAgentId.trim(), preview.scope, preview.metadata.name);
+      const agentId = preview.scope === 'agent' ? (preview.agentId ?? skillAgentId.trim()) : skillAgentId.trim();
+      await discardStagedSkillUpdate(agentId, preview.scope, preview.metadata.name);
       skillUpdatePreview = null;
       await loadSkillData();
       showNotice('Staged update discarded. The installed skill was not changed.');
@@ -1309,7 +1311,7 @@
               <input class="skill-ref-input" aria-label="Git ref" bind:value={skillGitHubRef} placeholder="Branch, tag, or commit" />
               <button class="subtle-button" disabled={!backendAvailable || skillImportBusy || !skillGitHubURL.trim() || skillsLoading} onclick={() => void importSkillGitHub()}>{skillImportBusy ? 'Importing…' : 'Import GitHub'}</button>
             </div>
-            <p class="skills-manager-footnote">ZIP imports are limited to safe package contents. GitHub import currently supports public repositories only. Private repositories require a future GitHub authorization integration. Imported skills remain unreviewed; scripts are never executed.</p>
+            <p class="skills-manager-footnote">ZIP imports are limited to safe package contents. GitHub import currently supports public repositories only. Private repositories require a future GitHub authorization integration. Imported skills remain unreviewed; scripts are never executed. GitHub updates are staged for review before the installed package can be replaced.</p>
             {#if skillError}<p class="skills-error" role="alert">{skillError}</p>{/if}
             {#if skillsLoading}
               <div class="empty-state">Loading installed skill metadata…</div>
