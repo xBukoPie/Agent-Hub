@@ -325,14 +325,20 @@ func (s *TaskHistoryStore) Delete(taskID string) error {
 	if s == nil || s.db == nil {
 		return errors.New("agent task history is unavailable")
 	}
-	result, err := s.db.Exec(`DELETE FROM agent_tasks WHERE task_id=?`, strings.TrimSpace(taskID))
-	if err != nil {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" { return ErrTaskHistoryNotFound }
+	tx, err := s.db.Begin()
+	if err != nil { return fmt.Errorf("begin task history deletion: %w", err) }
+	defer tx.Rollback()
+	var status string
+	err = tx.QueryRow(`SELECT status FROM agent_tasks WHERE task_id=?`, taskID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) { return ErrTaskHistoryNotFound }
+	if err != nil { return fmt.Errorf("read task status before deletion: %w", err) }
+	if status == "running" { return ErrTaskAlreadyRunning }
+	if _, err := tx.Exec(`DELETE FROM agent_tasks WHERE task_id=?`, taskID); err != nil {
 		return fmt.Errorf("delete agent task history: %w", err)
 	}
-	count, err := result.RowsAffected()
-	if err != nil { return err }
-	if count == 0 { return ErrTaskHistoryNotFound }
-	return nil
+	return tx.Commit()
 }
 
 // RecoverInterrupted marks tasks left in running state by an unclean shutdown.
