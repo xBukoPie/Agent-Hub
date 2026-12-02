@@ -1349,6 +1349,11 @@
   $: imageAttachmentEnabled = selectedProviderId === '__auto__' ||
     (selectedImageCapabilityDetails.some((detail) => detail.verification === 'declared' || detail.verification === 'verified') &&
       !selectedImageCapabilityDetails.some((detail) => detail.verification === 'unsupported' || detail.verification === 'stale'));
+  $: imageAttachmentCaption = !imageAttachmentEnabled
+    ? 'Local history · Select a model declaring image input to attach images'
+    : selectedProviderId === '__auto__'
+      ? 'Local history · Auto will select a model with declared image input'
+      : 'Local history · Image input enabled for this model · Live provider streaming';
 
   async function handleImageSelection(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -1743,7 +1748,7 @@
                 <button class="send-button" disabled={chatBusy ? !activeChatRequestId : (!composer.trim() && selectedImages.length === 0) || !backendAvailable || imageReadBusy} onclick={() => chatBusy ? void stopChat() : void submitDraft()}>{#if chatBusy}<Square size={14} /><span>Stop</span>{:else}<Send size={15} /><span>Send</span>{/if}</button>
               </div>
             </div>
-            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? (imageAttachmentEnabled ? selectedProviderId === '__auto__' ? 'Local history · Auto will select a model with declared image input' : 'Local history · Image input enabled for this model · Live provider streaming' : 'Local history · Select a model declaring image input to attach images') : 'Desktop backend required · Browser preview does not send requests'}</div>
+            <div class="composer-caption"><ShieldCheck size={13} /> {backendAvailable ? imageAttachmentCaption : 'Desktop backend required · Browser preview does not send requests'}</div>
           </div>
 
           <div class="chat-footer-line"><span>LOCAL CONVERSATION HISTORY</span><span>Automatic or manual model selection <i></i> Policy-controlled execution <i></i> No Agent Hub cloud sync</span></div>
