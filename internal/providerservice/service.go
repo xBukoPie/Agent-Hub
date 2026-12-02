@@ -372,6 +372,13 @@ type ChatGenerationResult struct {
 // GenerateChat executes one text-chat request after enforcing the same policy
 // and usage controls used by model tests. It never selects a fallback model.
 func (s *Service) GenerateChat(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool) ChatGenerationResult {
+	return s.GenerateChatStream(parent, providerID, modelID, messages, consent, nil)
+}
+
+// GenerateChatStream streams provider chunks when the adapter supports it.
+// Providers without the optional streaming interface use Generate and deliver
+// their completed response as one update, without making a duplicate request.
+func (s *Service) GenerateChatStream(parent context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) ChatGenerationResult {
 	result := ChatGenerationResult{Status:"error"}
 	if parent == nil {
 		parent = context.Background()
@@ -477,12 +484,26 @@ func (s *Service) GenerateChat(parent context.Context, providerID, modelID strin
 	}
 
 	maxTokens := maxOutputTokens
-	response, err := adapter.Generate(ctx, modelgateway.GenerateRequest{
+	request := modelgateway.GenerateRequest{
 		Model: modelgateway.ModelRef{ProviderID:modelgateway.ProviderID(providerID),ID:modelID},
 		Messages: messages,
 		MaxOutputTokens: &maxTokens,
-	})
+	}
+	var response modelgateway.GenerateResponse
+	var partial strings.Builder
+	streamChunk := func(chunk string) {
+		if chunk == "" { return }
+		partial.WriteString(chunk)
+		if onChunk != nil { onChunk(chunk) }
+	}
+	if streaming, ok := adapter.(modelgateway.StreamingProvider); ok {
+		response, err = streaming.GenerateStream(ctx, request, streamChunk)
+	} else {
+		response, err = adapter.Generate(ctx, request)
+		if err == nil { streamChunk(response.Text) }
+	}
 	if err != nil {
+		result.Text = partial.String()
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 			result.Status = "cancelled"
 			result.Message = "Request cancelled. The provider may already have processed part or all of it."
@@ -491,6 +512,7 @@ func (s *Service) GenerateChat(parent context.Context, providerID, modelID strin
 		result.Message = safeError(err)
 		return result
 	}
+	if response.Text == "" { response.Text = partial.String() }
 	if strings.TrimSpace(response.Text) == "" {
 		result.Message = "The provider returned an empty response."
 		return result
