@@ -8,7 +8,7 @@
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
-  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, listInstalledSkills, refreshSkills, getAgentSkills, setGlobalSkillEnabled, setAgentSkillEnabled } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, cancelChatMessage, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type Conversation, type ConversationSummary, type ConversationMessage, type InstalledSkill, refreshSkills, getAgentSkills, setGlobalSkillEnabled, setAgentSkillEnabled } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -440,12 +440,8 @@
     skillsLoading = true;
     skillError = '';
     try {
-      const [installed, effective] = await Promise.all([
-        listInstalledSkills(),
-        getAgentSkills(skillAgentId.trim())
-      ]);
-      installedSkills = installed ?? [];
-      effectiveSkills = effective ?? [];
+      installedSkills = (await refreshSkills()) ?? [];
+      effectiveSkills = (await getAgentSkills(skillAgentId.trim())) ?? [];
     } catch (error) {
       skillError = error instanceof Error ? error.message : 'Could not load installed skills.';
     } finally {
@@ -1031,7 +1027,6 @@
               <div class="skills-list">
                 {#each visibleSkills as skill}
                   {@const enabled = effectiveSkillNames.has(skill.metadata.name)}
-                  {@const key = skill.scope + ':' + skill.agentId + ':' + skill.metadata.name}
                   <article class="skill-row">
                     <div class="skill-row-main">
                       <div class="skill-row-title"><strong>{skill.metadata.name}</strong><span class:global={skill.scope === 'global'}>{skill.scope === 'global' ? 'GLOBAL' : 'AGENT-LOCAL'}</span><span class="skill-trust">{skill.trust.toUpperCase()}</span></div>
