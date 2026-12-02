@@ -134,7 +134,7 @@ func TestServiceTrustReconciliationFailsClosedWithoutPackageChecksum(t *testing.
 	}
 }
 
-func TestServiceStartupFailsClosedOnUnsafeSkillTree(t *testing.T) {
+func TestServiceStartupKeepsApplicationAvailableWhenSkillTreeIsUnsafe(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "global"), 0o700); err != nil {
 		t.Fatal(err)
@@ -144,7 +144,13 @@ func TestServiceStartupFailsClosedOnUnsafeSkillTree(t *testing.T) {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
 	service := New(root, nil)
-	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err == nil {
-		t.Fatal("expected unsafe symlink package to stop startup")
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatalf("skill subsystem failure should not prevent app startup: %v", err)
+	}
+	if _, err := service.ListInstalledSkills(); err == nil {
+		t.Fatal("unsafe skill tree must not expose partial discovery results")
+	}
+	if _, err := service.RefreshSkills(); err == nil {
+		t.Fatal("explicit refresh must report the unsafe skill tree")
 	}
 }
