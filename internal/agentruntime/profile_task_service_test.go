@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
@@ -188,5 +189,38 @@ func TestProfileTaskServicePersistsRuntimePreparationFailure(t *testing.T) {
 	if historyErr != nil { t.Fatal(historyErr) }
 	if saved.Status != "failed" || !strings.Contains(saved.Message, "skill checksum mismatch") {
 		t.Fatalf("runtime failure was not recorded: %#v", saved)
+	}
+}
+
+func TestProfileTaskServiceShutdownWaitsForHistoryFinalization(t *testing.T) {
+	profiles := NewProfileStore(filepath.Join(t.TempDir(), "agents.json"))
+	_, err := profiles.Save(AgentProfile{ID: "shutdown-agent", Name: "Shutdown Agent", ProviderID: "provider", ModelID: "model"})
+	if err != nil { t.Fatal(err) }
+	historyPath := filepath.Join(t.TempDir(), "agent-tasks.db")
+	history, err := OpenTaskHistoryStore(historyPath)
+	if err != nil { t.Fatal(err) }
+	started := make(chan struct{})
+	runtime := New(&fakeSkills{}, func(ctx context.Context, _ string, _ string, _ []modelgateway.Message, _ bool, _ func(string)) providerservice.ChatGenerationResult {
+		close(started)
+		<-ctx.Done()
+		return providerservice.ChatGenerationResult{Status: "cancelled", Message: "cancelled by shutdown"}
+	}, nil)
+	service := NewProfileTaskService(profiles, runtime, history)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	taskDone := make(chan error, 1)
+	go func() {
+		_, runErr := service.RunProfileTask(ProfileTaskInput{TaskID: "shutdown-task", AgentID: "shutdown-agent", Task: "Wait for shutdown."})
+		taskDone <- runErr
+	}()
+	<-started
+	if err := service.ServiceShutdown(); err != nil { t.Fatal(err) }
+	if err := <-taskDone; err != nil { t.Fatal(err) }
+	reopened, err := OpenTaskHistoryStore(historyPath)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	record, err := reopened.Get("shutdown-task")
+	if err != nil { t.Fatal(err) }
+	if record.Status != "cancelled" {
+		t.Fatalf("shutdown closed history before cancellation was recorded: %#v", record)
 	}
 }
