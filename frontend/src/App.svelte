@@ -7,7 +7,7 @@
     ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
-  import { getAppearance, getHealth, updateAppearance, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, type Appearance, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, saveProviderCredential, type Appearance, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -112,6 +112,19 @@
   let modelPricingFilter = 'all';
   let modelTests: Record<string, ModelTestResult> = {};
   let testingModels: Record<string, boolean> = {};
+  let executionPolicy: ExecutionPolicy = {
+    mode: 'automatic',
+    budgetWindow: 'monthly',
+    allowExternalProviders: true,
+    requireApprovalForExternalData: true,
+    requireApprovalForUnknownCost: true,
+    maxRequests: 0,
+    maxTokens: 0
+  };
+  let policySaving = false;
+  let usageWindow: 'lifetime' | 'daily' | 'monthly' = 'monthly';
+  let usageOverview: UsageOverview | null = null;
+  let usageLoading = false;
 
   $: activeTitle = pageMeta[activePage].title;
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
@@ -134,7 +147,7 @@
 
   async function loadBackendState() {
     try {
-      const [health, appearance] = await Promise.all([getHealth(), getAppearance()]);
+      const [health, appearance, policy] = await Promise.all([getHealth(), getAppearance(), getExecutionPolicy()]);
       if (health.status !== 'ok') throw new Error('Backend health check failed');
 
       backendAvailable = true;
@@ -142,7 +155,9 @@
       compactMode = appearance.compactMode;
       showHints = appearance.showHints;
       reduceMotion = appearance.reduceMotion;
-      await loadProviders();
+      executionPolicy = policy;
+      usageWindow = policy.budgetWindow || 'monthly';
+      await Promise.all([loadProviders(), loadUsageOverview(usageWindow)]);
     } catch {
       backendAvailable = false;
       backendStatus = 'Preview mode';
@@ -385,6 +400,38 @@
       showNotice('Provider and saved credential removed.');
     } catch (error) { showNotice(error instanceof Error ? error.message : 'Could not remove provider.'); }
   }
+  async function loadUsageOverview(window: 'lifetime' | 'daily' | 'monthly' = usageWindow) {
+    if (!backendAvailable) return;
+    usageLoading = true;
+    try {
+      usageOverview = await getUsageOverview(window);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not load usage history.');
+    } finally {
+      usageLoading = false;
+    }
+  }
+
+  async function saveExecutionPolicy() {
+    if (!backendAvailable || policySaving) return;
+    policySaving = true;
+    try {
+      executionPolicy = await updateExecutionPolicy(executionPolicy);
+      showNotice('Execution policy saved.');
+      await loadUsageOverview(executionPolicy.budgetWindow);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not save execution policy.');
+    } finally {
+      policySaving = false;
+    }
+  }
+
+  function updatePolicyNumber(key: 'maxRequests' | 'maxTokens', value: string) {
+    const parsed = value.trim() === '' ? 0 : Number(value);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    executionPolicy = { ...executionPolicy, [key]: Math.floor(parsed) };
+  }
+
   function updatePreference(key: keyof Appearance, value: boolean) {
     const next: Appearance = {
       compactMode: key === 'compactMode' ? value : compactMode,
@@ -865,9 +912,36 @@
         </section>
       {:else if activePage === 'activity'}
         <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> WORKSPACE HISTORY</div><h1>Activity</h1><p>{pageMeta.activity.description}</p></div><button class="subtle-button" onclick={() => showNotice('Activity filters are a preview control.')}><SlidersHorizontal size={15} /> Filter activity</button></div>
-          <div class="activity-summary"><div><span>RECENT EVENTS</span><strong>03</strong></div><div><span>ACTIVE EXECUTIONS</span><strong>—</strong></div><div><span>NEEDS APPROVAL</span><strong>—</strong></div></div>
-          <div class="timeline-card"><div class="section-toolbar"><span>RECENT HISTORY</span><span class="sample-label">ILLUSTRATIVE EVENTS</span></div><div class="timeline-list">{#each activityItems as item}<div class="timeline-item"><span class="timeline-icon"><svelte:component this={item.icon} size={17} /></span><div><strong>{item.title}</strong><p>{item.detail}</p></div><time>{item.time}</time></div>{/each}</div></div>
+          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL USAGE LEDGER</div><h1>Usage & Activity</h1><p>Usage recorded by Agent Hub. Viewing this page does not contact providers or consume inference tokens.</p></div><label class="usage-window-control"><span>PERIOD</span><select bind:value={usageWindow} onchange={() => void loadUsageOverview(usageWindow)}><option value="daily">Today</option><option value="monthly">This month</option><option value="lifetime">All time</option></select></label></div>
+          {#if usageLoading}
+            <div class="empty-state">Loading local usage records…</div>
+          {:else if usageOverview}
+            <div class="activity-summary usage-summary">
+              <div><span>REQUESTS</span><strong>{usageOverview.totals.requests.toLocaleString()}</strong></div>
+              <div><span>INPUT TOKENS</span><strong>{usageOverview.totals.inputTokens.toLocaleString()}</strong></div>
+              <div><span>OUTPUT TOKENS</span><strong>{usageOverview.totals.outputTokens.toLocaleString()}</strong></div>
+              <div><span>GENERATED IMAGES</span><strong>{usageOverview.totals.images.toLocaleString()}</strong></div>
+            </div>
+            <div class="timeline-card">
+              <div class="section-toolbar"><span>RECENT RECORDED OPERATIONS</span><span class="sample-label">{usageOverview.recentRecords.length} RECORDS SHOWN</span></div>
+              {#if usageOverview.recentRecords.length}
+                <div class="timeline-list">
+                  {#each usageOverview.recentRecords as record}
+                    <div class="timeline-item usage-record">
+                      <span class="timeline-icon"><Activity size={17} /></span>
+                      <div><strong>{record.operation} · {record.providerId}</strong><p>{record.modelId || 'No model ID'} · {record.source === 'actual' ? 'Provider-reported usage' : 'Estimated usage'} · {record.requests} request(s)</p><small>{record.inputTokens.toLocaleString()} input / {record.outputTokens.toLocaleString()} output tokens</small></div>
+                      <time>{new Date(record.occurredAt).toLocaleString()}</time>
+                    </div>
+                  {/each}
+                </div>
+              {:else}
+                <div class="empty-state">No usage has been recorded for this period. Model catalog discovery and capability metadata checks do not create inference usage records.</div>
+              {/if}
+            </div>
+            <p class="usage-footnote">Actual token totals are shown only when a provider reports them. Failed requests may retain estimates. Costs, provider credits, media duration, and compute are tracked separately when those values are available.</p>
+          {:else}
+            <div class="empty-state">Usage history is available when the desktop backend is running.</div>
+          {/if}
         </section>
 
       {:else if activePage === 'settings'}
@@ -876,12 +950,26 @@
           <div class="settings-layout">
             <div class="settings-nav"><button class="selected"><SlidersHorizontal size={16} /> Appearance</button><button onclick={() => showNotice('General settings will be added later.')}><Settings size={16} /> General</button><button onclick={() => showNotice('Privacy settings will be added later.')}><LockKeyhole size={16} /> Privacy</button><button onclick={() => showNotice('Storage settings will be added with local persistence.')}><Database size={16} /> Storage</button></div>
             <div class="settings-content">
-              <div class="settings-section"><span class="panel-kicker">APPEARANCE</span><h2>Interface preferences</h2><p>Local preview controls. These settings are not saved between sessions.</p>
+              <div class="settings-section"><span class="panel-kicker">APPEARANCE</span><h2>Interface preferences</h2><p>These preferences are stored locally in the application settings file.</p>
                 <label class="setting-row"><span><strong>Compact layout</strong><small>Reduce spacing across cards and navigation.</small></span><input type="checkbox" checked={compactMode} onchange={(event) => updatePreference('compactMode', event.currentTarget.checked)} /></label>
                 <label class="setting-row"><span><strong>Show interface hints</strong><small>Display helper text and explanatory labels.</small></span><input type="checkbox" checked={showHints} onchange={(event) => updatePreference('showHints', event.currentTarget.checked)} /></label>
                 <label class="setting-row"><span><strong>Reduce motion</strong><small>Use simpler transitions throughout the interface.</small></span><input type="checkbox" checked={reduceMotion} onchange={(event) => updatePreference('reduceMotion', event.currentTarget.checked)} /></label>
               </div>
-              <div class="settings-section"><span class="panel-kicker">APPLICATION</span><div class="settings-meta"><span>Desktop framework</span><strong>Wails 3 · Planned host</strong></div><div class="settings-meta"><span>Frontend</span><strong>Svelte + TypeScript</strong></div><div class="settings-meta"><span>Current milestone</span><strong>UI foundation</strong></div></div>
+              <div class="settings-section" id="execution-settings">
+                <span class="panel-kicker">EXECUTION & SAFETY</span><h2>Global execution policy</h2>
+                <p>Project and task policies may add restrictions, but cannot weaken these global limits.</p>
+                <label class="policy-field"><span><strong>Execution mode</strong><small>Choose how Agent Hub handles task execution.</small></span><select bind:value={executionPolicy.mode}><option value="automatic">Automatic</option><option value="approval">Approval-based</option><option value="manual">Manual</option></select></label>
+                <label class="policy-field"><span><strong>Budget period</strong><small>Reset request and token ceilings over this period.</small></span><select bind:value={executionPolicy.budgetWindow}><option value="daily">Daily</option><option value="monthly">Monthly</option><option value="lifetime">Lifetime</option></select></label>
+                <label class="policy-field"><span><strong>Maximum requests</strong><small>0 means unlimited. Applies to recorded provider requests.</small></span><input type="number" min="0" step="1" value={executionPolicy.maxRequests} oninput={(event) => updatePolicyNumber('maxRequests', event.currentTarget.value)} /></label>
+                <label class="policy-field"><span><strong>Maximum tokens</strong><small>Combined input and output token ceiling. 0 means unlimited.</small></span><input type="number" min="0" step="1" value={executionPolicy.maxTokens} oninput={(event) => updatePolicyNumber('maxTokens', event.currentTarget.value)} /></label>
+                <label class="setting-row"><span><strong>Allow external providers</strong><small>Permit operations that send requests to connected providers.</small></span><input type="checkbox" bind:checked={executionPolicy.allowExternalProviders} /></label>
+                <label class="setting-row"><span><strong>Require approval for external data</strong><small>Pause before sending user/project data to an external provider.</small></span><input type="checkbox" bind:checked={executionPolicy.requireApprovalForExternalData} /></label>
+                <label class="setting-row"><span><strong>Require approval for unknown costs</strong><small>Unknown pricing is never treated as free.</small></span><input type="checkbox" bind:checked={executionPolicy.requireApprovalForUnknownCost} /></label>
+                <div class="policy-actions"><span>Changes are saved to the local settings file.</span><button class="primary-action" disabled={!backendAvailable || policySaving} onclick={() => void saveExecutionPolicy()}>{policySaving ? 'Saving…' : 'Save execution policy'}</button></div>
+                {#if executionPolicy.mode === 'manual'}<p class="policy-note">Manual mode currently blocks the automatic provider-test path. Full manual task orchestration will be connected with the task execution runtime.</p>{/if}
+              </div>
+              <div class="settings-section"><span class="panel-kicker">USAGE PROTECTION</span><h2>Usage ledger</h2><p>Usage is stored locally in an append-only ledger. Viewing usage does not send model requests.</p><div class="settings-meta"><span>Selected period</span><strong>{executionPolicy.budgetWindow}</strong></div><div class="settings-meta"><span>Requests recorded</span><strong>{usageOverview?.totals.requests.toLocaleString() ?? '—'}</strong></div><div class="settings-meta"><span>Tokens recorded</span><strong>{usageOverview ? (usageOverview.totals.inputTokens + usageOverview.totals.outputTokens).toLocaleString() : '—'}</strong></div><button class="subtle-button" onclick={() => { navigate('activity'); void loadUsageOverview(usageWindow); }}>Open usage dashboard <ArrowRight size={14} /></button></div>
+              <div class="settings-section"><span class="panel-kicker">APPLICATION</span><div class="settings-meta"><span>Desktop framework</span><strong>Wails 3</strong></div><div class="settings-meta"><span>Frontend</span><strong>Svelte + TypeScript</strong></div><div class="settings-meta"><span>Current milestone</span><strong>Policy and usage foundation</strong></div></div>
             </div>
           </div>
         </section>
