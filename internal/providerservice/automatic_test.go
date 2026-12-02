@@ -52,13 +52,13 @@ func TestAutomaticChatUsesObservedSpeedAndRequiresConsentForUnknownPricing(t *te
 	if _, err := service.SaveProvider(SaveProviderInput{ID:"test", Name:"Test", BaseURL:server.URL+"/v1", Enabled:true}); err != nil { t.Fatal(err) }
 
 	messages := []modelgateway.Message{{Role:modelgateway.RoleUser, Content:"Choose a model automatically."}}
-	approval := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceSpeed, messages, false, nil)
+	approval := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceSpeed, messages, false, nil, "", "")
 	if approval.Status != "approval_required" || approval.ProviderID != "test" || approval.ModelID != "model-fast" {
 		t.Fatalf("automatic preflight = %#v; expected consent for the fastest observed unknown-priced model", approval)
 	}
 	if chatRequests != 0 { t.Fatalf("sent %d chat requests before consent", chatRequests) }
 
-	result := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceSpeed, messages, true, nil)
+	result := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceSpeed, messages, true, nil, "", "")
 	if result.Status != "generated" || result.ProviderID != "test" || result.ModelID != "model-fast" || result.Text != "automatic answer" {
 		t.Fatalf("automatic generation = %#v", result)
 	}
