@@ -1582,9 +1582,9 @@
           <div class="agent-profile-editor agent-task-launcher">
             <div class="skills-manager-heading"><div><span class="panel-kicker">SINGLE-TURN EXECUTION</span><h2>Run an agent task</h2><p>Launch a bounded task using the saved profile configuration. Compatible providers can call only tools explicitly granted to the selected agent.</p></div></div>
             <div class="agent-task-controls">
-              <label><span>AGENT PROFILE</span><select bind:value={selectedTaskAgentId} disabled={agentTaskBusy || !agentProfiles.length}><option value="">Select saved agent</option>{#each agentProfiles as profile}<option value={profile.id}>{profile.name} · {profile.id}</option>{/each}</select></label>
-              <label class="agent-task-prompt"><span>TASK</span><textarea bind:value={taskPrompt} rows="3" placeholder="Describe the task for this agent..." disabled={agentTaskBusy}></textarea></label>
-              <div class="skill-preview-actions"><button class="primary-action" disabled={!backendAvailable || agentTaskBusy || !selectedTaskAgentId || !taskPrompt.trim()} onclick={() => void runSelectedAgentTask()}>{agentTaskBusy ? 'Running task…' : 'Run task'}</button>{#if agentTaskBusy}<button class="subtle-button" onclick={() => void cancelSelectedAgentTask()}>Cancel task</button>{/if}</div>
+              <label><span>AGENT PROFILE</span><select bind:value={selectedTaskAgentId} disabled={agentTaskBusy || agentTaskApprovalBusy || !agentProfiles.length}><option value="">Select saved agent</option>{#each agentProfiles as profile}<option value={profile.id}>{profile.name} · {profile.id}</option>{/each}</select></label>
+              <label class="agent-task-prompt"><span>TASK</span><textarea bind:value={taskPrompt} rows="3" placeholder="Describe the task for this agent..." disabled={agentTaskBusy || agentTaskApprovalBusy}></textarea></label>
+              <div class="skill-preview-actions"><button class="primary-action" disabled={!backendAvailable || agentTaskBusy || agentTaskApprovalBusy || !selectedTaskAgentId || !taskPrompt.trim()} onclick={() => void runSelectedAgentTask()}>{agentTaskBusy ? 'Running task…' : 'Run task'}</button>{#if agentTaskBusy}<button class="subtle-button" onclick={() => void cancelSelectedAgentTask()}>Cancel task</button>{/if}</div>
             </div>
             {#if agentTaskError}<p class="skills-error" role="alert">{agentTaskError}</p>{/if}
             {#if agentTaskBusy && agentTaskStream}<pre class="skill-instructions agent-task-output">{agentTaskStream}</pre>{/if}
