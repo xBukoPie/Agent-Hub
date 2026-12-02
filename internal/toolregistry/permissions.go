@@ -22,7 +22,6 @@ const (
 	maxPermissionsPerAgent  = 512
 )
 
-var ErrToolNotPermitted = errors.New("tool is not permitted for this agent")
 
 type permissionDocument struct {
 	Version int                 `json:"version"`
