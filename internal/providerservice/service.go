@@ -132,7 +132,7 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 	s.mu.RLock()
 	settingsStore := s.settingsStore
 	s.mu.RUnlock()
-	policy := executionpolicy.Default()
+	policy := s.GetExecutionPolicy()
 	if settingsStore != nil {
 		settings, err := settingsStore.Load()
 		if err != nil {
@@ -186,12 +186,11 @@ func (s *Service) UpdateExecutionPolicy(policy executionpolicy.Policy) (executio
 		return executionpolicy.Policy{}, errors.New("execution policy settings store is unavailable")
 	}
 
-	settings, err := settingsStore.Load()
+	_, err := settingsStore.Update(func(settings *config.Settings) error {
+		settings.ExecutionPolicy = policy
+		return nil
+	})
 	if err != nil {
-		return executionpolicy.Policy{}, fmt.Errorf("load application settings: %w", err)
-	}
-	settings.ExecutionPolicy = policy
-	if err := settingsStore.Save(settings); err != nil {
 		return executionpolicy.Policy{}, fmt.Errorf("save execution policy: %w", err)
 	}
 
