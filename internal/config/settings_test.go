@@ -37,6 +37,7 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 			ShowHints: false,
 			ReduceMotion: true,
 		},
+		ExecutionPolicy: executionpolicy.Default(),
 	}
 
 	if err := store.Save(want); err != nil {
