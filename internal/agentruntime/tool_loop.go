@@ -180,7 +180,7 @@ func (s *Service) runToolLoop(
 				summary.Status = "approval_required"
 				result.ToolExecutions = append(result.ToolExecutions, summary)
 				result.Status = "approval_required"
-				result.Message = "A requested tool requires user approval. No tool was executed; approve it through the tool authorization workflow before retrying the task."
+				result.Message = "The requested tool requires approval under the current policy. It was not executed, and this runtime does not yet support resuming a task after tool approval."
 				return result, true
 			}
 			if execution.Status == "blocked" {
