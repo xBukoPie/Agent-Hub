@@ -138,3 +138,24 @@ func TestTaskHistoryCannotDeleteRunningTask(t *testing.T) {
 		t.Fatalf("running task record should remain available: %v", err)
 	}
 }
+
+func TestTaskHistoryListSupportsPagination(t *testing.T) {
+	store := openTestTaskHistory(t)
+	for _, id := range []string{"page-a", "page-b", "page-c"} {
+		record := sampleHistorySummary(id)
+		if err := store.StartOrResume(record, true); err != nil { t.Fatal(err) }
+		if err := store.Finish(id, TaskResult{Status: "generated", Output: id}, nil); err != nil { t.Fatal(err) }
+	}
+	first, err := store.List(2, 0)
+	if err != nil { t.Fatal(err) }
+	second, err := store.List(2, 2)
+	if err != nil { t.Fatal(err) }
+	if len(first) != 2 || len(second) != 1 {
+		t.Fatalf("unexpected history pages: first=%d second=%d", len(first), len(second))
+	}
+	seen := map[string]bool{}
+	for _, item := range append(first, second...) {
+		if seen[item.TaskID] { t.Fatalf("duplicate task across pages: %s", item.TaskID) }
+		seen[item.TaskID] = true
+	}
+}
