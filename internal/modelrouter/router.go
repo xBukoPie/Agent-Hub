@@ -32,6 +32,7 @@ type Requirements struct {
 	RequireToolCalling bool
 	RequireStructuredOutput bool
 	MinimumContextWindow int
+	MinimumOutputTokens int
 	AllowPaid bool
 	AllowUnknownPricing bool
 }
@@ -83,6 +84,7 @@ func eligible(candidate Candidate, requirements Requirements) bool {
 	// Unknown context metadata is not proof of incompatibility. Reject only
 	// known limits that cannot fit the analyzed request.
 	if requirements.MinimumContextWindow > 0 && model.ContextWindow > 0 && model.ContextWindow < requirements.MinimumContextWindow { return false }
+	if requirements.MinimumOutputTokens > 0 && model.MaxOutputTokens > 0 && model.MaxOutputTokens < requirements.MinimumOutputTokens { return false }
 	if model.CapabilitiesKnown {
 		if !model.Capabilities.TextInput || !model.Capabilities.TextOutput { return false }
 		if requirements.RequireImageInput && !model.Capabilities.ImageInput { return false }
@@ -145,16 +147,17 @@ func validPercent(value *float64) float64 {
 }
 
 func hasDeclaredToolCalling(model modelgateway.Model) bool {
+	supported := false
 	for _, detail := range model.CapabilityDetails {
 		if detail.Operation != modelgateway.OperationToolCalling || detail.Direction != modelgateway.CapabilityInput {
 			continue
 		}
-		if detail.Verification == modelgateway.CapabilityDeclared || detail.Verification == modelgateway.CapabilityVerified {
-			return true
-		}
 		if detail.Verification == modelgateway.CapabilityUnsupported {
-			return false
+			return false // Conflicting metadata is resolved conservatively.
+		}
+		if detail.Verification == modelgateway.CapabilityDeclared || detail.Verification == modelgateway.CapabilityVerified {
+			supported = true
 		}
 	}
-	return false
+	return supported
 }

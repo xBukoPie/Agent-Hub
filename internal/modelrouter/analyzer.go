@@ -55,6 +55,7 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 
 	requirements := Requirements{
 		MinimumContextWindow: requiredContext,
+		MinimumOutputTokens: outputTokens,
 		RequireToolCalling: usesTools,
 	}
 	return RequestAnalysis{

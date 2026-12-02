@@ -117,3 +117,9 @@ uses ordinary text-model routing. The selected provider/model is pinned for
 the entire task and any cost-approval retry. The selection is saved in task
 history. This preflight uses cached model catalogs and does not send a model
 probe; task content is sent only after any required cost approval.
+
+Known model output-token ceilings are also enforced: a model is rejected
+when its declared maximum output is below the request's required output
+budget. Unknown output limits remain unknown rather than being guessed.
+Conflicting tool-capability declarations are resolved conservatively as
+unsupported until the metadata is reconciled.

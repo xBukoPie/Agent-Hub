@@ -30,6 +30,9 @@ func TestAnalyzeRequestEstimatesContextAndRequiresToolCalling(t *testing.T) {
 	if got.EstimatedInputTokens <= 0 || got.RequiredContextWindow <= got.EstimatedInputTokens {
 		t.Fatalf("invalid context estimate: %#v", got)
 	}
+	if got.Requirements.MinimumOutputTokens != 512 {
+		t.Fatalf("minimum output requirement = %d, want 512", got.Requirements.MinimumOutputTokens)
+	}
 	if got.Requirements.MinimumContextWindow != got.RequiredContextWindow {
 		t.Fatalf("minimum context requirement = %d, want %d", got.Requirements.MinimumContextWindow, got.RequiredContextWindow)
 	}

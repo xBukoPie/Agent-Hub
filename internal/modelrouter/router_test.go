@@ -108,3 +108,27 @@ func TestRankAcceptsExplicitProviderDeclaredToolCapability(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(got) != 0 { t.Fatalf("explicitly unsupported model was accepted: %#v", got) }
 }
+
+func TestRankFiltersModelsWithInsufficientKnownOutputLimit(t *testing.T) {
+	limited := candidate("p", "limited-output", Evidence{})
+	limited.Model.MaxOutputTokens = 256
+	adequate := candidate("p", "adequate-output", Evidence{})
+	adequate.Model.MaxOutputTokens = 2048
+	got, err := Rank(PreferenceBalance, []Candidate{limited, adequate}, Requirements{MinimumOutputTokens: 1024})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 1 || got[0].Candidate.Model.Ref.ID != "adequate-output" {
+		t.Fatalf("output-token filtering = %#v, want only adequate-output", got)
+	}
+}
+
+func TestRankRejectsConflictingToolCapabilityMetadata(t *testing.T) {
+	model := candidate("p", "conflicting", Evidence{})
+	model.Model.CapabilitiesKnown = false
+	model.Model.CapabilityDetails = []modelgateway.CapabilityDetail{
+		{Operation:modelgateway.OperationToolCalling, Direction:modelgateway.CapabilityInput, Modality:modelgateway.ModalityData, Verification:modelgateway.CapabilityDeclared, Source:modelgateway.CapabilitySourceProviderAPI},
+		{Operation:modelgateway.OperationToolCalling, Direction:modelgateway.CapabilityInput, Modality:modelgateway.ModalityData, Verification:modelgateway.CapabilityUnsupported, Source:modelgateway.CapabilitySourceProviderDocs},
+	}
+	got, err := Rank(PreferenceBalance, []Candidate{model}, Requirements{RequireToolCalling:true})
+	if err != nil { t.Fatal(err) }
+	if len(got) != 0 { t.Fatalf("conflicting capability claims should be rejected: %#v", got) }
+}
