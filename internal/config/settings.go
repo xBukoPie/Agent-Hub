@@ -128,6 +128,12 @@ func (s *Store) save(settings Settings) error {
 	if settings.SchemaVersion == 0 {
 		settings.SchemaVersion = CurrentSchemaVersion
 	}
+	if settings.ExecutionPolicy.Mode == "" {
+		settings.ExecutionPolicy = executionpolicy.Default()
+	}
+	if err := settings.ExecutionPolicy.Validate(); err != nil {
+		return fmt.Errorf("validate execution policy: %w", err)
+	}
 	if settings.SchemaVersion != CurrentSchemaVersion {
 		return fmt.Errorf("unsupported settings schema version %d", settings.SchemaVersion)
 	}
