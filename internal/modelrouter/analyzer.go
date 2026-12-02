@@ -7,21 +7,21 @@ import (
 )
 
 const (
-	defaultAnalysisOutputTokens = 1024
+	defaultAnalysisOutputTokens  = 1024
 	contextSafetyReserveTokens = 128
 )
 
 // RequestAnalysis contains conservative requirements derived only from the
 // request structure. It does not guess modality or task difficulty from prose.
 type RequestAnalysis struct {
-	Requirements Requirements
-	EstimatedInputTokens int
+	Requirements          Requirements
+	EstimatedInputTokens  int
 	RequiredContextWindow int
-	UsesToolCalling bool
+	UsesToolCalling       bool
 }
 
-// AnalyzeRequest estimates text-token demand and detects explicit tool use.
-// The estimate is a byte-based heuristic, not a provider tokenizer. Unknown
+// AnalyzeRequest estimates text-token demand, detects image attachments, and
+// identifies explicit tool use. The estimate is not a provider tokenizer. Unknown
 // model context limits remain eligible; known undersized limits are rejected.
 func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDefinition, outputTokens int) (RequestAnalysis, error) {
 	if len(messages) == 0 {
@@ -32,7 +32,7 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 	}
 
 	totalBytes := 0
-		imageCount := 0
+	imageCount := 0
 	usesTools := len(tools) > 0
 	for _, message := range messages {
 		totalBytes += len(message.Content) + len(message.Name) + len(message.ToolCallID)
