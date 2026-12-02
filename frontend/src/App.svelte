@@ -442,6 +442,9 @@
     if (!backendAvailable) return;
     skillsLoading = true;
     skillError = '';
+    skillPreview = null;
+    loadedSkillInstructions = null;
+    skillPreviewError = '';
     skillAssignments = { agentId: skillAgentId.trim() };
     try {
       const agentId = skillAgentId.trim();
