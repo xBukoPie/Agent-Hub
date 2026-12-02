@@ -121,12 +121,17 @@ func (s *Service) ResumeToolTask(taskID string) (TaskResult, error) {
 		if completed.Error != "" { message += " " + completed.Error }
 		return s.finishPendingToolTask(taskID, state, "failed", message), nil
 	}
-	state.result.ToolExecutions = append(state.result.ToolExecutions[:len(state.result.ToolExecutions)-1], ToolExecutionSummary{
+	completedSummary := ToolExecutionSummary{
 		ToolID: state.byFunction[state.currentCall.Function.Name].ID,
 		ExecutionID: completed.ExecutionID,
 		Status: completed.Status,
 		DurationMillis: completed.DurationMillis,
-	})
+	}
+	if len(state.result.ToolExecutions) > 0 {
+		state.result.ToolExecutions = append(state.result.ToolExecutions[:len(state.result.ToolExecutions)-1], completedSummary)
+	} else {
+		state.result.ToolExecutions = append(state.result.ToolExecutions, completedSummary)
+	}
 	output := strings.TrimSpace(string(completed.Output))
 	if output == "" { output = "{}" }
 	state.messages = append(state.messages, modelgateway.Message{
@@ -269,10 +274,18 @@ func (s *Service) resumeModelRounds(ctx context.Context, state *pendingToolTask,
 			return s.taskResultFromLoop(state, state.result), nil
 		}
 		if len(generated.ToolCalls) == 0 {
+			if strings.TrimSpace(generated.Text) == "" {
+				state.result.Status = "failed"
+				state.result.Message = "The model returned an empty final response."
+				return s.taskResultFromLoop(state, state.result), nil
+			}
 			state.result.Status = "generated"
 			state.result.Message = generated.Message
 			state.result.Output = generated.Text
 			state.result.PartialOutput = ""
+			if s.emit != nil {
+				s.emit("agent:task:stream", map[string]string{"taskId": state.input.TaskID, "chunk": generated.Text})
+			}
 			return s.taskResultFromLoop(state, state.result), nil
 		}
 		if state.totalCalls+len(generated.ToolCalls) > maxToolCallsPerTask {
