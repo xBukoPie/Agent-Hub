@@ -53,7 +53,7 @@ func TestSendMessageSupportsAutomaticRoutingAndPersistsSelectedModel(t *testing.
 	}
 	if chatRequests != 0 { t.Fatalf("sent %d chat requests before consent", chatRequests) }
 
-	result, err := service.SendMessage("auto-approved", "", "", "", "Use automatic routing.", true)
+	result, err := service.SendMessageAuto("auto-approved", "", preflight.SelectedProviderID, preflight.SelectedModelID, "Use automatic routing.", true)
 	if err != nil { t.Fatal(err) }
 	if result.Status != "generated" || result.Conversation.ProviderID != "auto-provider" || result.Conversation.ModelID != "chat-model" {
 		t.Fatalf("automatic chat result = %#v", result)
