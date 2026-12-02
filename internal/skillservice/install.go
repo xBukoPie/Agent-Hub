@@ -268,6 +268,12 @@ func (s *Service) setInstalledSkillSource(item skills.InstalledSkill, source str
 		if skillIdentity(registry.Skills[i]) == skillIdentity(item) && registry.Skills[i].Root == item.Root {
 			registry.Skills[i].Source = source
 			item.Source = source
+			if strings.HasPrefix(source, "github:") {
+				if separator := strings.LastIndex(source, "@"); separator > len("github:") && separator < len(source)-1 {
+					registry.Skills[i].Revision = source[separator+1:]
+					item.Revision = source[separator+1:]
+				}
+			}
 			found = true
 			break
 		}
