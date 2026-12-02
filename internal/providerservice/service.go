@@ -78,6 +78,7 @@ type Service struct {
 	ledger *usageledger.Ledger
 	policy executionpolicy.Policy
 	settingsStore *config.Store
+	capabilityEvidence *CapabilityEvidenceStore
 
 	catalogMu sync.Mutex
 	catalogCache map[string]modelCatalogCacheEntry
@@ -127,6 +128,13 @@ func NewWithUsageLedger(store *providerconfig.Store, credentialStore CredentialC
 func (s *Service) SetSettingsStore(store *config.Store) {
 	s.mu.Lock()
 	s.settingsStore = store
+	s.mu.Unlock()
+}
+
+// SetCapabilityEvidenceStore connects local runtime observations to model discovery.
+func (s *Service) SetCapabilityEvidenceStore(store *CapabilityEvidenceStore) {
+	s.mu.Lock()
+	s.capabilityEvidence = store
 	s.mu.Unlock()
 }
 
@@ -773,10 +781,16 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 		Messages: messages, MaxOutputTokens: &maxTokens, Tools: tools, ToolChoice: "auto",
 	})
 	if err != nil {
+		if isExplicitToolCallingUnsupported(err) {
+			s.recordToolCallingCapability(providerID, modelID, modelgateway.CapabilityUnsupported)
+		}
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 			result.Status = "cancelled"; result.Message = "Request cancelled. The provider may already have processed it."; return result
 		}
 		result.Message = safeError(err); return result
+	}
+	if hasValidToolCallEnvelope(response.ToolCalls) {
+		s.recordToolCallingCapability(providerID, modelID, modelgateway.CapabilityVerified)
 	}
 	if len(response.ToolCalls) > 8 {
 		result.Message = "The model returned more than the 8-call per-turn limit."; return result

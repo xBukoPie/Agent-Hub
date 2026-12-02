@@ -72,6 +72,13 @@ func main() {
 		usageLedger,
 		executionpolicy.Default(),
 	)
+	capabilityEvidenceStore, err := providerservice.OpenCapabilityEvidenceStore(filepath.Join(filepath.Dir(settingsPath), "model-capabilities.json"))
+	if err != nil {
+		logger.Error("could not open model capability evidence store", "error", err)
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	providerService.SetCapabilityEvidenceStore(capabilityEvidenceStore)
 	providerService.SetSettingsStore(settingsStore)
 
 	conversationPath := filepath.Join(filepath.Dir(settingsPath), "conversations.db")

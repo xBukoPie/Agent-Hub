@@ -123,3 +123,26 @@ when its declared maximum output is below the request's required output
 budget. Unknown output limits remain unknown rather than being guessed.
 Conflicting tool-capability declarations are resolved conservatively as
 unsupported until the metadata is reconciled.
+
+
+## Runtime capability evidence
+
+Agent Hub now persists runtime evidence for native tool calling separately from
+provider-owned model catalogs. A correctly formed function-call response from
+an actual user-requested agent task records tool calling as runtime-verified for
+that provider/model pair. A provider error is recorded as unsupported only when
+it explicitly states that tool calling or the supplied tool parameters are not
+supported and uses a relevant client-error status. Generic client errors,
+timeouts, rate limits, cancellations, empty text responses, and malformed
+tool-call envelopes do not downgrade capability metadata.
+
+Runtime evidence is stored locally in `model-capabilities.json`. It contains
+provider/model identifiers, the capability state, and an observation timestamp;
+it does not store prompts, tool arguments, or provider responses. Runtime
+observations take precedence over older provider declarations for the same
+operation and are exposed through the provider service's
+`ListCapabilityEvidence` method. `ClearCapabilityEvidence` removes local
+runtime observations for one model or a provider; it does not alter the
+provider's catalog. This verification currently covers native tool calling
+only. Other modalities and operations remain unknown until their real
+execution paths exist and can produce reliable evidence.
