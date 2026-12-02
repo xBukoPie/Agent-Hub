@@ -65,6 +65,18 @@ Authorization decisions append one JSONL record to `tool-audit.jsonl`. Each reco
 
 The audit log now records approval-required and blocked decisions, execution start, and terminal completion/failure/cancellation/timeout states. Every event is append-only and synchronized. Each event is linked by an execution ID after a run starts; raw input and output are not written to the audit log. If the start event cannot be written, the handler is not invoked. If the terminal audit or actual-usage write fails after a handler ran, the result reports the accounting/audit error so the caller does not blindly assume the operation can be retried.
 
+## Model-facing tool protocol
+
+The agent runtime now supports native function calling through the OpenAI-compatible provider adapter. Other provider adapters do not advertise tool calling unless they explicitly implement the optional `modelgateway.ToolCallingProvider` contract. This is capability-by-interface, not a live inference probe.
+
+- Only tools explicitly granted to the saved agent are included in the model request.
+- Function names are generated from stable tool IDs; model-provided names must map back to the exact registered tool.
+- Calls execute sequentially. Tool arguments must be a JSON object no larger than 32 KiB and are decoded again by the registered typed validator.
+- Limits: 8 advertised tools, 8 calls per model response, 6 calls per task, 3 provider rounds, 101 messages, 1 MiB total message content, and the existing 120-second task timeout.
+- The provider service accounts for each tool-enabled model request independently. Estimates are reserved before the request; provider-reported token usage supersedes the estimate when available. Tool execution compute and audit remain recorded by the tool service.
+- The model cannot grant permissions, supply approval tokens, or approve a call. Approval-required and blocked results stop the task. An explicit approval-continuation UI and durable pending-call continuation are not implemented yet.
+- The current OpenAI-compatible adapter sends native `tools` and `tool_choice=auto` fields and maps assistant `tool_calls` plus tool-result messages. Streaming tool calls are not supported in this increment.
+
 ## Current boundary
 
 The authorization service is registered with Wails and exposes tool discovery, per-agent permission management, authorization preflight, asynchronous invocation, result retrieval, and cancellation. A `StartToolCall` request validates the exact input, rechecks the agent grant and global policy, reserves usage atomically in the usage ledger, writes a durable execution-start audit event, then starts the registered handler. Results are retained in memory (up to 100 recent jobs; at most 16 active executions). The frontend can subscribe to `tool:execution:updated` and can retrieve or cancel a job by its execution ID.
@@ -73,6 +85,6 @@ Approval uses a random, in-memory, one-time token bound to the agent ID, tool ID
 
 Usage is reserved before the handler starts. Provider chat and explicit model-test requests also use the same atomic reservation method. The ledger reservation performs the budget evaluation and append under one ledger lock, preventing concurrent reservations from passing the same request/token/cost ceiling. Handler compute time is recorded as an actual usage event. A cancellation or timeout is delivered through Go's context; handlers must cooperate by observing `ctx.Done()`. In-process Go handlers cannot be forcibly terminated safely, so a handler that ignores its context can continue running. Output is capped at 1 MiB, input at 1 MiB, active executions at 16, and each registered timeout is limited to 120 seconds.
 
-The registry now contains one production adapter, `utility.calculator`. It is visible through tool discovery but remains denied to every agent by default. The invocation path can be exercised directly through the backend service, but the model-facing tool-call protocol and bounded plan/execute/observe loop are not implemented yet. Until that protocol exists, the agent runtime must not claim that it can autonomously call the calculator.
+The registry now contains one production adapter, `utility.calculator`. It is visible through tool discovery but remains denied to every agent by default. Once explicitly granted, an agent using the OpenAI-compatible adapter may request it through the bounded native tool-call loop. This is not an unrestricted autonomous planner: it has fixed round/call limits, sequential execution, and no delegation.
 
 This is deliberate: the first adapter validates the boundary without granting agents broad system access. The next increment should add a bounded model-facing tool-call protocol, including strict call-count/argument limits and permission-aware execution, before introducing autonomous planning or multi-agent delegation.
