@@ -67,3 +67,24 @@ func TestRankUnknownMetricsDoNotInventScores(t *testing.T) {
 func TestRankRejectsUnknownPreference(t *testing.T) {
 	if _, err := Rank("random", nil, Requirements{}); err == nil { t.Fatal("expected invalid preference error") }
 }
+
+func TestRankUsesKnownContextAndCapabilityRequirements(t *testing.T) {
+	knownTooSmall := candidate("p", "small-context", Evidence{})
+	knownTooSmall.Model.ContextWindow = 512
+	unknownContext := candidate("p", "unknown-context", Evidence{})
+	unknownContext.Model.ContextWindow = 0
+	toolCapable := candidate("p", "tool-capable", Evidence{})
+	toolCapable.Model.Capabilities.ToolCalling = true
+	toolNotSupported := candidate("p", "tool-unsupported", Evidence{})
+
+	got, err := Rank(PreferenceBalance,
+		[]Candidate{knownTooSmall, unknownContext, toolCapable, toolNotSupported},
+		Requirements{MinimumContextWindow: 1024, RequireToolCalling: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Candidate.Model.Ref.ID != "tool-capable" {
+		t.Fatalf("capability/context filtering = %#v, want only tool-capable with unknown-or-sufficient context", got)
+	}
+}

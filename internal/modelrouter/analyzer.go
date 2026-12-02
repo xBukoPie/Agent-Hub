@@ -2,7 +2,6 @@ package modelrouter
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 )
@@ -66,13 +65,3 @@ func AnalyzeRequest(messages []modelgateway.Message, tools []modelgateway.ToolDe
 	}, nil
 }
 
-// ContainsOnlyText is intentionally conservative and currently documents the
-// message format supported by this gateway; image/audio parts are not modeled.
-func ContainsOnlyText(messages []modelgateway.Message) bool {
-	for _, message := range messages {
-		if strings.TrimSpace(message.Content) == "" {
-			return false
-		}
-	}
-	return true
-}
