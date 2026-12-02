@@ -157,6 +157,9 @@ func (s *Service) ListInstalledSkills() ([]skills.InstalledSkill, error) {
 // GetAgentSkills returns the effective metadata for an agent. It does not load
 // SKILL.md instruction bodies or execute any package content.
 func (s *Service) GetAgentSkills(agentID string) ([]skills.InstalledSkill, error) {
+	if err := skills.ValidateAgentID(agentID); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	if !s.ready {
 		s.mu.RUnlock()
@@ -236,7 +239,11 @@ func (s *Service) hasSkill(scope skills.Scope, agentID, name string) bool {
 	return false
 }
 
-func validAgentID(value string) bool {\n\treturn skills.ValidateAgentID(value) == nil\n}\n\nfunc validSkillName(value string) bool {
+func validAgentID(value string) bool {
+	return skills.ValidateAgentID(value) == nil
+}
+
+func validSkillName(value string) bool {
 	return value != "" && len(value) <= 64 && skillNamePatternMatch(value)
 }
 
