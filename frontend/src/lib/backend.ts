@@ -474,6 +474,12 @@ export type AgentTaskResult = {
   startedAt: string;
   finishedAt: string;
   toolExecutions?: ToolExecutionSummary[];
+  pendingToolApproval?: {
+    toolId: string;
+    toolName: string;
+    description: string;
+    arguments: string;
+  };
 };
 
 const agentProfileTaskService = 'github.com/xBukoPie/Agent-Hub/internal/agentruntime.ProfileTaskService';
