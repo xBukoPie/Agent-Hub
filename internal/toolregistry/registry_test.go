@@ -37,6 +37,9 @@ func TestRegistryRegistersTypedToolAndValidatesInput(t *testing.T) {
 	if err := registry.validateInput("text.echo", json.RawMessage(`{"text":"one"} {"text":"two"}`)); err == nil {
 		t.Fatal("multiple JSON values should be rejected")
 	}
+	if err := registry.validateInput("text.echo", json.RawMessage(`null`)); err == nil {
+		t.Fatal("non-object input should be rejected")
+	}
 	if got := len(registry.Definitions()); got != 1 {
 		t.Fatalf("expected one registered tool, got %d", got)
 	}
