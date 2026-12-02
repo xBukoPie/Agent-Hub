@@ -369,12 +369,26 @@ export async function clearCapabilityEvidence(providerId: string, modelId: strin
 
 
 export type ImageAttachment = { name: string; mimeType: string; dataUrl: string };
+export type MediaAssetReference = {
+  id: string;
+  name: string;
+  mimeType: string;
+  kind: 'audio' | 'video';
+  sizeBytes: number;
+  sha256: string;
+  createdAt: string;
+};
+export type MediaAssetContent = {
+  asset: MediaAssetReference;
+  data: string;
+};
 
 export type ConversationMessage = {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   attachments?: ImageAttachment[];
+  mediaAssets?: MediaAssetReference[];
   createdAt: string;
   providerId?: string;
   modelId?: string;
@@ -485,6 +499,68 @@ export async function sendAutoChatMessageWithAttachments(
     attachments,
     consent
   ) as SendMessageResult;
+}
+
+export async function importMediaAsset(name: string, mimeType: string, kind: 'audio' | 'video', base64Data: string): Promise<MediaAssetReference> {
+  return await Call.ByName(`${chatService}.ImportMediaAsset`, name, mimeType, kind, base64Data) as MediaAssetReference;
+}
+
+export async function getMediaAssetContent(id: string): Promise<MediaAssetContent> {
+  return await Call.ByName(`${chatService}.GetMediaAssetContent`, id) as MediaAssetContent;
+}
+
+export async function deleteMediaAsset(id: string): Promise<void> {
+  await Call.ByName(`${chatService}.DeleteMediaAsset`, id);
+}
+
+export async function sendChatMessageWithMediaAssets(
+  requestId: string,
+  conversationId: string,
+  providerId: string,
+  modelId: string,
+  content: string,
+  mediaAssets: MediaAssetReference[],
+  consent: boolean
+): Promise<SendMessageResult> {
+  return await Call.ByName(`${chatService}.SendMessageWithMediaAssets`, requestId, conversationId, providerId, modelId, content, mediaAssets, consent) as SendMessageResult;
+}
+
+export async function sendAutoChatMessageWithMediaAssets(
+  requestId: string,
+  conversationId: string,
+  pinnedProviderId: string,
+  pinnedModelId: string,
+  content: string,
+  mediaAssets: MediaAssetReference[],
+  consent: boolean
+): Promise<SendMessageResult> {
+  return await Call.ByName(`${chatService}.SendMessageAutoWithMediaAssets`, requestId, conversationId, pinnedProviderId, pinnedModelId, content, mediaAssets, consent) as SendMessageResult;
+}
+
+export async function sendChatMessageWithAttachmentsAndMediaAssets(
+  requestId: string,
+  conversationId: string,
+  providerId: string,
+  modelId: string,
+  content: string,
+  attachments: ImageAttachment[],
+  mediaAssets: MediaAssetReference[],
+  consent: boolean
+): Promise<SendMessageResult> {
+  return await Call.ByName(`${chatService}.SendMessageWithAttachmentsAndMediaAssets`, requestId, conversationId, providerId, modelId, content, attachments, mediaAssets, consent) as SendMessageResult;
+}
+
+export async function sendAutoChatMessageWithAttachmentsAndMediaAssets(
+  requestId: string,
+  conversationId: string,
+  pinnedProviderId: string,
+  pinnedModelId: string,
+  content: string,
+  attachments: ImageAttachment[],
+  mediaAssets: MediaAssetReference[],
+  consent: boolean
+): Promise<SendMessageResult> {
+  return await Call.ByName(`${chatService}.SendMessageAutoWithAttachmentsAndMediaAssets`, requestId, conversationId, pinnedProviderId, pinnedModelId, content, attachments, mediaAssets, consent) as SendMessageResult;
 }
 
 export async function sendAutoChatMessage(
