@@ -274,8 +274,7 @@ func validateAssignments(assignments []AgentAssignments) error {
 }
 
 func validAgentID(value string) bool {
-	return value != "" && len(value) <= 128 && strings.TrimSpace(value) == value &&
-		!strings.ContainsAny(value, "/\\:\x00")
+	return ValidateAgentID(value) == nil
 }
 
 func readJSONDocument(path string, target any) error {
