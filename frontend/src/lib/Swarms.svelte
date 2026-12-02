@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus, Save, Play, RefreshCw, Trash2, X, ChevronDown, ChevronRight, ShieldCheck, Clock3, CheckCircle2, AlertCircle, PauseCircle, Bot, GitBranch } from '@lucide/svelte';
+  import { Plus, Save, Play, RefreshCw, Trash2, X, ChevronDown, ChevronRight, ShieldCheck, Clock3, CheckCircle2, AlertCircle, PauseCircle, Bot, GitBranch, ArrowUp, ArrowDown, FileText } from '@lucide/svelte';
   import {
     listAgentProfiles, listSwarmDefinitions, saveSwarmDefinition, deleteSwarmDefinition,
-    listSwarmRuns, startSwarmRun, getSwarmRun, continueSwarmRun, cancelSwarmRun,
+    listSwarmRuns, startSwarmRun, continueSwarmRun, cancelSwarmRun, getTaskHistory,
     getSwarmPendingToolApproval, approveToolTask, rejectToolTask,
-    type AgentProfile, type SwarmDefinition, type SwarmTask, type SwarmRun, type PendingToolApproval
+    type AgentProfile, type SwarmDefinition, type SwarmTask, type SwarmRun, type PendingToolApproval, type TaskHistoryRecord
   } from './backend';
 
   let profiles: AgentProfile[] = [];
@@ -22,6 +22,8 @@
   let notice = '';
   let pendingApproval: PendingToolApproval | null = null;
   let pendingApprovalTaskId = '';
+  let taskDetails: Record<string, TaskHistoryRecord> = {};
+  let taskDetailOpenId = '';
   let expandedRunId = '';
   let showEditor = false;
   let polling: ReturnType<typeof setInterval> | undefined;
@@ -219,6 +221,30 @@
     }
   }
 
+  function moveTask(taskId: string, direction: -1 | 1) {
+    const index = draft.tasks.findIndex((task) => task.id === taskId);
+    const next = index + direction;
+    if (index < 0 || next < 0 || next >= draft.tasks.length) return;
+    const reordered = [...draft.tasks];
+    [reordered[index], reordered[next]] = [reordered[next], reordered[index]];
+    draft.tasks = reordered;
+  }
+
+  async function toggleTaskDetails(taskId: string) {
+    if (taskDetailOpenId === taskId) {
+      taskDetailOpenId = '';
+      return;
+    }
+    taskDetailOpenId = taskId;
+    if (taskDetails[taskId]) return;
+    try {
+      const record = await getTaskHistory(taskId);
+      taskDetails = { ...taskDetails, [taskId]: record };
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'Could not load child task history.';
+    }
+  }
+
   function statusLabel(status: string): string {
     return status.replaceAll('_', ' ');
   }
@@ -305,6 +331,20 @@
                         <span><strong>{task.title}</strong><small>{profileName(task.agentId)}{task.dependsOn.length ? ' · depends on ' + task.dependsOn.join(', ') : ''}</small></span>
                         <em>{statusLabel(node?.status ?? 'pending')}</em>
                       </div>
+                      {#if node?.childTaskId}
+                        <button class="swarm-history-toggle" onclick={() => void toggleTaskDetails(node.childTaskId)}><FileText size={13}/>{taskDetailOpenId === node.childTaskId ? 'Hide child task history' : 'Inspect child task history'}</button>
+                        {#if taskDetailOpenId === node.childTaskId && taskDetails[node.childTaskId]}
+                          <div class="swarm-child-history">
+                            <div><span>{taskDetails[node.childTaskId].providerId || 'Auto route'} / {taskDetails[node.childTaskId].modelId || 'Selected model'}</span><span>{taskDetails[node.childTaskId].inputTokens} input · {taskDetails[node.childTaskId].outputTokens} output tokens</span></div>
+                            <strong>Task prompt</strong><pre>{taskDetails[node.childTaskId].task}</pre>
+                            <strong>Output</strong><pre>{taskDetails[node.childTaskId].output || taskDetails[node.childTaskId].partialOutput || taskDetails[node.childTaskId].message || 'No output recorded.'}</pre>
+                            {#if taskDetails[node.childTaskId].toolExecutions?.length}
+                              <strong>Tool execution trace</strong>
+                              {#each taskDetails[node.childTaskId].toolExecutions as tool}<div class="swarm-history-tool"><span>{tool.toolId}</span><em>{tool.status}</em>{#if tool.durationMillis !== undefined}<small>{tool.durationMillis} ms</small>{/if}</div>{/each}
+                            {/if}
+                          </div>
+                        {/if}
+                      {/if}
                       {#if node?.message}<p class="swarm-task-message">{node.message}</p>{/if}
                     {/each}
                     {#if run.message}<p class="swarm-run-message">{run.message}</p>{/if}
@@ -365,7 +405,7 @@
           {#if draft.memberIds.length === 0}<p class="swarm-inline-warning">Select at least one team member before assigning tasks.</p>{/if}
           {#each draft.tasks as task, index}
             <article class="swarm-task-editor">
-              <header><strong>Task {index + 1}</strong><button class="swarm-icon-button danger" title="Remove task" disabled={draft.tasks.length <= 1} onclick={() => removeTask(task.id)}><Trash2 size={14}/></button></header>
+              <header><strong>Task {index + 1}</strong><div class="swarm-task-editor-actions"><button class="swarm-icon-button" title="Move task up" aria-label="Move task up" disabled={index === 0} onclick={() => moveTask(task.id, -1)}><ArrowUp size={13}/></button><button class="swarm-icon-button" title="Move task down" aria-label="Move task down" disabled={index === draft.tasks.length - 1} onclick={() => moveTask(task.id, 1)}><ArrowDown size={13}/></button><button class="swarm-icon-button danger" title="Remove task" disabled={draft.tasks.length <= 1} onclick={() => removeTask(task.id)}><Trash2 size={14}/></button></div></header>
               <label class="swarm-field"><span>TASK TITLE</span><input value={task.title} maxlength="160" placeholder="Short task name" oninput={(event) => updateTask(task.id, { title: event.currentTarget.value })}/></label>
               <label class="swarm-field"><span>ASSIGNED AGENT</span><select value={task.agentId} onchange={(event) => updateTask(task.id, { agentId: event.currentTarget.value })}><option value="">Select a team member</option>{#each eligibleProfiles as profile}<option value={profile.id}>{profile.name}</option>{/each}</select></label>
               <label class="swarm-field"><span>INSTRUCTIONS / TASK PROMPT</span><textarea rows="3" value={task.prompt} maxlength="32768" placeholder="Describe the work this agent should perform." oninput={(event) => updateTask(task.id, { prompt: event.currentTarget.value })}></textarea></label>
@@ -425,6 +465,13 @@
   .swarm-run-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}.swarm-run-copy strong{font-size:11px}.swarm-run-copy small{font-size:9px;color:#849188}
   .swarm-status-label{font:8px var(--mono,monospace);text-transform:uppercase;color:#98a49b}.swarm-status-label.running{color:#9bc7e5}.swarm-status-label.approval_required{color:#e3c18a}.swarm-status-label.completed{color:#b5d79d}.swarm-status-label.failed,.swarm-status-label.blocked{color:#e7a39b}
   .swarm-run-details{padding:0 13px 14px 52px}.swarm-task-row{display:flex;align-items:center;gap:9px;padding:8px 0}.swarm-task-status{width:24px;height:24px}.swarm-task-row>span:nth-child(2){display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}.swarm-task-row strong{font-size:10px}.swarm-task-row small,.swarm-task-row em{font-size:8px;color:#89968d}.swarm-task-row em{font-style:normal;text-transform:uppercase}
+  .swarm-history-toggle{display:inline-flex;align-items:center;gap:6px;margin:0 0 6px 33px;padding:5px 7px;border:1px solid #344239;border-radius:6px;background:#151d19;color:#a9c59c;font-size:9px;cursor:pointer}
+  .swarm-child-history{display:flex;flex-direction:column;gap:7px;margin:4px 0 10px 33px;padding:10px;border:1px solid #344239;border-radius:8px;background:#0e1511}
+  .swarm-child-history>div:first-child{display:flex;justify-content:space-between;gap:10px;color:#8e9b91;font-size:8px}
+  .swarm-child-history>strong{font-size:9px;color:#c8d6c8}
+  .swarm-child-history pre{max-height:220px;overflow:auto;margin:0;padding:8px;border-radius:6px;background:#080d0a;color:#cbd8ce;font-size:9px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+  .swarm-history-tool{display:flex;gap:10px;align-items:center;padding:5px 0;border-top:1px solid #263229;font-size:9px;color:#b5c4b6}
+  .swarm-history-tool span{flex:1}.swarm-history-tool em{font-style:normal;color:#9fc18b}.swarm-history-tool small{color:#849188}
   .swarm-task-message,.swarm-run-message{margin:0 0 7px 33px;color:#e4b2a9;font-size:9px;line-height:1.5}
   .swarm-approval-card{margin:10px 0;padding:12px;border:1px solid #655238;border-radius:8px;background:#241f17;display:flex;flex-direction:column;gap:8px}.swarm-approval-card strong{font-size:11px}.swarm-approval-card p{margin:0;color:#c5bda9;font-size:10px;line-height:1.5}.swarm-approval-card small{font-size:9px;color:#bcae8f}.swarm-approval-card pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;margin:0;padding:9px;border-radius:6px;background:#14130f;color:#ded6c3;font-size:9px}
   .swarm-definition-preview header{align-items:flex-start}.swarm-definition-preview header p{margin-top:5px}.swarm-member-chips{display:flex;gap:7px;flex-wrap:wrap;padding:12px 15px}.swarm-member-chips span{display:flex;align-items:center;gap:5px;padding:6px 8px;border:1px solid #334139;border-radius:20px;color:#b6c9b5;font-size:9px}
