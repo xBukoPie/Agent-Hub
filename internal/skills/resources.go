@@ -124,13 +124,27 @@ func ReadSkillResource(root, relativePath string) (ResourceData, error) {
 		}
 	}
 
-	// Root operations keep path resolution confined even if a directory is
-	// replaced with a symlink between validation and opening.
+	// Recheck the root identity and use rooted operations so path resolution
+	// remains confined even if a directory is replaced during the read.
+	rootBefore, err := os.Lstat(absoluteRoot)
+	if err != nil {
+		return ResourceData{}, err
+	}
+	if rootBefore.Mode()&os.ModeSymlink != 0 || !rootBefore.IsDir() {
+		return ResourceData{}, fmt.Errorf("%w: package root must be a real directory", ErrUnsafeSkillPath)
+	}
 	packageRoot, err := os.OpenRoot(absoluteRoot)
 	if err != nil {
 		return ResourceData{}, err
 	}
 	defer packageRoot.Close()
+	openedRoot, err := packageRoot.Stat()
+	if err != nil {
+		return ResourceData{}, err
+	}
+	if !openedRoot.IsDir() || !os.SameFile(rootBefore, openedRoot) {
+		return ResourceData{}, fmt.Errorf("%w: package root changed while opening", ErrUnsafeSkillPath)
+	}
 
 	current := ""
 	var before os.FileInfo
