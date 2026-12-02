@@ -214,3 +214,64 @@ func TestTestProviderModelBlocksBeforeProviderRequestWhenBudgetExceeded(t *testi
 	if err != nil { t.Fatal(err) }
 	if totals.Requests != 0 { t.Fatalf("recorded usage for a blocked request: %#v", totals) }
 }
+
+
+func TestExecutionPolicyPersistsAndUsageOverviewReadsLocalLedger(t *testing.T) {
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	settingsStore := config.NewStore(settingsPath)
+	ledger := usageledger.New()
+	service := NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")),
+		memoryCredentials{}, nil, ledger, executionpolicy.Default(),
+	)
+	service.SetSettingsStore(settingsStore)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	policy := executionpolicy.Default()
+	policy.Mode = executionpolicy.ModeApproval
+	policy.BudgetWindow = executionpolicy.WindowDaily
+	policy.MaxRequests = 12
+	policy.MaxTokens = 5000
+	got, err := service.UpdateExecutionPolicy(policy)
+	if err != nil {
+		t.Fatalf("UpdateExecutionPolicy() error = %v", err)
+	}
+	if got.Mode != policy.Mode || got.BudgetWindow != policy.BudgetWindow ||
+		got.MaxRequests != policy.MaxRequests || got.MaxTokens != policy.MaxTokens {
+		t.Fatalf("updated policy = %#v, want %#v", got, policy)
+	}
+
+	reloaded, err := config.NewStore(settingsPath).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.ExecutionPolicy.Mode != executionpolicy.ModeApproval ||
+		reloaded.ExecutionPolicy.BudgetWindow != executionpolicy.WindowDaily {
+		t.Fatalf("persisted policy = %#v", reloaded.ExecutionPolicy)
+	}
+
+	now := time.Now().UTC()
+	if err := ledger.Append(usageledger.Record{
+		ID: "usage-overview-test", OccurredAt: now, ProviderID: "local-test",
+		Operation: "manual-check", Source: usageledger.SourceActual,
+		Requests: 1, InputTokens: 10, OutputTokens: 5,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	overview, err := service.GetUsageOverview("daily")
+	if err != nil {
+		t.Fatalf("GetUsageOverview() error = %v", err)
+	}
+	if overview.Window != "daily" || overview.Totals.Requests != 1 ||
+		overview.Totals.InputTokens != 10 || len(overview.RecentRecords) != 1 {
+		t.Fatalf("usage overview = %#v", overview)
+	}
+}
+
+func TestUsageWindowBoundsRejectsUnknownWindow(t *testing.T) {
+	if _, _, _, err := usageWindowBounds("weekly", time.Now()); err == nil {
+		t.Fatal("usageWindowBounds() expected an error for an unsupported window")
+	}
+}
