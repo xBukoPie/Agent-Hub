@@ -319,23 +319,26 @@ func (s *Service) TestProviderModel(providerID, modelID string, consent bool) Mo
 		MaxOutputTokens: &maxTokens,
 	})
 	result.TestedAt = time.Now().UTC().Format(time.RFC3339)
-	actualID, idErr := usageRecordID()
-	if idErr == nil {
-		actual := usageledger.Record{
-			ID: actualID, SupersedesID: estimateID, OccurredAt: time.Now().UTC(),
-			ProviderID: providerID, ModelID: result.ModelID, Operation: "model-test",
-			Source: usageledger.SourceActual, Requests: 1, ExternalProvider: true,
+	if err == nil {
+		actualID, idErr := usageRecordID()
+		if idErr == nil {
+			actual := usageledger.Record{
+				ID: actualID, SupersedesID: estimateID, OccurredAt: time.Now().UTC(),
+				ProviderID: providerID, ModelID: result.ModelID, Operation: "model-test",
+				Source: usageledger.SourceActual, Requests: 1,
+				InputTokens: int64(response.Usage.InputTokens),
+				OutputTokens: int64(response.Usage.OutputTokens),
+				ExternalProvider: true,
+			}
+			if appendErr := s.ledger.Append(actual); appendErr != nil && s.logger != nil {
+				s.logger.Error("failed to record actual model test usage", "provider_id", providerID, "model_id", result.ModelID, "error", appendErr)
+			}
+		} else if s.logger != nil {
+			s.logger.Error("failed to create actual usage record ID", "provider_id", providerID, "error", idErr)
 		}
-		if err == nil {
-			actual.InputTokens = int64(response.Usage.InputTokens)
-			actual.OutputTokens = int64(response.Usage.OutputTokens)
-		}
-		if appendErr := s.ledger.Append(actual); appendErr != nil && s.logger != nil {
-			s.logger.Error("failed to record actual model test usage", "provider_id", providerID, "model_id", result.ModelID, "error", appendErr)
-		}
-	} else if s.logger != nil {
-		s.logger.Error("failed to create actual usage record ID", "provider_id", providerID, "error", idErr)
 	}
+	// On provider failure, keep the estimate. The request count remains useful,
+	// while unknown token usage is not misrepresented as actual usage.
 	if err != nil {
 		result.Status, result.Message = classifyModelTestError(err)
 		if result.Status == "unavailable" {
