@@ -22,6 +22,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
+	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
 )
 
 // Build the frontend first with: npm --prefix frontend run build.
@@ -91,6 +92,33 @@ func main() {
 		os.Exit(1)
 	}
 	taskHistoryService := agentruntime.NewTaskHistoryService(taskHistoryStore)
+	toolPermissionPath := filepath.Join(filepath.Dir(settingsPath), "tool-permissions.json")
+	toolPermissions, err := toolregistry.OpenPermissionStore(toolPermissionPath)
+	if err != nil {
+		logger.Error("could not open tool permission store", "error", err)
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	toolAuditPath := filepath.Join(filepath.Dir(settingsPath), "tool-audit.jsonl")
+	toolAudit, err := toolregistry.OpenAuditStore(toolAuditPath)
+	if err != nil {
+		logger.Error("could not open tool audit log", "error", err)
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	defer toolAudit.Close()
+	toolRegistry := toolregistry.NewRegistry()
+	toolAuthorizationService := toolregistry.NewService(
+		toolRegistry,
+		toolPermissions,
+		usageLedger,
+		toolAudit,
+		providerService.GetExecutionPolicy,
+	)
 	agentRuntimeService := agentruntime.New(skillService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) providerservice.ChatGenerationResult {
 		return providerservice.GenerateChatStream(providerService, ctx, providerID, modelID, messages, consent, onChunk)
 	}, func(name string, data any) {
@@ -117,6 +145,7 @@ func main() {
 			application.NewService(agentProfileService),
 			application.NewService(agentProfileTaskService),
 			application.NewService(taskHistoryService),
+			application.NewService(toolAuthorizationService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
