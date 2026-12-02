@@ -124,6 +124,66 @@ func (p *Provider) ListModels(ctx context.Context) ([]modelgateway.Model, error)
 	return models, nil
 }
 
+func (p *Provider) GenerateWithTools(ctx context.Context, request modelgateway.GenerateRequest) (modelgateway.GenerateResponse, error) {
+	if request.Model.ProviderID != p.id {
+		return modelgateway.GenerateResponse{}, fmt.Errorf("request provider %q does not match adapter %q", request.Model.ProviderID, p.id)
+	}
+	if len(request.Tools) == 0 || len(request.Tools) > 16 {
+		return modelgateway.GenerateResponse{}, errors.New("tool calling requires between 1 and 16 tool definitions")
+	}
+	messages := make([]chatMessage, 0, len(request.Messages))
+	for _, message := range request.Messages {
+		item := chatMessage{Role: string(message.Role), Content: message.Content, Name: message.Name, ToolCallID: message.ToolCallID}
+		for _, call := range message.ToolCalls {
+			item.ToolCalls = append(item.ToolCalls, chatToolCall{
+				ID: call.ID, Type: call.Type,
+				Function: chatToolCallFunction{Name: call.Function.Name, Arguments: call.Function.Arguments},
+			})
+		}
+		messages = append(messages, item)
+	}
+	tools := make([]chatTool, 0, len(request.Tools))
+	for _, tool := range request.Tools {
+		if tool.Type != "function" || strings.TrimSpace(tool.Function.Name) == "" || len(tool.Function.Parameters) == 0 {
+			return modelgateway.GenerateResponse{}, errors.New("invalid function tool definition")
+		}
+		tools = append(tools, chatTool{Type: "function", Function: chatToolFunction{
+			Name: tool.Function.Name, Description: tool.Function.Description, Parameters: tool.Function.Parameters,
+		}})
+	}
+	choice := request.ToolChoice
+	if choice == "" { choice = "auto" }
+	payload := chatCompletionRequest{
+		Model: request.Model.ID, Messages: messages, Temperature: request.Temperature,
+		MaxTokens: request.MaxOutputTokens, Tools: tools, ToolChoice: choice,
+	}
+	var result chatCompletionResponse
+	if err := p.doJSON(ctx, http.MethodPost, "chat/completions", payload, &result); err != nil {
+		return modelgateway.GenerateResponse{}, fmt.Errorf("create tool-enabled chat completion: %w", err)
+	}
+	if len(result.Choices) == 0 {
+		return modelgateway.GenerateResponse{}, errors.New("tool-enabled chat completion returned no choices")
+	}
+	choiceMessage := result.Choices[0].Message
+	modelID := strings.TrimSpace(result.Model)
+	if modelID == "" { modelID = request.Model.ID }
+	response := modelgateway.GenerateResponse{
+		Model: modelgateway.ModelRef{ProviderID: p.id, ID: modelID},
+		Text: choiceMessage.Content,
+		Usage: modelgateway.TokenUsage{InputTokens: result.Usage.PromptTokens, OutputTokens: result.Usage.CompletionTokens},
+	}
+	for _, call := range choiceMessage.ToolCalls {
+		response.ToolCalls = append(response.ToolCalls, modelgateway.ToolCall{
+			ID: call.ID, Type: call.Type,
+			Function: modelgateway.ToolCallFunction{Name: call.Function.Name, Arguments: call.Function.Arguments},
+		})
+	}
+	if strings.TrimSpace(response.Text) == "" && len(response.ToolCalls) == 0 {
+		return modelgateway.GenerateResponse{}, errors.New("tool-enabled chat completion returned neither text nor tool calls")
+	}
+	return response, nil
+}
+
 func (p *Provider) Generate(ctx context.Context, request modelgateway.GenerateRequest) (modelgateway.GenerateResponse, error) {
 	if request.Model.ProviderID != p.id {
 		return modelgateway.GenerateResponse{}, fmt.Errorf("request provider %q does not match adapter %q", request.Model.ProviderID, p.id)
@@ -413,6 +473,31 @@ func decodeHTTPError(status int, headers http.Header, data []byte) error {
 type chatMessage struct {
 	Role string `json:"role"`
 	Content string `json:"content"`
+	Name string `json:"name,omitempty"`
+	ToolCallID string `json:"tool_call_id,omitempty"`
+	ToolCalls []chatToolCall `json:"tool_calls,omitempty"`
+}
+
+type chatTool struct {
+	Type string `json:"type"`
+	Function chatToolFunction `json:"function"`
+}
+
+type chatToolFunction struct {
+	Name string `json:"name"`
+	Description string `json:"description"`
+	Parameters json.RawMessage `json:"parameters"`
+}
+
+type chatToolCall struct {
+	ID string `json:"id"`
+	Type string `json:"type"`
+	Function chatToolCallFunction `json:"function"`
+}
+
+type chatToolCallFunction struct {
+	Name string `json:"name"`
+	Arguments string `json:"arguments"`
 }
 
 type chatCompletionRequest struct {
@@ -421,6 +506,8 @@ type chatCompletionRequest struct {
 	Temperature *float64 `json:"temperature,omitempty"`
 	MaxTokens *int `json:"max_tokens,omitempty"`
 	Stream bool `json:"stream,omitempty"`
+	Tools []chatTool `json:"tools,omitempty"`
+	ToolChoice string `json:"tool_choice,omitempty"`
 }
 
 type chatCompletionResponse struct {
@@ -428,6 +515,7 @@ type chatCompletionResponse struct {
 	Choices []struct {
 		Message struct {
 			Content string `json:"content"`
+			ToolCalls []chatToolCall `json:"tool_calls,omitempty"`
 		} `json:"message"`
 	} `json:"choices"`
 	Usage struct {
