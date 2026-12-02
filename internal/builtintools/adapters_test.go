@@ -93,7 +93,17 @@ func TestJSONUtilityRejectsTrailingValues(t *testing.T) {
 	service := toolregistry.NewService(registry, permissions, usageledger.New(), audit, executionpolicy.Default)
 	t.Cleanup(func() { _ = service.ServiceShutdown() })
 	if err := service.SetAgentToolPermission("test-agent", "utility.json", true); err != nil { t.Fatal(err) }
-	if _, err := service.StartToolCall("test-agent", "utility.json", `{"operation":"validate","json":"{} {}"}`, ""); err != nil {
-		t.Fatal(err)
+	started, err := service.StartToolCall("test-agent", "utility.json", `{"operation":"validate","json":"{} {}"}`, "")
+	if err != nil { t.Fatal(err) }
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		result, getErr := service.GetToolExecution(started.ExecutionID)
+		if getErr != nil { t.Fatal(getErr) }
+		if result.Status != "running" {
+			if result.Status != "failed" { t.Fatalf("expected malformed JSON to fail, got %#v", result) }
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
+	t.Fatal("malformed JSON call did not finish")
 }
