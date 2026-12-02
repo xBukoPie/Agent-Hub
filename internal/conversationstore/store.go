@@ -3,6 +3,7 @@ package conversationstore
 import (
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -18,10 +19,17 @@ import (
 
 var ErrNotFound = errors.New("conversation not found")
 
+type Attachment struct {
+	Name string `json:"name"`
+	MIMEType string `json:"mimeType"`
+	DataURL string `json:"dataUrl"`
+}
+
 type Message struct {
 	ID string `json:"id"`
 	Role string `json:"role"`
 	Content string `json:"content"`
+	Attachments []Attachment `json:"attachments,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	ProviderID string `json:"providerId,omitempty"`
 	ModelID string `json:"modelId,omitempty"`
@@ -95,6 +103,7 @@ func Open(path string) (*Store, error) {
 			content TEXT NOT NULL, created_at TEXT NOT NULL,
 			provider_id TEXT NOT NULL DEFAULT '', model_id TEXT NOT NULL DEFAULT '',
 			input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+			attachments_json TEXT NOT NULL DEFAULT '[]',
 			FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)`,
@@ -106,6 +115,9 @@ func Open(path string) (*Store, error) {
 	}
 	if err := ensureRoutingPreferenceColumn(db); err != nil {
 		return fail(fmt.Errorf("migrate conversation routing preference: %w", err))
+	}
+	if err := ensureMessageAttachmentsColumn(db); err != nil {
+		return fail(fmt.Errorf("migrate message attachments: %w", err))
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		return fail(fmt.Errorf("restrict conversation database permissions: %w", err))
@@ -132,6 +144,24 @@ func ensureRoutingPreferenceColumn(db *sql.DB) error {
 	if !found {
 		_, err = db.Exec("ALTER TABLE conversations ADD COLUMN routing_preference TEXT NOT NULL DEFAULT ''")
 	}
+	return err
+}
+
+func ensureMessageAttachmentsColumn(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA table_info(messages)")
+	if err != nil { return err }
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, dataType string
+		var notNull, primaryKey int
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil { _ = rows.Close(); return err }
+		if name == "attachments_json" { found = true }
+	}
+	if err := rows.Err(); err != nil { _ = rows.Close(); return err }
+	if err := rows.Close(); err != nil { return err }
+	if !found { _, err = db.Exec("ALTER TABLE messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'") }
 	return err
 }
 
@@ -198,17 +228,18 @@ func (s *Store) Get(id string) (Conversation, error) {
 	if err != nil { return Conversation{}, err }
 	item.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated)
 	if err != nil { return Conversation{}, err }
-	rows, err := s.db.Query(`SELECT id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens
+	rows, err := s.db.Query(`SELECT id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens,attachments_json
 		FROM messages WHERE conversation_id = ? ORDER BY rowid ASC`, id)
 	if err != nil { return Conversation{}, fmt.Errorf("load conversation messages: %w", err) }
 	defer rows.Close()
 	item.Messages = make([]Message, 0)
 	for rows.Next() {
 		var message Message
-		var at string
-		if err := rows.Scan(&message.ID,&message.Role,&message.Content,&at,&message.ProviderID,&message.ModelID,&message.InputTokens,&message.OutputTokens); err != nil {
+		var at, attachmentsJSON string
+		if err := rows.Scan(&message.ID,&message.Role,&message.Content,&at,&message.ProviderID,&message.ModelID,&message.InputTokens,&message.OutputTokens,&attachmentsJSON); err != nil {
 			return Conversation{}, err
 		}
+		if err := json.Unmarshal([]byte(attachmentsJSON), &message.Attachments); err != nil { return Conversation{}, fmt.Errorf("decode message attachments: %w", err) }
 		message.CreatedAt, err = time.Parse(time.RFC3339Nano, at)
 		if err != nil { return Conversation{}, err }
 		item.Messages = append(item.Messages, message)
@@ -219,6 +250,10 @@ func (s *Store) Get(id string) (Conversation, error) {
 // SaveExchange stores a completed user/assistant exchange atomically. A failed
 // provider call is not written as a completed conversation turn.
 func (s *Store) SaveExchange(conversationID, providerID, modelID, userText, assistantText string, inputTokens, outputTokens int, now time.Time) (Conversation, error) {
+	return s.SaveExchangeWithAttachments(conversationID, providerID, modelID, userText, assistantText, nil, inputTokens, outputTokens, now)
+}
+
+func (s *Store) SaveExchangeWithAttachments(conversationID, providerID, modelID, userText, assistantText string, attachments []Attachment, inputTokens, outputTokens int, now time.Time) (Conversation, error) {
 	userText = strings.TrimSpace(userText)
 	if userText == "" || strings.TrimSpace(assistantText) == "" {
 		return Conversation{}, errors.New("both user and assistant messages are required")
@@ -236,6 +271,8 @@ func (s *Store) SaveExchange(conversationID, providerID, modelID, userText, assi
 	if err != nil { return Conversation{}, err }
 	assistantID, err := newID()
 	if err != nil { return Conversation{}, err }
+	attachmentsJSON, err := json.Marshal(attachments)
+	if err != nil { return Conversation{}, fmt.Errorf("encode message attachments: %w", err) }
 	stamp := now.Format(time.RFC3339Nano)
 	title := makeTitle(userText)
 	tx, err := s.db.Begin()
@@ -250,11 +287,11 @@ func (s *Store) SaveExchange(conversationID, providerID, modelID, userText, assi
 		_, err = tx.Exec(`UPDATE conversations SET updated_at=?,provider_id=?,model_id=? WHERE id=?`,stamp,providerID,modelID,conversationID)
 	}
 	if err != nil { return Conversation{}, fmt.Errorf("save conversation metadata: %w", err) }
-	_, err = tx.Exec(`INSERT INTO messages(id,conversation_id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens)
-		VALUES(?,?,?,?,?,?,?,?,?)`,userID,conversationID,"user",userText,stamp,providerID,modelID,0,0)
+	_, err = tx.Exec(`INSERT INTO messages(id,conversation_id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens,attachments_json)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`,userID,conversationID,"user",userText,stamp,providerID,modelID,0,0,string(attachmentsJSON))
 	if err != nil { return Conversation{}, fmt.Errorf("save user message: %w", err) }
-	_, err = tx.Exec(`INSERT INTO messages(id,conversation_id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens)
-		VALUES(?,?,?,?,?,?,?,?,?)`,assistantID,conversationID,"assistant",assistantText,stamp,providerID,modelID,inputTokens,outputTokens)
+	_, err = tx.Exec(`INSERT INTO messages(id,conversation_id,role,content,created_at,provider_id,model_id,input_tokens,output_tokens,attachments_json)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`,assistantID,conversationID,"assistant",assistantText,stamp,providerID,modelID,inputTokens,outputTokens,"[]")
 	if err != nil { return Conversation{}, fmt.Errorf("save assistant message: %w", err) }
 	if err := tx.Commit(); err != nil { return Conversation{}, fmt.Errorf("commit conversation exchange: %w", err) }
 	return s.Get(conversationID)
