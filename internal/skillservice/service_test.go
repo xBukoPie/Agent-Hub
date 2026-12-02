@@ -131,6 +131,10 @@ func TestServiceTrustReconciliationFailsClosedWithoutPackageChecksum(t *testing.
 	if err := registryStore.SaveRegistry(registry); err != nil {
 		t.Fatal(err)
 	}
+	changedSkill := "---\nname: research\ndescription: Updated package metadata.\n---\nUpdated instructions.\n"
+	if err := os.WriteFile(filepath.Join(root, "global", "research", "SKILL.md"), []byte(changedSkill), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	service = startTestService(t, root)
 	got, err = service.ListInstalledSkills()
 	if err != nil {
