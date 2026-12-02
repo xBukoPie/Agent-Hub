@@ -89,6 +89,14 @@ export type SkillPreview = {
   checksum: string;
 };
 
+export type SkillInstructions = {
+  metadata: InstalledSkill['metadata'];
+  scope: SkillScope;
+  agentId?: string;
+  instructions: string;
+  checksum: string;
+};
+
 export type AgentSkillAssignments = {
   agentId: string;
   globalEnabled?: Record<string, boolean>;
@@ -129,8 +137,8 @@ export async function markSkillReviewed(agentId: string, scope: SkillScope, skil
   return await Call.ByName(`${skillService}.MarkSkillReviewed`, agentId, scope, skillName, checksum) as InstalledSkill;
 }
 
-export async function loadSkillInstructions(agentId: string, scope: SkillScope, skillName: string): Promise<SkillPreview> {
-  return await Call.ByName(`${skillService}.LoadSkillInstructions`, agentId, scope, skillName) as SkillPreview;
+export async function loadSkillInstructions(agentId: string, scope: SkillScope, skillName: string): Promise<SkillInstructions> {
+  return await Call.ByName(`${skillService}.LoadSkillInstructions`, agentId, scope, skillName) as SkillInstructions;
 }
 
 const service = 'github.com/xBukoPie/Agent-Hub/internal/appservice.Service';
