@@ -23,6 +23,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
+	"github.com/xBukoPie/Agent-Hub/internal/swarm"
 	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
@@ -108,6 +109,23 @@ func main() {
 		os.Exit(1)
 	}
 	taskHistoryService := agentruntime.NewTaskHistoryService(taskHistoryStore)
+	swarmDefinitionStore, err := swarm.Open(filepath.Join(filepath.Dir(settingsPath), "swarms.json"))
+	if err != nil {
+		logger.Error("could not open swarm definitions", "error", err)
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	swarmRunStore, err := swarm.OpenRunStore(filepath.Join(filepath.Dir(settingsPath), "swarm-runs.json"))
+	if err != nil {
+		logger.Error("could not open swarm run history", "error", err)
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+
 	toolPermissionPath := filepath.Join(filepath.Dir(settingsPath), "tool-permissions.json")
 	toolPermissions, err := toolregistry.OpenPermissionStore(toolPermissionPath)
 	if err != nil {
@@ -157,6 +175,8 @@ func main() {
 	agentRuntimeService.SetAutomaticModelSelector(func(ctx context.Context, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool, pinnedProviderID, pinnedModelID string) providerservice.AutomaticModelSelectionResult {
 		return providerservice.SelectAutomaticModel(providerService, ctx, "", messages, tools, consent, pinnedProviderID, pinnedModelID)
 	})
+	swarmService := swarm.NewService(swarmDefinitionStore, swarmRunStore, profileStore, agentProfileTaskService, taskHistoryStore)
+
 	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
 		if app != nil {
 			app.Event.Emit(name, data)
@@ -177,6 +197,7 @@ func main() {
 			application.NewService(agentProfileTaskService),
 			application.NewService(taskHistoryService),
 			application.NewService(toolAuthorizationService),
+			application.NewService(swarmService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

@@ -136,6 +136,25 @@ func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult,
 	return result, nil
 }
 
+// HasPendingToolApproval distinguishes an in-memory tool approval from a
+// provider-consent pause without exposing approval tokens or continuation data.
+func (s *ProfileTaskService) HasPendingToolApproval(taskID string) bool {
+	return s != nil && s.runtime != nil && s.runtime.HasPendingToolApproval(taskID)
+}
+
 func (s *ProfileTaskService) CancelProfileTask(taskID string) bool {
-	return s != nil && s.runtime != nil && s.runtime.CancelTask(taskID)
+	if s == nil || s.runtime == nil || s.history == nil {
+		return false
+	}
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return false
+	}
+	if s.runtime.CancelTask(taskID) {
+		return true
+	}
+	// Pending tool approvals are in-memory continuations. Discard the exact
+	// continuation before marking the persisted child task cancelled.
+	s.runtime.RejectPendingToolTask(taskID)
+	return s.history.CancelAwaitingApproval(taskID) == nil
 }

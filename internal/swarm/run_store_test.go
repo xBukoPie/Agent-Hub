@@ -1,0 +1,303 @@
+package swarm
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/xBukoPie/Agent-Hub/internal/agentruntime"
+)
+
+func TestRunStorePersistsAndRecoversInterruptedRuns(t *testing.T) {
+	store, err := OpenRunStore(filepath.Join(t.TempDir(), "runs.json"))
+	if err != nil { t.Fatal(err) }
+	now := time.Now().UTC()
+	definition := testDefinition("recover", []Task{{ID:"a", Title:"A", AgentID:"worker", Prompt:"Do A."}})
+	run := Run{
+		ID:"r0123456789abcdef0123456789abcdef", DefinitionID:definition.ID,
+		DefinitionName:definition.Name, Definition:definition, Status:"running",
+		CurrentNodeID:"a", Nodes:[]RunNode{{TaskID:"a", Status:"running", ChildTaskID:"swarm-r0123456789abcdef0123456789abcdef-a"}},
+		CreatedAt:now, UpdatedAt:now, StartedAt:now,
+	}
+	if err := store.Create(run); err != nil { t.Fatal(err) }
+	if err := store.RecoverInterrupted(); err != nil { t.Fatal(err) }
+	got, err := store.Get(run.ID)
+	if err != nil { t.Fatal(err) }
+	if got.Status != "interrupted" || got.Nodes[0].Status != "interrupted" {
+		t.Fatalf("active run was not recovered as interrupted: %#v", got)
+	}
+	if got.Nodes[0].ChildTaskID != run.Nodes[0].ChildTaskID {
+		t.Fatal("recovery changed the child task reference")
+	}
+}
+
+func TestRunStoreRejectsUnknownFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runs.json")
+	if err := os.WriteFile(path, []byte(`{"schemaVersion":1,"runs":[],"unexpected":true}`), 0o600); err != nil { t.Fatal(err) }
+	store, err := OpenRunStore(path)
+	if err == nil || store != nil { t.Fatal("expected unknown run-store field to be rejected") }
+}
+
+type testProfileRepository struct { items map[string]agentruntime.AgentProfile }
+
+func (p *testProfileRepository) Get(id string) (agentruntime.AgentProfile, error) {
+	profile, ok := p.items[id]
+	if !ok { return agentruntime.AgentProfile{}, errors.New("profile not found") }
+	return profile, nil
+}
+
+type testTaskHistory struct {
+	mu sync.Mutex
+	items map[string]agentruntime.TaskHistoryRecord
+}
+
+func newTestTaskHistory() *testTaskHistory { return &testTaskHistory{items:make(map[string]agentruntime.TaskHistoryRecord)} }
+
+func (h *testTaskHistory) Get(id string) (agentruntime.TaskHistoryRecord, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	record, ok := h.items[id]
+	if !ok { return agentruntime.TaskHistoryRecord{}, errors.New("task history not found") }
+	return record, nil
+}
+
+func (h *testTaskHistory) put(record agentruntime.TaskHistoryRecord) {
+	h.mu.Lock()
+	h.items[record.TaskID] = record
+	h.mu.Unlock()
+}
+
+type testTaskRunner struct {
+	mu sync.Mutex
+	history *testTaskHistory
+	calls []agentruntime.ProfileTaskInput
+	sequences map[string][]agentruntime.TaskResult
+	pending map[string]bool
+	cancelSignals map[string]chan struct{}
+	blockTaskSuffix string
+	started chan string
+}
+
+func newTestTaskRunner(history *testTaskHistory) *testTaskRunner {
+	return &testTaskRunner{
+		history:history, sequences:make(map[string][]agentruntime.TaskResult),
+		pending:make(map[string]bool), cancelSignals:make(map[string]chan struct{}),
+		started:make(chan string, 4),
+	}
+}
+
+func (r *testTaskRunner) RunProfileTask(input agentruntime.ProfileTaskInput) (agentruntime.TaskResult, error) {
+	r.mu.Lock()
+	r.calls = append(r.calls, input)
+	nodeID := input.TaskID[strings.LastIndex(input.TaskID, "-")+1:]
+	var result agentruntime.TaskResult
+	if sequence := r.sequences[nodeID]; len(sequence) > 0 {
+		result = sequence[0]
+		r.sequences[nodeID] = sequence[1:]
+	} else {
+		result = agentruntime.TaskResult{Status:"generated", Output:"output-"+nodeID, ProviderID:"provider", ModelID:"model"}
+	}
+	block := r.blockTaskSuffix == nodeID
+	var signal chan struct{}
+	if block {
+		signal = make(chan struct{})
+		r.cancelSignals[input.TaskID] = signal
+	}
+	if result.Status == "approval_required" && r.pending[nodeID] {
+		r.pending[input.TaskID] = true
+	}
+	r.mu.Unlock()
+
+	if block {
+		r.started <- input.TaskID
+		<-signal
+		result = agentruntime.TaskResult{TaskID:input.TaskID, AgentID:input.AgentID, Status:"cancelled", Message:"cancelled"}
+	}
+
+	historyStatus := result.Status
+	if historyStatus == "generated" { historyStatus = "completed" }
+	r.history.put(agentruntime.TaskHistoryRecord{
+		TaskHistorySummary:agentruntime.TaskHistorySummary{
+			TaskID:input.TaskID, AgentID:input.AgentID, AgentName:"Worker",
+			ProviderID:result.ProviderID, ModelID:result.ModelID, Task:input.Task, Status:historyStatus, Message:result.Message,
+		},
+		Output:result.Output,
+	})
+	result.TaskID = input.TaskID
+	result.AgentID = input.AgentID
+	result.AgentName = "Worker"
+	return result, nil
+}
+
+func (r *testTaskRunner) CancelProfileTask(taskID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	signal := r.cancelSignals[taskID]
+	if signal == nil { return false }
+	delete(r.cancelSignals, taskID)
+	close(signal)
+	return true
+}
+
+func (r *testTaskRunner) HasPendingToolApproval(taskID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pending[taskID]
+}
+
+func (r *testTaskRunner) setPending(nodeID string, pending bool) {
+	r.mu.Lock()
+	r.pending[nodeID] = pending
+	r.mu.Unlock()
+}
+
+func (r *testTaskRunner) callSnapshot() []agentruntime.ProfileTaskInput {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]agentruntime.ProfileTaskInput(nil), r.calls...)
+}
+
+func newTestSwarmService(t *testing.T, runner *testTaskRunner, history *testTaskHistory) *Service {
+	t.Helper()
+	dir := t.TempDir()
+	definitions, err := Open(filepath.Join(dir, "definitions.json"))
+	if err != nil { t.Fatal(err) }
+	runs, err := OpenRunStore(filepath.Join(dir, "runs.json"))
+	if err != nil { t.Fatal(err) }
+	profiles := &testProfileRepository{items:map[string]agentruntime.AgentProfile{
+		"worker":{ID:"worker", Name:"Worker", ProviderID:"provider", ModelID:"model"},
+	}}
+	return NewService(definitions, runs, profiles, runner, history)
+}
+
+func testDefinition(id string, tasks []Task) Definition {
+	return Definition{ID:id, Name:"Test Swarm", MemberIDs:[]string{"worker"}, Tasks:tasks}
+}
+
+func waitForRunStatus(t *testing.T, service *Service, runID, status string) Run {
+	t.Helper()
+	deadline := time.Now().Add(3*time.Second)
+	for time.Now().Before(deadline) {
+		run, err := service.GetSwarmRun(runID)
+		if err == nil && run.Status == status { return run }
+		time.Sleep(5*time.Millisecond)
+	}
+	run, err := service.GetSwarmRun(runID)
+	if err != nil { t.Fatal(err) }
+	t.Fatalf("run status = %q, want %q; message=%q", run.Status, status, run.Message)
+	return Run{}
+}
+
+func TestSwarmRunExecutesTopologicallyAndHandsOffOnlyDirectDependencies(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("pipeline", []Task{
+		{ID:"c", Title:"C", AgentID:"worker", Prompt:"Do C.", DependsOn:[]string{"b"}},
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Do A."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Do B.", DependsOn:[]string{"a"}},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	completed := waitForRunStatus(t, service, run.ID, "completed")
+	if len(completed.Nodes) != 3 { t.Fatalf("unexpected run nodes: %#v", completed.Nodes) }
+	calls := runner.callSnapshot()
+	if len(calls) != 3 { t.Fatalf("child calls = %d, want 3", len(calls)) }
+	wantOrder := []string{"-a", "-b", "-c"}
+	for i, suffix := range wantOrder {
+		if !strings.HasSuffix(calls[i].TaskID, suffix) { t.Fatalf("call %d task ID = %q, want suffix %q", i, calls[i].TaskID, suffix) }
+	}
+	if !strings.Contains(calls[1].Task, "output-a") { t.Fatal("dependent task did not receive its direct dependency output") }
+	if !strings.Contains(calls[2].Task, "output-b") || strings.Contains(calls[2].Task, "output-a") {
+		t.Fatal("task C should receive only direct dependency B's output")
+	}
+}
+
+func TestSwarmRunPausesForProviderConsentAndDoesNotReplayCompletedNodes(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.sequences["a"] = []agentruntime.TaskResult{
+		{Status:"approval_required", Message:"provider consent required", ProviderID:"provider", ModelID:"model"},
+		{Status:"generated", Output:"approved result", ProviderID:"provider", ModelID:"model"},
+	}
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("approval", []Task{
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Do A."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Do B.", DependsOn:[]string{"a"}},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	waitForRunStatus(t, service, run.ID, "approval_required")
+	if _, err := service.ContinueSwarmRun(run.ID, true); err != nil { t.Fatal(err) }
+	waitForRunStatus(t, service, run.ID, "completed")
+	calls := runner.callSnapshot()
+	var aCalls, bCalls int
+	for _, call := range calls {
+		if strings.HasSuffix(call.TaskID, "-a") { aCalls++ }
+		if strings.HasSuffix(call.TaskID, "-b") { bCalls++ }
+	}
+	if aCalls != 2 || bCalls != 1 { t.Fatalf("completed children were replayed or skipped: A=%d B=%d", aCalls, bCalls) }
+	if !calls[1].Consent || calls[1].ProviderID != "provider" || calls[1].ModelID != "model" {
+		t.Fatalf("provider approval retry did not pin the selected route: %#v", calls[1])
+	}
+}
+
+func TestSwarmRunWaitsForExistingToolApprovalFlow(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.sequences["a"] = []agentruntime.TaskResult{{Status:"approval_required", Message:"tool approval required", ProviderID:"provider", ModelID:"model"}}
+	runner.setPending("a", true)
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("tool-approval", []Task{{ID:"a", Title:"A", AgentID:"worker", Prompt:"Use an approved tool."}})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	paused := waitForRunStatus(t, service, run.ID, "approval_required")
+	childID := paused.Nodes[0].ChildTaskID
+	if _, err := service.ContinueSwarmRun(run.ID, true); err != nil { t.Fatal(err) }
+	time.Sleep(30*time.Millisecond)
+	if len(runner.callSnapshot()) != 1 { t.Fatal("swarm retried a child instead of waiting for the existing tool approval flow") }
+	runner.setPending("a", false)
+	record, _ := history.Get(childID)
+	record.Status = "completed"
+	record.Output = "tool-approved result"
+	history.put(record)
+	if _, err := service.ContinueSwarmRun(run.ID, false); err != nil { t.Fatal(err) }
+	waitForRunStatus(t, service, run.ID, "completed")
+	if len(runner.callSnapshot()) != 1 { t.Fatal("completed tool-approved child was executed again") }
+}
+
+func TestCancelSwarmRunCancelsActiveChildAndPreventsDownstreamTasks(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.blockTaskSuffix = "a"
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("cancel", []Task{
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Wait."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Must not run.", DependsOn:[]string{"a"}},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	<-runner.started
+	if _, err := service.CancelSwarmRun(run.ID); err != nil { t.Fatal(err) }
+	cancelled := waitForRunStatus(t, service, run.ID, "cancelled")
+	if cancelled.Nodes[1].Status != "pending" { t.Fatalf("downstream node unexpectedly started: %#v", cancelled.Nodes[1]) }
+	if len(runner.callSnapshot()) != 1 { t.Fatal("downstream task started after cancellation") }
+}
+
+func TestSaveSwarmDefinitionRequiresExistingProfiles(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	service := newTestSwarmService(t, runner, history)
+	definition := Definition{ID:"missing-agent", Name:"Missing", MemberIDs:[]string{"not-saved"}, Tasks:[]Task{{ID:"a", Title:"A", AgentID:"not-saved", Prompt:"Do work."}}}
+	if _, err := service.SaveSwarmDefinition(definition); err == nil {
+		t.Fatal("expected missing profile to be rejected")
+	}
+}
