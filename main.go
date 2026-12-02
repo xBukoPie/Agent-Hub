@@ -8,8 +8,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/xBukoPie/Agent-Hub/internal/appservice"
 	"github.com/xBukoPie/Agent-Hub/internal/agentruntime"
+	"github.com/xBukoPie/Agent-Hub/internal/appservice"
 	"github.com/xBukoPie/Agent-Hub/internal/builtintools"
 	"github.com/xBukoPie/Agent-Hub/internal/chatservice"
 	"github.com/xBukoPie/Agent-Hub/internal/config"
