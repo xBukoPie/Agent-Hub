@@ -110,7 +110,7 @@ func ReadSkillResource(root, relativePath string) (ResourceData, error) {
 	if err != nil {
 		return ResourceData{}, err
 	}
-	if relativePath == "" || strings.ContainsAny(relativePath, "\\\\:\\x00") || strings.HasPrefix(relativePath, "/") {
+	if relativePath == "" || strings.ContainsAny(relativePath, "\\:\x00") || strings.HasPrefix(relativePath, "/") {
 		return ResourceData{}, fmt.Errorf("%w: invalid resource path", ErrUnsafeSkillPath)
 	}
 	cleaned := path.Clean(relativePath)
