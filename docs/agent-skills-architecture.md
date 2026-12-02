@@ -92,6 +92,9 @@ AgentHub/
           ...
     registry.json
     assignments.json
+    .updates/                 # staged packages, separate from installed copies
+      global/<skill-name>/
+      agents/<agent-id>/<skill-name>/
 ```
 
 The registry records installed package metadata and provenance. The assignment document records per-agent overrides and enabled agent-local skills. Skill contents remain in their own directories. Secrets and provider credentials must never be stored in skill packages or registry metadata.
