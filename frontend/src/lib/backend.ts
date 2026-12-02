@@ -466,6 +466,27 @@ export async function sendChatMessageWithAttachments(
   ) as SendMessageResult;
 }
 
+export async function sendAutoChatMessageWithAttachments(
+  requestId: string,
+  conversationId: string,
+  pinnedProviderId: string,
+  pinnedModelId: string,
+  content: string,
+  attachments: ImageAttachment[],
+  consent: boolean
+): Promise<SendMessageResult> {
+  return await Call.ByName(
+    `${chatService}.SendMessageAutoWithAttachments`,
+    requestId,
+    conversationId,
+    pinnedProviderId,
+    pinnedModelId,
+    content,
+    attachments,
+    consent
+  ) as SendMessageResult;
+}
+
 export async function sendAutoChatMessage(
   requestId: string,
   conversationId: string,
