@@ -78,3 +78,40 @@ func TestAutomaticRoutingRespectsManualExecutionPolicy(t *testing.T) {
 		t.Fatalf("automatic routing should be rejected under manual policy: %#v", result)
 	}
 }
+
+func TestSelectAutomaticToolModelRequiresExplicitToolMetadata(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[
+				{"id":"unknown-tools"},
+				{"id":"tool-capable","supported_parameters":["tools","tool_choice"],"context_length":32768}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	service := NewWithUsageLedger(
+		providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")),
+		memoryCredentials{}, nil, usageledger.New(), executionpolicy.Default(),
+	)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := service.SaveProvider(SaveProviderInput{ID:"test",Name:"Test",BaseURL:server.URL+"/v1",Enabled:true}); err != nil { t.Fatal(err) }
+
+	messages := []modelgateway.Message{{Role:modelgateway.RoleUser,Content:"Use an available tool to complete this task."}}
+	tools := []modelgateway.ToolDefinition{{
+		Type:"function",
+		Function:modelgateway.ToolFunction{Name:"read_file",Description:"Read a permitted file",Parameters:[]byte(`{"type":"object"}`)},
+	}}
+	result := SelectAutomaticToolModel(service, context.Background(), modelrouter.PreferenceBalance, messages, tools, false, "", "")
+	if result.Status != "approval_required" || result.ProviderID != "test" || result.ModelID != "tool-capable" {
+		t.Fatalf("tool routing selected unsupported/unknown model: %#v", result)
+	}
+	approved := SelectAutomaticToolModel(service, context.Background(), modelrouter.PreferenceBalance, messages, tools, true, result.ProviderID, result.ModelID)
+	if approved.Status != "selected" || approved.ProviderID != result.ProviderID || approved.ModelID != result.ModelID {
+		t.Fatalf("pinned approval did not select the exact candidate: %#v", approved)
+	}
+}

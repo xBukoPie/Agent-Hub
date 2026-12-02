@@ -96,3 +96,12 @@ recorded as explicitly unsupported. When neither metadata form exists, support
 remains unknown. The adapter's implementation of the tool-calling endpoint is
 not treated as proof that every model supports tools. These claims are marked
 provider-API-declared, not runtime-verified. No probe generation is sent.
+
+Automatic agent-tool model preflight is exposed separately from generation.
+It ranks only models whose provider model catalog explicitly declares native
+tool-calling support. Unknown capability metadata is excluded; the fact that
+an adapter implements the tool-calling protocol is not sufficient evidence.
+Preflight sends catalog metadata requests only, not inference probes. The
+selected candidate is returned for the task runtime to pin for all tool-loop
+turns. Paid or unknown-priced candidates require explicit approval for that
+exact provider/model before task content is sent.
