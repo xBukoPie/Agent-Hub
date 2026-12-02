@@ -142,6 +142,15 @@ func (s *ProfileTaskService) HasPendingToolApproval(taskID string) bool {
 	return s != nil && s.runtime != nil && s.runtime.HasPendingToolApproval(taskID)
 }
 
+// GetPendingToolApproval supports approval UI for tasks started by a swarm.
+// It never exposes the backend-only approval token.
+func (s *ProfileTaskService) GetPendingToolApproval(taskID string) (PendingToolApproval, bool) {
+	if s == nil || s.runtime == nil {
+		return PendingToolApproval{}, false
+	}
+	return s.runtime.GetPendingToolApproval(taskID)
+}
+
 func (s *ProfileTaskService) CancelProfileTask(taskID string) bool {
 	if s == nil || s.runtime == nil || s.history == nil {
 		return false

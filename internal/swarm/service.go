@@ -304,6 +304,11 @@ func (s *Service) execute(runID string, approveProvider bool) {
 					s.failRun(runID, "Could not read the paused child task history: "+historyErr.Error())
 					return
 				}
+				if record.Status == "running" {
+					// An external tool-approval continuation may currently be
+					// executing. Keep the parent paused until it is finalized.
+					return
+				}
 				if record.Status == "approval_required" {
 					if s.tasks.HasPendingToolApproval(node.ChildTaskID) || !approveProvider {
 						return
@@ -316,22 +321,28 @@ func (s *Service) execute(runID string, approveProvider bool) {
 					})
 					approveProvider = false
 					if runErr != nil {
-						s.finishChild(runID, node.TaskID, "failed", runErr.Error(), result)
+						if s.finishChild(runID, node.TaskID, "failed", runErr.Error(), result) != nil {
+							return
+						}
 						return
 					}
 					status := resultNodeStatus(result.Status)
-					s.finishChild(runID, node.TaskID, status, result.Message, result)
+					if s.finishChild(runID, node.TaskID, status, result.Message, result) != nil {
+						return
+					}
 					if status != "completed" {
 						return
 					}
 					continue
 				}
 				status := historyNodeStatus(record.Status)
-				s.finishChild(runID, node.TaskID, status, record.Message, agentruntime.TaskResult{
+				if s.finishChild(runID, node.TaskID, status, record.Message, agentruntime.TaskResult{
 					TaskID: record.TaskID, AgentID: record.AgentID, AgentName: record.AgentName,
 					ProviderID: record.ProviderID, ModelID: record.ModelID, Status: record.Status,
 					Message: record.Message, Output: record.Output, PartialOutput: record.PartialOutput,
-				})
+				}) != nil {
+					return
+				}
 				if status != "completed" {
 					return
 				}
@@ -360,17 +371,17 @@ func (s *Service) execute(runID string, approveProvider bool) {
 
 		profile, profileErr := s.profiles.Get(next.AgentID)
 		if profileErr != nil {
-			s.finishChild(runID, next.ID, "failed", "Assigned agent profile is no longer available: "+profileErr.Error(), agentruntime.TaskResult{})
+			_ = s.finishChild(runID, next.ID, "failed", "Assigned agent profile is no longer available: "+profileErr.Error(), agentruntime.TaskResult{})
 			return
 		}
 		prompt, promptErr := s.buildChildPrompt(run, *next)
 		if promptErr != nil {
-			s.finishChild(runID, next.ID, "failed", promptErr.Error(), agentruntime.TaskResult{})
+			_ = s.finishChild(runID, next.ID, "failed", promptErr.Error(), agentruntime.TaskResult{})
 			return
 		}
 		childID := childTaskID(run.ID, next.ID)
 		if len(childID) > 128 {
-			s.finishChild(runID, next.ID, "failed", "Generated child task ID exceeds the task-history limit.", agentruntime.TaskResult{})
+			_ = s.finishChild(runID, next.ID, "failed", "Generated child task ID exceeds the task-history limit.", agentruntime.TaskResult{})
 			return
 		}
 		if err := s.mutateRun(runID, func(current *Run) {
@@ -421,11 +432,13 @@ func (s *Service) execute(runID string, approveProvider bool) {
 		s.mu.Unlock()
 
 		if runErr != nil {
-			s.finishChild(runID, next.ID, "failed", runErr.Error(), result)
+			_ = s.finishChild(runID, next.ID, "failed", runErr.Error(), result)
 			return
 		}
 		status := resultNodeStatus(result.Status)
-		s.finishChild(runID, next.ID, status, result.Message, result)
+		if s.finishChild(runID, next.ID, status, result.Message, result) != nil {
+			return
+		}
 		if status != "completed" {
 			return
 		}
@@ -468,8 +481,8 @@ func (s *Service) buildChildPrompt(run Run, task Task) (string, error) {
 	return prompt, nil
 }
 
-func (s *Service) finishChild(runID, nodeID, status, message string, result agentruntime.TaskResult) {
-	_ = s.mutateRun(runID, func(run *Run) {
+func (s *Service) finishChild(runID, nodeID, status, message string, result agentruntime.TaskResult) error {
+	return s.mutateRun(runID, func(run *Run) {
 		if terminalRunStatus(run.Status) {
 			return
 		}

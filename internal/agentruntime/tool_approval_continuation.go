@@ -349,6 +349,26 @@ func (s *Service) HasPendingToolApproval(taskID string) bool {
 	return pending != nil && !pending.busy
 }
 
+// GetPendingToolApproval exposes only the exact call details needed by the
+// approval UI. The private approval token and continuation state stay backend-only.
+func (s *Service) GetPendingToolApproval(taskID string) (PendingToolApproval, bool) {
+	if s == nil { return PendingToolApproval{}, false }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pending := s.pendingToolTasks[strings.TrimSpace(taskID)]
+	if pending == nil || pending.busy {
+		return PendingToolApproval{}, false
+	}
+	definition, ok := pending.byFunction[pending.currentCall.Function.Name]
+	if !ok {
+		return PendingToolApproval{}, false
+	}
+	return PendingToolApproval{
+		ToolID: definition.ID, ToolName: definition.Name,
+		Description: definition.Description, Arguments: pending.currentCall.Function.Arguments,
+	}, true
+}
+
 // RejectPendingToolTask discards the exact in-memory continuation. It never
 // invokes the tool handler or sends another model request.
 func (s *Service) RejectPendingToolTask(taskID string) bool {
