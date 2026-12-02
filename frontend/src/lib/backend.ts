@@ -512,8 +512,8 @@ export type TaskHistoryRecord = TaskHistorySummary & {
 
 const taskHistoryService = 'github.com/xBukoPie/Agent-Hub/internal/agentruntime.TaskHistoryService';
 
-export async function listTaskHistory(limit = 50): Promise<TaskHistorySummary[]> {
-  return await Call.ByName(`${taskHistoryService}.ListTaskHistory`, limit) as TaskHistorySummary[];
+export async function listTaskHistory(limit = 50, offset = 0): Promise<TaskHistorySummary[]> {
+  return await Call.ByName(`${taskHistoryService}.ListTaskHistory`, limit, offset) as TaskHistorySummary[];
 }
 
 export async function getTaskHistory(taskId: string): Promise<TaskHistoryRecord> {
