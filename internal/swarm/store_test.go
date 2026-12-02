@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -31,6 +32,13 @@ func TestStoreRejectsMalformedAndUnknownFields(t *testing.T) {
 }
 
 func TestStoreUsesRestrictiveFilePermissions(t *testing.T) {
+	// Windows does not expose Unix permission bits through FileMode.Perm.
+	// The store still requests 0600 when creating its temporary file, but
+	// this Unix-mode assertion is only meaningful on Unix-like platforms.
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not report Unix file permission bits")
+	}
+
 	path := filepath.Join(t.TempDir(), "swarms.json")
 	store, err := Open(path)
 	if err != nil { t.Fatal(err) }
