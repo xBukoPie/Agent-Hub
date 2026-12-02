@@ -143,6 +143,12 @@ func TestRunTaskStopsWhenToolRequiresApproval(t *testing.T) {
 		result.ToolExecutions[0].Status != "approval_required" {
 		t.Fatalf("approval gate was bypassed: %#v", result)
 	}
+	if !runtime.RejectPendingToolTask(validInput().TaskID) {
+		t.Fatal("expected the pending tool continuation to be rejectable")
+	}
+	if _, err := runtime.ResumeToolTask(validInput().TaskID); err == nil {
+		t.Fatal("a rejected tool continuation must not be resumable")
+	}
 }
 
 
