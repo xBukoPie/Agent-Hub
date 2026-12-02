@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"os"
+	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -10,9 +11,11 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/config"
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/credentialservice"
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/logging"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
 // Build the frontend first with: npm --prefix frontend run build.
@@ -40,7 +43,19 @@ func main() {
 		logger.Error("could not resolve provider configuration path", "error", err)
 		os.Exit(1)
 	}
-	providerService := providerservice.New(providerconfig.NewStore(providerConfigPath), credentials.NewSystemStore(), logger)
+	ledgerPath := filepath.Join(filepath.Dir(settingsPath), "usage.jsonl")
+	usageLedger, err := usageledger.Open(ledgerPath)
+	if err != nil {
+		logger.Error("could not open usage ledger", "error", err)
+		os.Exit(1)
+	}
+	providerService := providerservice.NewWithUsageLedger(
+		providerconfig.NewStore(providerConfigPath),
+		credentials.NewSystemStore(),
+		logger,
+		usageLedger,
+		executionpolicy.Default(),
+	)
 
 	app := application.New(application.Options{
 		Name:        "Agent Hub",
