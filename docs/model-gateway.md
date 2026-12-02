@@ -149,24 +149,23 @@ Removing a provider also requests deletion of its associated stored credential. 
 
 ### Current limitations
 
-- Only OpenAI-compatible `/models` and `/chat/completions` endpoints are supported.
-- The Models workspace supports adding, editing, enabling, disabling, removing, testing, and discovering models for configured providers.
-- Model discovery runs automatically when the provider list loads or is refreshed, and can also be refreshed per provider. The application does not continuously poll providers.
-- Provider connection status is session-local and must be tested again after restarting the application.
-- The provider form can save a credential when adding or editing. Leaving the key field blank preserves an existing key.
-- Chat is connected to provider/model selection. The OpenAI-compatible adapter supports the media/tool/streaming paths described above; Cloudflare Workers AI remains text-only and non-streaming.
+- The configured provider adapters expose OpenAI-compatible and Cloudflare Workers AI APIs; arbitrary provider-specific protocols and authentication flows are not covered by the current adapters.
+- Provider connection status and model availability test results are session-local. The application does not continuously probe providers or models in the background.
+- Provider catalogs do not reliably expose pricing, quotas, or every capability. Missing metadata remains unknown, and unknown pricing requires approval.
+- Cloudflare Workers AI currently supports text chat only. It rejects image, audio, and video attachments.
+- The OpenAI-compatible adapter supports image input and WAV/MP3 audio input, but not native video transport. Video remains local-only and cannot be submitted from Chat.
+- The workspace media library is local and workspace-wide; project-specific media ownership is not implemented.
 
 ## Deliberate non-goals
 
-This increment does not implement:
-- Provider-specific HTTP clients or API compatibility shims.
-- Provider-specific authentication flows beyond bearer API keys.
-- Credential-entry UI in the Models workspace.
-- Provider connection tests, availability probes, quotas, or pricing discovery.
-- Provider-specific image/audio/video transports beyond the implemented OpenAI-compatible image and WAV/MP3 audio payloads.
-- Wails service registration for model discovery/generation or changes to the Models UI. The separate credential lifecycle service is registered.
+The current implementation does not provide:
+- A universal provider protocol or automatic compatibility shim for arbitrary APIs.
+- Provider-specific OAuth/device-login flows beyond the credentials supported by the current adapters.
+- Continuous background inference probes, quota polling, or guaranteed preflight cost estimates.
+- Native video transport, frame extraction, transcoding, or AI video analysis.
+- Project-specific media asset ownership or cloud media synchronization.
 
-Those features should be introduced behind these contracts when a concrete provider adapter is selected. Credentials must not be placed in the ordinary settings JSON or logged.
+Credentials must not be placed in ordinary settings JSON or logged.
 
 ## Verification
 
