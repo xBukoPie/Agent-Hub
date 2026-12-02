@@ -139,6 +139,14 @@
     return (providerModelsById[providerId] ?? []).filter(modelMatchesFilters);
   }
 
+  function formatUnitTotals(values: Record<string, number> | null | undefined): string {
+    if (!values) return '—';
+    const entries = Object.entries(values);
+    return entries.length
+      ? entries.map(([unit, amount]) => amount.toLocaleString() + ' ' + unit).join(', ')
+      : '—';
+  }
+
   async function loadBackendState() {
     try {
       const [health, appearance, policy] = await Promise.all([getHealth(), getAppearance(), getExecutionPolicy()]);
@@ -920,7 +928,12 @@
               <div><span>REQUESTS</span><strong>{usageOverview.totals.requests.toLocaleString()}</strong></div>
               <div><span>INPUT TOKENS</span><strong>{usageOverview.totals.inputTokens.toLocaleString()}</strong></div>
               <div><span>OUTPUT TOKENS</span><strong>{usageOverview.totals.outputTokens.toLocaleString()}</strong></div>
-              <div><span>GENERATED IMAGES</span><strong>{usageOverview.totals.images.toLocaleString()}</strong></div>
+              <div><span>IMAGE OPERATIONS</span><strong>{usageOverview.totals.images.toLocaleString()}</strong></div>
+              <div><span>AUDIO SECONDS</span><strong>{usageOverview.totals.audioSeconds.toLocaleString()}</strong></div>
+              <div><span>VIDEO SECONDS</span><strong>{usageOverview.totals.videoSeconds.toLocaleString()}</strong></div>
+              <div><span>COMPUTE SECONDS</span><strong>{(usageOverview.totals.computeMillis / 1000).toLocaleString()}</strong></div>
+              <div><span>PROVIDER CREDITS</span><strong>{formatUnitTotals(usageOverview.totals.credits)}</strong></div>
+              <div><span>REPORTED COST</span><strong>{formatUnitTotals(usageOverview.totals.costs)}</strong></div>
             </div>
             <div class="timeline-card">
               <div class="section-toolbar"><span>RECENT RECORDED OPERATIONS</span><span class="sample-label">{usageOverview.recentRecords.length} RECORDS SHOWN</span></div>
