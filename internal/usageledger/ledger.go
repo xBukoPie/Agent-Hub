@@ -97,10 +97,77 @@ type Ledger struct {
 	mu sync.RWMutex
 	records []Record
 	ids map[string]struct{}
+	file *os.File
+	writeErr error
+	closed bool
 }
 
 func New() *Ledger {
 	return &Ledger{ids: make(map[string]struct{})}
+}
+
+// Open loads an append-only JSON Lines ledger and keeps the file open for
+// durable appends. A malformed line fails closed instead of silently dropping
+// historical usage.
+func Open(path string) (*Ledger, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("%w: file path is required", ErrInvalidRecord)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	ledger := New()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 4*1024*1024)
+	line := 0
+	for scanner.Scan() {
+		line++
+		var record Record
+		if err := json.Unmarshal(scanner.Bytes(), &record); err != nil {
+			file.Close()
+			return nil, fmt.Errorf("decode usage ledger line %d: %w", line, err)
+		}
+		if err := record.Validate(); err != nil {
+			file.Close()
+			return nil, fmt.Errorf("validate usage ledger line %d: %w", line, err)
+		}
+		if _, exists := ledger.ids[record.ID]; exists {
+			file.Close()
+			return nil, fmt.Errorf("duplicate usage ledger ID on line %d: %s", line, record.ID)
+		}
+		ledger.records = append(ledger.records, record)
+		ledger.ids[record.ID] = struct{}{}
+	}
+	if err := scanner.Err(); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if _, err := file.Seek(0, io.SeekEnd); err != nil {
+		file.Close()
+		return nil, err
+	}
+	ledger.file = file
+	return ledger, nil
+}
+
+// Close flushes and closes the persistent ledger. In-memory ledgers may also
+// be closed to prevent further writes.
+func (l *Ledger) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return nil
+	}
+	l.closed = true
+	if l.file == nil {
+		return nil
+	}
+	if err := l.file.Sync(); err != nil {
+		l.file.Close()
+		return err
+	}
+	return l.file.Close()
 }
 
 func (l *Ledger) Append(record Record) error {
@@ -109,6 +176,12 @@ func (l *Ledger) Append(record Record) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.closed {
+		return ErrClosed
+	}
+	if l.writeErr != nil {
+		return l.writeErr
+	}
 	if l.ids == nil {
 		l.ids = make(map[string]struct{})
 	}
@@ -116,6 +189,21 @@ func (l *Ledger) Append(record Record) error {
 		return ErrDuplicateID
 	}
 	record.Cost = cloneCost(record.Cost)
+	if l.file != nil {
+		encoded, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		encoded = append(encoded, '\\n')
+		if _, err := l.file.Write(encoded); err != nil {
+			l.writeErr = err
+			return err
+		}
+		if err := l.file.Sync(); err != nil {
+			l.writeErr = err
+			return err
+		}
+	}
 	l.records = append(l.records, record)
 	l.ids[record.ID] = struct{}{}
 	return nil
