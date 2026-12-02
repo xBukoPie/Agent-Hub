@@ -161,6 +161,8 @@
   let agentTaskResult: AgentTaskResult | null = null;
   let agentTaskError = '';
   let agentTaskHistory: TaskHistorySummary[] = [];
+  let agentTaskHistoryOffset = 0;
+  let agentTaskHistoryHasMore = false;
   let agentTaskHistoryLoading = false;
   let agentTaskHistoryError = '';
   let selectedTaskHistory: TaskHistoryRecord | null = null;
@@ -483,12 +485,16 @@
     }
   }
 
-  async function loadTaskHistory() {
-    if (!backendAvailable) return;
+  async function loadTaskHistory(reset = true) {
+    if (!backendAvailable || agentTaskHistoryLoading) return;
     agentTaskHistoryLoading = true;
     agentTaskHistoryError = '';
+    const offset = reset ? 0 : agentTaskHistoryOffset;
     try {
-      agentTaskHistory = await listTaskHistory(50);
+      const page = await listTaskHistory(50, offset);
+      agentTaskHistory = reset ? page : [...agentTaskHistory, ...page];
+      agentTaskHistoryOffset = offset + page.length;
+      agentTaskHistoryHasMore = page.length === 50;
     } catch (error) {
       agentTaskHistoryError = error instanceof Error ? error.message : 'Could not load task history.';
     } finally {
@@ -1531,6 +1537,7 @@
                   </article>
                 {/each}
               </div>
+              {#if agentTaskHistoryHasMore}<button class="subtle-button task-history-load-more" disabled={agentTaskHistoryLoading} onclick={() => void loadTaskHistory(false)}>{agentTaskHistoryLoading ? 'Loading…' : 'Load older tasks'}</button>{/if}
             {/if}
             {#if selectedTaskHistory}
               <div class="task-history-detail">
