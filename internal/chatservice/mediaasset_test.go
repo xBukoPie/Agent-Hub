@@ -65,6 +65,17 @@ func TestMediaAssetOperationsFailWhenStoreIsNotInjected(t *testing.T) {
 	}
 }
 
+func TestAudioAttachmentCountIsLimitedByBackend(t *testing.T) {
+	service := &Service{}
+	references := make([]conversationstore.MediaAssetReference, 5)
+	for index := range references {
+		references[index].ID = "0123456789abcdef0123456789abcdef"
+	}
+	if _, err := service.toGatewayAudioAttachments(references); err == nil {
+		t.Fatal("expected backend to reject more than four audio attachments")
+	}
+}
+
 func TestGetMediaAssetContentReturnsOriginalBytesForPlayback(t *testing.T) {
 	store, err := mediaasset.Open(filepath.Join(t.TempDir(), "media-assets"), 1024)
 	if err != nil {
