@@ -72,10 +72,10 @@ func (s *Store) LoadRegistry() (Registry, error) {
 }
 
 func (s *Store) loadRegistry() (Registry, error) {
-	doc := Registry{SchemaVersion: RegistrySchemaVersion, Skills: []InstalledSkill{}}
+	doc := Registry{}
 	if err := readJSONDocument(s.RegistryPath(), &doc); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return doc, nil
+			return Registry{SchemaVersion: RegistrySchemaVersion, Skills: []InstalledSkill{}}, nil
 		}
 		return Registry{}, fmt.Errorf("load skill registry: %w", err)
 	}
@@ -134,10 +134,10 @@ func (s *Store) LoadAssignments() ([]AgentAssignments, error) {
 }
 
 func (s *Store) loadAssignments() ([]AgentAssignments, error) {
-	doc := assignmentsDocument{SchemaVersion: AssignmentsSchemaVersion, Assignments: []AgentAssignments{}}
+	doc := assignmentsDocument{}
 	if err := readJSONDocument(s.AssignmentsPath(), &doc); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return doc.Assignments, nil
+			return []AgentAssignments{}, nil
 		}
 		return nil, fmt.Errorf("load skill assignments: %w", err)
 	}
