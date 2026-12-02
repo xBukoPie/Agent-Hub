@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -465,5 +466,5 @@ func readSkillPackageFiles(root string) (map[string][]byte, error) {
 }
 
 func reflectMetadataEqual(left, right skills.Metadata) bool {
-	return fmt.Sprintf("%#v", left) == fmt.Sprintf("%#v", right)
+	return reflect.DeepEqual(left, right)
 }
