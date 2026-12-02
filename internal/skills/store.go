@@ -124,6 +124,14 @@ func validateRegistry(doc Registry) error {
 		if strings.TrimSpace(skill.Root) == "" {
 			return fmt.Errorf("%w: skill %q has no package root", ErrInvalidRegistry, skill.Metadata.Name)
 		}
+		if pending := skill.PendingUpdate; pending != nil {
+			if err := pending.Metadata.Validate(skill.Metadata.Name); err != nil {
+				return fmt.Errorf("%w: invalid staged update for %q: %v", ErrInvalidRegistry, skill.Metadata.Name, err)
+			}
+			if len(pending.Checksum) != 64 || strings.TrimSpace(pending.Revision) == "" || pending.StagedAt.IsZero() {
+				return fmt.Errorf("%w: incomplete staged update for %q", ErrInvalidRegistry, skill.Metadata.Name)
+			}
+		}
 		key := string(skill.Scope) + "\x00" + skill.AgentID + "\x00" + skill.Metadata.Name
 		if _, exists := seen[key]; exists {
 			return fmt.Errorf("%w: duplicate installed skill %q", ErrInvalidRegistry, skill.Metadata.Name)
