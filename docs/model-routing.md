@@ -13,8 +13,8 @@ may store an override; an empty override means inherit the global default.
 3. Rank only the eligible candidates using the selected preference.
 4. Execute the top candidate through the normal provider service, preserving
    consent, budget, and usage checks.
-5. If a request fails, fallback may only consider remaining candidates that
-   still satisfy the original requirements and policy.
+5. Future fallback may consider only remaining candidates that still satisfy
+   the original requirements and policy; automatic fallback is not implemented yet.
 
 Provider identity is not a ranking preference. Any connected provider can
 supply a candidate.
@@ -49,6 +49,11 @@ automatic path asks for approval before using them. When trusted metadata marks
 a model as free, the usage estimate records zero model cost. Provider data
 handling and the configured execution policy can still require approval.
 
-Manual provider/model selection remains available. Automatic routing currently
-chooses one candidate per request; automatic fallback after a generation error,
-persistent catalog caching, and trusted benchmark ingestion remain future work.
+Manual provider/model selection remains available. Approval retries are pinned to
+the exact provider/model shown to the user, and the candidate is rediscovered
+before execution so current capability and pricing metadata are rechecked.
+Automatic routing currently chooses one candidate per request; automatic
+fallback after a generation error, persistent catalog caching, and trusted
+benchmark ingestion remain future work. The current OpenAI-compatible and
+Cloudflare model-list adapters report pricing as unknown, so they require
+approval rather than being assumed free.
