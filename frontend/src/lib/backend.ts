@@ -156,6 +156,10 @@ export async function applyStagedSkillUpdate(agentId: string, scope: SkillScope,
 export async function discardStagedSkillUpdate(agentId: string, scope: SkillScope, skillName: string): Promise<void> {
   await Call.ByName(`${skillService}.DiscardStagedSkillUpdate`, agentId, scope, skillName);
 }
+
+export async function uninstallSkill(agentId: string, scope: SkillScope, skillName: string): Promise<void> {
+  await Call.ByName(`${skillService}.UninstallSkill`, agentId, scope, skillName);
+}
 export async function installSkillFromDirectory(sourcePath: string, scope: SkillScope, agentId: string): Promise<InstalledSkill> {
   return await Call.ByName(`${skillService}.InstallSkillFromDirectory`, sourcePath, scope, agentId) as InstalledSkill;
 }
