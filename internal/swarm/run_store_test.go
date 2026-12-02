@@ -149,6 +149,18 @@ func (r *testTaskRunner) HasPendingToolApproval(taskID string) bool {
 	return r.pending[taskID]
 }
 
+func (r *testTaskRunner) GetPendingToolApproval(taskID string) (agentruntime.PendingToolApproval, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.pending[taskID] {
+		return agentruntime.PendingToolApproval{}, false
+	}
+	return agentruntime.PendingToolApproval{
+		ToolID: "test.tool", ToolName: "Test tool",
+		Description: "Test approval details", Arguments: "{}",
+	}, true
+}
+
 func (r *testTaskRunner) setPending(nodeID string, pending bool) {
 	r.mu.Lock()
 	r.pending[nodeID] = pending
