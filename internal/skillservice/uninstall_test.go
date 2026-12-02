@@ -19,7 +19,7 @@ func TestUninstallGlobalSkillPreservesAgentLocalCopiesAndCleansGlobalOverrides(t
 	if _, err := service.SetGlobalSkillEnabled("agent-b", "research", true); err != nil { t.Fatal(err) }
 	if _, err := service.SetAgentSkillEnabled("agent-a", "research", false); err != nil { t.Fatal(err) }
 
-	if err := service.UninstallSkill("agent-a", skills.ScopeGlobal, "research"); err != nil { t.Fatal(err) }
+	if err := service.UninstallSkill("", skills.ScopeGlobal, "research"); err != nil { t.Fatal(err) }
 	if _, err := os.Stat(filepath.Join(root, "global", "research")); !os.IsNotExist(err) {
 		t.Fatalf("global package should be removed, stat error: %v", err)
 	}
