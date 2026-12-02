@@ -112,18 +112,15 @@ func reconcileRegistry(existing skills.Registry, discovered []skills.InstalledSk
 	next := make([]skills.InstalledSkill, 0, len(discovered))
 	for _, item := range discovered {
 		if old, ok := previous[skillIdentity(item)]; ok && old.Root == item.Root {
+			// A block decision remains fail-closed even if package metadata changes.
+			if old.Trust == skills.TrustBlocked {
+				item.Trust = skills.TrustBlocked
+			}
 			if reflect.DeepEqual(old.Metadata, item.Metadata) {
 				// Keep review state only when a checksum was recorded. Activation
 				// re-hashes the complete package before returning instructions.
-				switch old.Trust {
-				case skills.TrustBlocked:
-					item.Trust = skills.TrustBlocked
-				case skills.TrustReviewed:
-					if old.Checksum != "" {
-						item.Trust = skills.TrustReviewed
-					} else {
-						item.Checksum = ""
-					}
+				if old.Trust == skills.TrustReviewed && old.Checksum != "" {
+					item.Trust = skills.TrustReviewed
 				}
 				item.Source = old.Source
 				item.Version = old.Version
