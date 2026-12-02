@@ -76,6 +76,8 @@
   let chatMessages: ConversationMessage[] = [];
   let chatBusy = false;
   let activeChatRequestId = '';
+  let chatTranscript: HTMLDivElement | undefined;
+  let chatStreamStarted = false;
   let chatError = '';
   let composer = '';
   let notice = '';
@@ -482,6 +484,8 @@
     const unsubscribe = Events.On('chat:stream', (event) => {
       const payload = event.data as { requestId?: string; chunk?: string };
       if (!payload.requestId || payload.requestId !== activeChatRequestId || !payload.chunk) return;
+      chatStreamStarted = true;
+      const stickToBottom = !chatTranscript || chatTranscript.scrollHeight - chatTranscript.scrollTop - chatTranscript.clientHeight < 80;
       const messageId = 'stream-' + payload.requestId;
       const existing = chatMessages.find((message) => message.id === messageId);
       if (existing) {
@@ -498,6 +502,11 @@
           modelId: selectedModelId,
           streaming: true
         }];
+      }
+      if (stickToBottom) {
+        void tick().then(() => {
+          if (chatTranscript) chatTranscript.scrollTop = chatTranscript.scrollHeight;
+        });
       }
     });
     void loadBackendState();
@@ -608,6 +617,7 @@
       return;
     }
     chatBusy = true;
+    chatStreamStarted = false;
     chatError = '';
     const requestId = crypto.randomUUID();
     activeChatRequestId = requestId;
@@ -663,6 +673,7 @@
       chatError = error instanceof Error ? error.message : 'The chat request failed.';
     } finally {
       chatBusy = false;
+      chatStreamStarted = false;
       activeChatRequestId = '';
     }
   }
@@ -838,7 +849,7 @@
             </div>
 
             {#if chatMessages.length}
-              <div class="chat-transcript" aria-live="polite">
+              <div class="chat-transcript" bind:this={chatTranscript} aria-live="polite">
                 {#each chatMessages as message}
                   <article class:assistant-message={message.role === 'assistant'} class:user-message={message.role === 'user'} class="chat-message">
                     <span>{message.role === 'assistant' ? 'AGENT HUB' : 'YOU'}</span>
@@ -846,7 +857,7 @@
                     {#if message.streaming}<small>STREAMING RESPONSE</small>{:else if message.incomplete}<small>INCOMPLETE · This response was not saved to conversation history</small>{:else if message.role === 'assistant' && (message.inputTokens || message.outputTokens)}<small>{message.inputTokens ?? 0} input · {message.outputTokens ?? 0} output tokens</small>{/if}
                   </article>
                 {/each}
-                {#if chatBusy}<div class="chat-pending">Generating response…</div>{/if}
+                {#if chatBusy}<div class="chat-pending">{chatStreamStarted ? 'Receiving live response…' : 'Generating response…'}</div>{/if}
               </div>
             {:else}
               <div class="prompt-area">
