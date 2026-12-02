@@ -149,7 +149,12 @@
       compactMode = appearance.compactMode;
       showHints = appearance.showHints;
       reduceMotion = appearance.reduceMotion;
-      executionPolicy = { ...policy, budgetWindow: policy.budgetWindow || 'monthly' };
+      executionPolicy = {
+        ...policy,
+        budgetWindow: policy.budgetWindow || 'monthly',
+        maxRequests: policy.maxRequests ?? 0,
+        maxTokens: policy.maxTokens ?? 0
+      };
       usageWindow = executionPolicy.budgetWindow;
       await Promise.all([loadProviders(), loadUsageOverview(usageWindow)]);
     } catch {
