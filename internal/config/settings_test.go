@@ -73,3 +73,25 @@ func TestLoadRejectsFutureSchema(t *testing.T) {
 		t.Fatal("Load() expected an error for a future schema")
 	}
 }
+
+
+func TestLoadMigratesSettingsWithoutExecutionPolicy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("{\"schemaVersion\":1,\"appearance\":{\"showHints\":false}}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewStore(path).Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got.SchemaVersion != CurrentSchemaVersion {
+		t.Fatalf("schema version = %d, want %d", got.SchemaVersion, CurrentSchemaVersion)
+	}
+	if got.ExecutionPolicy.Mode != executionpolicy.ModeAutomatic ||
+		got.ExecutionPolicy.BudgetWindow != executionpolicy.WindowMonthly {
+		t.Fatalf("migrated execution policy = %#v", got.ExecutionPolicy)
+	}
+	if got.Appearance.ShowHints {
+		t.Fatal("existing appearance preference was not preserved")
+	}
+}
