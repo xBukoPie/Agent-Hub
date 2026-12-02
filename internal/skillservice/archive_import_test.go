@@ -51,7 +51,7 @@ func TestImportSkillFromZIPRegistersUnreviewedPackage(t *testing.T) {
 		if err != nil { return err }
 		data, err := os.ReadFile(path)
 		if err != nil { return err }
-		entries["zip-skill/"+filepath.ToSlash(relative)] = string(data)
+		entries["repository-main/"+filepath.ToSlash(relative)] = string(data)
 		return nil
 	})
 	if err != nil { t.Fatal(err) }
