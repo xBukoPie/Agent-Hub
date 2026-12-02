@@ -18,13 +18,15 @@ The initial runtime explicitly tells the model that no tools are available. It m
 
 - Agent profiles are persisted locally as versioned JSON records. The Agents page can create, edit, list, and delete profiles, then launch a task by saved profile ID. The backend resolves identity, instructions, and skill assignments from the stored profile; callers cannot replace those fields. Provider/model overrides are optional, and the saved preference is used when an override is omitted.
 - One task maps to one provider/model generation. No planning loop, tool calls, retries, automatic model selection, or agent delegation exists yet.
-- Task results are returned to the caller and are not yet persisted as a task-history database. The Agents page displays live stream chunks and the final/partial result for the current run only.
+- Task history is persisted in a separate local SQLite database (`agent-tasks.db`) beside application settings. Records copy the task text, agent identity, provider/model, status, result or partial output, token counts, activated-skill provenance, and lifecycle timestamps/events. History is independent of profile storage, so profile edits/deletion do not remove past runs.
+- The Agents page lists recent task history, opens full task details and lifecycle events, and supports explicit per-record deletion. History reads do not contact providers. The store is protected with restrictive local file permissions and caps history at 1,000 records; users must delete older records before another task can be started at the limit.
+- A task is recorded before runtime execution. Provider `generated` maps to `completed`; provider approval, blocked, and cancelled statuses remain distinct; other runtime/provider failures map to `failed`. Tasks still marked running after an unclean app shutdown are marked `interrupted` on the next startup; no provider request is resumed automatically.
+- An approval-required task can be retried once with consent using the same task ID. This appends lifecycle events to the original record instead of creating a duplicate.
 - The runtime does not infer or select skills. Callers must explicitly select skill names.
 - The runtime has no independent permission system. Provider usage and consent controls remain enforced by the provider service; no tools are exposed.
 
 ## Next increments
 
-1. Add persistent task history and lifecycle state, including cancellation and failure traces. Preserve task records independently of profile edits/deletion.
-2. Add a typed tool registry with independent per-agent permissions, approvals, and execution-policy enforcement.
-3. Add bounded plan/execute/observe loops after tool authorization and audit records are complete.
-4. Add multi-agent delegation only after individual agents and tool execution are reliable.
+1. Add a typed tool registry with independent per-agent permissions, approvals, and execution-policy enforcement.
+2. Add bounded plan/execute/observe loops after tool authorization and audit records are complete.
+3. Add multi-agent delegation only after individual agents and tool execution are reliable.
