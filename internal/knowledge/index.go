@@ -56,6 +56,7 @@ type indexRecord struct {
 
 type existingIndexRecord struct {
 	hash string
+	schemaVersion int
 }
 
 func (s *Service) IndexProjectVault(projectID, vaultID string) (IndexResult, error) {
@@ -115,12 +116,12 @@ func prepareIndexSnapshot(root string, scopes []string) ([]indexRecord, IndexRes
 
 func (s *AssociationStore) applyIndexSnapshot(projectID, vaultID string, records []indexRecord, result *IndexResult) error {
 	existing := make(map[string]existingIndexRecord)
-	rows, err := s.db.Query("SELECT relative_path,content_hash FROM knowledge_index_files WHERE project_id=? AND vault_id=?", projectID, vaultID)
+	rows, err := s.db.Query("SELECT relative_path,content_hash,schema_version FROM knowledge_index_files WHERE project_id=? AND vault_id=?", projectID, vaultID)
 	if err != nil { return fmt.Errorf("read existing Knowledge index: %w", err) }
 	for rows.Next() {
 		var path string
 		var item existingIndexRecord
-		if err := rows.Scan(&path, &item.hash); err != nil { _ = rows.Close(); return err }
+		if err := rows.Scan(&path, &item.hash, &item.schemaVersion); err != nil { _ = rows.Close(); return err }
 		existing[path] = item
 	}
 	if err := rows.Err(); err != nil { _ = rows.Close(); return err }
@@ -133,7 +134,7 @@ func (s *AssociationStore) applyIndexSnapshot(projectID, vaultID string, records
 		record := &records[i]
 		seen[record.path] = struct{}{}
 		old, found := existing[record.path]
-		if found && old.hash == record.hash { result.Unchanged++; continue }
+		if found && old.hash == record.hash && old.schemaVersion == IndexSchemaVersion { result.Unchanged++; continue }
 		record.changed = true
 		if found { result.Updated++ } else { result.Added++ }
 	}
