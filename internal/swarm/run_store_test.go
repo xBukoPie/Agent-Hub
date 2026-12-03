@@ -716,7 +716,7 @@ func retentionTestRun(index int, status string, created time.Time) Run {
 	return Run{
 		ID: "r" + fmt.Sprintf("%032x", index), DefinitionID: definition.ID,
 		DefinitionName: definition.Name, Definition: definition, Status: status,
-		Nodes: []RunNode{{TaskID:"a", Status:"completed"}},
+		Nodes: []RunNode{{TaskID:"a", Status:status}},
 		CreatedAt: created, UpdatedAt: created, StartedAt: created,
 	}
 }
@@ -753,8 +753,8 @@ func TestRunStoreAutomaticRetentionPrunesOldestTerminalRunsOnlyAtCapacity(t *tes
 	if err := store.Create(retentionTestRun(maxStoredRuns, "running", time.Now().UTC())); err != nil { t.Fatalf("automatic retention did not make room: %v", err) }
 	runs, err := store.List(maxStoredRuns)
 	if err != nil { t.Fatal(err) }
-	if len(runs) != DefaultRetainedTerminalRuns+1 {
-		t.Fatalf("stored runs after retention = %d, want %d", len(runs), DefaultRetainedTerminalRuns+1)
+	if len(runs) != 6 {
+		t.Fatalf("stored runs after retention = %d, want 6 (five retained terminal runs plus the new run)", len(runs))
 	}
 	for _, run := range runs {
 		if run.ID == retentionTestRun(0, "completed", base).ID {
@@ -836,4 +836,27 @@ func TestDeleteSwarmRunPreservesChildTaskHistoryAndRejectsActiveExecution(t *tes
 	child, err := history.Get(run.Nodes[0].ChildTaskID)
 	if err != nil { t.Fatalf("parent deletion removed child task history: %v", err) }
 	if child.Output != "durable child output" { t.Fatalf("child history output changed: %q", child.Output) }
+}
+
+
+func TestRunStoreHistoryInfoWarnsAtConfiguredCapacityMilestones(t *testing.T) {
+	store, err := OpenRunStore(filepath.Join(t.TempDir(), "runs.json"))
+	if err != nil { t.Fatal(err) }
+	base := time.Now().UTC()
+	for i:=0; i<RunHistoryWarningThreshold; i++ {
+		if err := store.Create(retentionTestRun(i, "completed", base.Add(time.Duration(i)*time.Second))); err != nil { t.Fatal(err) }
+	}
+	info, err := store.HistoryInfo()
+	if err != nil { t.Fatal(err) }
+	if info.WarningLevel != "warning" || info.StoredRuns != RunHistoryWarningThreshold {
+		t.Fatalf("warning threshold info = %#v", info)
+	}
+	for i:=RunHistoryWarningThreshold; i<RunHistoryCriticalThreshold; i++ {
+		if err := store.Create(retentionTestRun(i, "completed", base.Add(time.Duration(i)*time.Second))); err != nil { t.Fatal(err) }
+	}
+	info, err = store.HistoryInfo()
+	if err != nil { t.Fatal(err) }
+	if info.WarningLevel != "critical" || info.StoredRuns != RunHistoryCriticalThreshold {
+		t.Fatalf("critical threshold info = %#v", info)
+	}
 }
