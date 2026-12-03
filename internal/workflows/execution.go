@@ -166,13 +166,19 @@ func (s *ExecutionService) execute(runID string,approveProvider bool,ctx context
 		}
 		node:=run.Nodes[index]
 		step:=run.Steps[index]
+		profile,profileErr:=s.profiles.Get(step.AgentID)
+		if profileErr!=nil{s.failRun(runID,step.ID,"Agent profile is no longer available: "+profileErr.Error());return}
+		if (profile.ProviderID=="")!=(profile.ModelID==""){s.failRun(runID,step.ID,"Agent profile must define both a provider and model, or neither for automatic routing.");return}
+		auto:=node.Auto||(profile.ProviderID==""&&profile.ModelID=="")
+		providerID,modelID:=profile.ProviderID,profile.ModelID
+		if node.ProviderID!=""&&node.ModelID!=""{providerID,modelID=node.ProviderID,node.ModelID}
 		taskID:=node.ChildTaskID
 		if taskID==""{taskID=run.ID+"-"+step.ID}
 		taskPrompt,err:=s.buildStepPrompt(run,index)
 		if err!=nil{s.failRun(runID,step.ID,err.Error());return}
 		_ = s.mutateRun(runID,func(current *Run){if terminalRunStatus(current.Status){return};n:=&current.Nodes[index];n.ChildTaskID=taskID;n.ProviderID=providerID;n.ModelID=modelID;n.Auto=auto;n.Status="running";n.Message="";if n.StartedAt.IsZero(){n.StartedAt=time.Now().UTC()};now:=time.Now().UTC();if current.StartedAt.IsZero(){current.StartedAt=now};current.Status="running";current.Message="Executing workflow step.";current.CurrentStepID=step.ID;current.UpdatedAt=now})
 		s.mu.Lock();s.activeChild[runID]=taskID;s.mu.Unlock()
-		result,runErr:=s.tasks.RunProfileTaskContext(ctx,agentruntime.ProfileTaskInput{TaskID:taskID,AgentID:step.AgentID,Task:taskPrompt,Consent:approveProvider})
+		result,runErr:=s.tasks.RunProfileTaskContext(ctx,agentruntime.ProfileTaskInput{TaskID:taskID,AgentID:step.AgentID,Task:taskPrompt,ProviderID:providerID,ModelID:modelID,Auto:auto,Consent:approveProvider})
 		s.mu.Lock();delete(s.activeChild,runID);s.mu.Unlock()
 		if ctx.Err()!=nil{return}
 		if err:=s.applyStepResult(runID,step.ID,result,runErr);err!=nil{s.failRun(runID,step.ID,err.Error());return}
@@ -216,8 +222,11 @@ func (s *ExecutionService) applyStepResult(runID,stepID string,result agentrunti
 			}
 		}
 		if node.Status!="approval_required"{node.FinishedAt=&now}
-		if node.Status=="failed"{run.Status="failed";run.Message="Workflow stopped after a failed step."}
-		if node.Status=="blocked"||node.Status=="cancelled"{run.FinishedAt=&now}
+		if result.ProviderID!=""{node.ProviderID=result.ProviderID}
+		if result.ModelID!=""{node.ModelID=result.ModelID}
+		if node.Status=="failed"{setRunFinished(run,"failed","Workflow stopped after a failed step.",now)}
+		if node.Status=="blocked"{setRunFinished(run,"blocked","Workflow stopped because a step was blocked.",now)}
+		if node.Status=="cancelled"{setRunFinished(run,"cancelled","Workflow step was cancelled.",now)}
 		run.UpdatedAt=now
 		if node.Status=="completed"{run.CurrentStepID="";run.Status="running";run.Message="Continuing to the next workflow step."}
 	})
