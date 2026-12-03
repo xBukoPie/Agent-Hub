@@ -180,7 +180,7 @@ func (s *Service) SearchProjectKnowledge(projectID, query string, limit int) (Kn
 			response.StaleEntries++
 			continue
 		}
-		excerpt := makeSearchExcerpt(string(source), terms)
+		excerpt, startLine, endLine := makeSearchExcerpt(string(source), terms)
 		if excerpt == "" {
 			continue
 		}
@@ -264,7 +264,7 @@ func makeSearchExcerpt(content string, terms []string) (string, int, int) {
 			if strings.Contains(window, term) { matches++ }
 		}
 		if matches == len(terms) {
-			bestStart, bestEnd = start, end
+			bestStart, bestEnd, bestMatches = start, end, matches
 			break
 		}
 		if matches > bestMatches {
