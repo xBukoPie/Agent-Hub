@@ -18,6 +18,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/credentialservice"
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/logging"
+	"github.com/xBukoPie/Agent-Hub/internal/knowledge"
 	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
@@ -118,6 +119,16 @@ func main() {
 		os.Exit(1)
 	}
 	vaultService := vaultservice.New(vaultStore)
+	knowledgeStore, err := knowledge.OpenAssociationStore(filepath.Join(filepath.Dir(settingsPath), "knowledge.db"))
+	if err != nil {
+		logger.Error("could not open local Knowledge database", "error", err)
+		_ = vaultStore.Close()
+		_ = projectStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	knowledgeService := knowledge.NewService(knowledgeStore, projectStore, vaultStore)
 	var app *application.App
 	profileStore := agentruntime.NewProfileStore(agentruntime.DefaultProfileStorePath(settingsPath))
 	agentProfileService := agentruntime.NewProfileService(profileStore)
@@ -223,6 +234,7 @@ func main() {
 			application.NewService(chatService),
 			application.NewService(projectService),
 			application.NewService(vaultService),
+			application.NewService(knowledgeService),
 			application.NewService(agentProfileService),
 			application.NewService(agentProfileTaskService),
 			application.NewService(taskHistoryService),
