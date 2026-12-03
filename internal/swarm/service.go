@@ -627,6 +627,15 @@ func (s *Service) execute(runID string, approveProvider bool, ctx context.Contex
 			}
 		}
 
+		// A setup error or concurrently completed failure can terminate the
+		// run while sibling workers are still active. Stop them immediately
+		// instead of waiting for an unrelated result to arrive.
+		latestStatus, statusErr := s.runs.Get(runID)
+		if statusErr != nil || terminalRunStatus(latestStatus.Status) {
+			cancelAndDrain()
+			return
+		}
+
 		if len(active) == 0 {
 			latest, readErr := s.runs.Get(runID)
 			if readErr != nil {
