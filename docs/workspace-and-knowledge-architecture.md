@@ -154,7 +154,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 
 - Project metadata and normalized conversation/media association rows are stored in a separate local `projects.db` SQLite database.
 - Project IDs are generated locally. Names are required (maximum 120 characters); descriptions are optional (maximum 2,000 characters).
-- Permanent deletion is allowed only after archiving. Deleting a Project cascades only its association rows; it does not delete source conversations, media assets, or files.
+- Permanent deletion is allowed only after archiving. A Project with Vault associations cannot be permanently deleted until those links are detached. Deleting a Project does not delete source conversations, media assets, Vault folders, or notes.
 - The Projects workspace supports creating, editing, archiving, restoring, inspecting, and linking/unlinking existing conversations and media assets.
 - Conversation and media references are validated when they are linked. The separate stores do not share a database transaction; source deletion and stale-reference cleanup remain follow-up lifecycle work.
 - Project-to-Vault associations are stored in `knowledge.db` as normalized Project/Vault rows with separate relative-path scope rows. A Vault may be associated with multiple Projects, and each association maintains its own allowlist.
@@ -162,7 +162,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - Scope updates normalize separators, reject absolute/traversal paths, remove duplicates, and replace the scope list transactionally. Clearing all scopes is supported and denies access.
 - The Knowledge Wails service validates that Projects exist and are not archived, and that Vaults exist and are currently marked available, before association changes. Archived Projects cannot change their Vault associations.
 - Backend browsing and reading resolve scopes from persisted associations rather than accepting caller-supplied scopes. Every read rechecks the association and current Vault availability.
-- Removing an association removes only its metadata and scope rows; it does not unregister the Vault or modify its files. Cross-database stale-reference cleanup and guarding Vault unregistration while referenced remain lifecycle follow-ups.
+- Removing an association removes only its metadata and scope rows; it does not unregister the Vault or modify its files. Archived Projects may detach Vault associations to permit later permanent deletion, but cannot add associations or change scopes. Project deletion and Vault unregistration are blocked while associations remain, preventing dangling references.
 - Project-aware chat execution remains deferred.
 
 ## Current Vault registry implementation
@@ -171,7 +171,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - Each registration stores a stable ID, display name, canonical existing directory path, creation timestamp, verification timestamp, and availability status.
 - Registration rejects missing paths and non-directories, resolves symbolic links to their canonical target, and rejects duplicate canonical roots.
 - Verification distinguishes available, missing, inaccessible, and needs-revalidation states. A changed symbolic-link/junction target is not silently accepted.
-- Unregistration deletes only the registry row; it never removes or edits the selected directory or its contents.
+- Unregistration deletes only the registry row; it never removes or edits the selected directory or its contents. The Vault service blocks unregistration while any Project association remains.
 - The Vault service is registered with Wails. The Knowledge service is also registered with Wails and owns `knowledge.db` association metadata.
 - The backend Knowledge layer provides scoped Markdown listing and bounded read-only note access. Listing returns metadata only; note reads are limited to 2 MiB and only Markdown files are accepted.
 - File access rejects empty allowlists, path traversal, absolute paths, and resolved symlinks/junctions outside the registered Vault root. Directory aliases are not traversed.
@@ -192,9 +192,10 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 3. [x] Associate existing conversations and media asset references without moving or duplicating their underlying records.
 4. [x] Link existing conversations from the Project details view.
 5. [ ] Add Project selection to Chat and associate newly created conversations.
-6. [ ] Add Project-to-Vault association controls only when the Vault registry exists.
-7. [ ] Keep task/Swarm associations as references; do not broaden execution permissions.
-8. [ ] Verify source deletion and stale-reference cleanup across the separate stores.
+6. [x] Implement backend Project-to-Vault associations and per-association path scopes.
+7. [ ] Add Project-to-Vault association controls in the Projects/Knowledge UI.
+8. [ ] Keep task/Swarm associations as references; do not broaden execution permissions.
+9. [ ] Verify source deletion and stale-reference cleanup across the separate stores.
 
 ### Phase 6 — Knowledge
 1. [x] Implement the local Vault registry with path validation, verification status, and metadata-only unregistration.
