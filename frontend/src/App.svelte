@@ -1327,7 +1327,7 @@
   }
 
   async function loadProjects() {
-    if (!backendAvailable) { projects = []; return; }
+    if (!backendAvailable) { projects = []; chatProjects = []; chatProjectId = ''; chatKnowledgeEnabled = false; return; }
     projectsLoading = true;
     projectsError = '';
     try {
