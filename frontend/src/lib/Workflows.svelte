@@ -16,6 +16,7 @@
   let runBusyId = '';
   let pendingDeleteRunId = '';
   let pollTimer: number | undefined;
+  let hasActiveRun = false;
   $: hasActiveRun = runs.some(run => run.status === 'running' || run.status === 'queued');
   let formOpen = false;
   let draft = { name: '', description: '' };
@@ -370,8 +371,8 @@
               {#if pendingApprovals[run.id]?.pending && pendingApprovals[run.id]?.approval}
                 <div class="workflow-approval-panel">
                   <strong>Tool approval required</strong>
-                  <p>{pendingApprovals[run.id].approval?.toolName} — {pendingApprovals[run.id].approval?.description}</p>
-                  <pre>{pendingApprovals[run.id].approval?.arguments}</pre>
+                  <p>{pendingApprovals[run.id]?.approval?.toolName} — {pendingApprovals[run.id]?.approval?.description}</p>
+                  <pre>{pendingApprovals[run.id]?.approval?.arguments}</pre>
                   <div class="workflow-run-actions">
                     <button class="primary-action" disabled={!!runBusyId} onclick={() => void approveTool(run)}>Approve this tool call</button>
                     <button class="subtle-button danger-action" disabled={!!runBusyId} onclick={() => void rejectTool(run)}>Reject</button>
