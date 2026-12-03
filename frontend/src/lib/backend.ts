@@ -1056,3 +1056,86 @@ export async function addMediaAssetToProject(projectId: string, assetId: string)
 export async function removeMediaAssetFromProject(projectId: string, assetId: string): Promise<void> {
   await Call.ByName(`${projectService}.RemoveMediaAssetFromProject`, projectId, assetId);
 }
+
+
+export type Vault = {
+  id: string;
+  name: string;
+  rootPath: string;
+  status: 'available' | 'missing' | 'inaccessible' | 'needs_revalidation';
+  createdAt: string;
+  lastVerifiedAt?: string;
+};
+
+export type ProjectVaultAssociation = {
+  projectId: string;
+  vaultId: string;
+  scopes: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type VaultTreeEntry = {
+  name: string;
+  relativePath: string;
+  kind: 'directory' | 'markdown';
+  size: number;
+  modifiedAt: string;
+};
+
+export type MarkdownFile = {
+  relativePath: string;
+  size: number;
+  modifiedAt: string;
+};
+
+const vaultService = 'github.com/xBukoPie/Agent-Hub/internal/vaultservice.Service';
+const knowledgeService = 'github.com/xBukoPie/Agent-Hub/internal/knowledge.Service';
+
+export async function selectVaultDirectory(): Promise<string> {
+  return await Call.ByName(`${vaultService}.SelectVaultDirectory`) as string;
+}
+
+export async function listVaults(): Promise<Vault[]> {
+  return await Call.ByName(`${vaultService}.ListVaults`) as Vault[];
+}
+
+export async function registerVault(name: string, rootPath: string): Promise<Vault> {
+  return await Call.ByName(`${vaultService}.RegisterVault`, name, rootPath) as Vault;
+}
+
+export async function verifyVault(id: string): Promise<Vault> {
+  return await Call.ByName(`${vaultService}.VerifyVault`, id) as Vault;
+}
+
+export async function unregisterVault(id: string): Promise<void> {
+  await Call.ByName(`${vaultService}.UnregisterVault`, id);
+}
+
+export async function getProjectVaultAssociations(projectId: string): Promise<ProjectVaultAssociation[]> {
+  return await Call.ByName(`${knowledgeService}.GetProjectVaultAssociations`, projectId) as ProjectVaultAssociation[];
+}
+
+export async function associateVaultWithProject(projectId: string, vaultId: string): Promise<ProjectVaultAssociation> {
+  return await Call.ByName(`${knowledgeService}.AssociateVaultWithProject`, projectId, vaultId) as ProjectVaultAssociation;
+}
+
+export async function setProjectVaultScopes(projectId: string, vaultId: string, scopes: string[]): Promise<ProjectVaultAssociation> {
+  return await Call.ByName(`${knowledgeService}.SetProjectVaultScopes`, projectId, vaultId, scopes) as ProjectVaultAssociation;
+}
+
+export async function removeVaultFromProject(projectId: string, vaultId: string): Promise<void> {
+  await Call.ByName(`${knowledgeService}.RemoveVaultFromProject`, projectId, vaultId);
+}
+
+export async function listVaultTree(vaultId: string, relativeDir = '.'): Promise<VaultTreeEntry[]> {
+  return await Call.ByName(`${knowledgeService}.ListVaultTree`, vaultId, relativeDir) as VaultTreeEntry[];
+}
+
+export async function listProjectMarkdown(projectId: string, vaultId: string): Promise<MarkdownFile[]> {
+  return await Call.ByName(`${knowledgeService}.ListProjectMarkdown`, projectId, vaultId) as MarkdownFile[];
+}
+
+export async function readProjectMarkdown(projectId: string, vaultId: string, relativePath: string): Promise<string> {
+  return await Call.ByName(`${knowledgeService}.ReadProjectMarkdown`, projectId, vaultId, relativePath) as string;
+}
