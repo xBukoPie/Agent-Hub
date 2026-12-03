@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -95,7 +96,7 @@ func normalizeScopes(scopes []string) ([]string, error) {
 
 func scopeAllows(relativePath string, scopes []string) bool {
 	for _, scope := range scopes {
-		if scope == "." || relativePath == scope || strings.HasPrefix(relativePath, scope+"/") {
+		if scope == "." || pathEqualOrDescendant(relativePath, scope) {
 			return true
 		}
 	}
@@ -104,12 +105,19 @@ func scopeAllows(relativePath string, scopes []string) bool {
 
 func directoryMayContainScope(relativeDir string, scopes []string) bool {
 	for _, scope := range scopes {
-		if scope == "." || relativeDir == "" || relativeDir == scope ||
-			strings.HasPrefix(relativeDir, scope+"/") || strings.HasPrefix(scope, relativeDir+"/") {
+		if scope == "." || relativeDir == "" ||
+			pathEqualOrDescendant(relativeDir, scope) || pathEqualOrDescendant(scope, relativeDir) {
 			return true
 		}
 	}
 	return false
+}
+
+func pathEqualOrDescendant(candidate, parent string) bool {
+	if runtime.GOOS == "windows" {
+		candidate, parent = strings.ToLower(candidate), strings.ToLower(parent)
+	}
+	return candidate == parent || strings.HasPrefix(candidate, parent+"/")
 }
 
 // ListMarkdown returns Markdown file metadata inside the explicitly supplied
