@@ -136,6 +136,13 @@ func main() {
 	projectService.SetLifecycleMutex(knowledgeLifecycleMu)
 	vaultService.SetLifecycleMutex(knowledgeLifecycleMu)
 
+	removedConversationLinks, removedMediaLinks, reconcileErr := projectService.ReconcileDanglingReferences()
+	if reconcileErr != nil {
+		logger.Error("could not reconcile stale Project references", "error", reconcileErr)
+	} else if removedConversationLinks > 0 || removedMediaLinks > 0 {
+		logger.Info("reconciled stale Project references", "conversations", removedConversationLinks, "media_assets", removedMediaLinks)
+	}
+
 	projectService.SetDeleteGuard(func(projectID string) error {
 		associated, err := knowledgeStore.HasProjectAssociations(projectID)
 		if err != nil {
@@ -251,6 +258,8 @@ func main() {
 	})
 	chatService.SetMediaAssetStore(mediaAssetStore)
 	chatService.SetKnowledgeSearcher(knowledgeService)
+	chatService.SetProjectReferenceCleaner(projectStore)
+	chatService.SetLifecycleMutex(knowledgeLifecycleMu)
 
 	app = application.New(application.Options{
 		Name:        "Agent Hub",
