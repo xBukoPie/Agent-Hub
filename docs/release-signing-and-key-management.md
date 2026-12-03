@@ -50,9 +50,9 @@ For normal rotation, generate a replacement key offline, distribute its public k
 
 ## Current implementation boundary
 
-The releasesecurity package implements canonical manifest validation, 2-of-3 detached signature verification, trust-store transition verification, and streamed asset size/digest checks with automated tests.
+The releasesecurity package implements canonical manifest validation, 2-of-3 detached signature verification, trust-store transition verification, streamed asset size/digest checks, encrypted private-key handling, and canonical manifest generation. The `cmd/releasekey` utility supports offline key generation, manifest generation, incremental detached signing, and complete signature verification. These components have automated tests.
 
-The application does not yet embed production public keys, invoke this verifier in an updater, or sign GitHub Releases. The current tag-driven workflow remains an explicitly unsigned testing-prerelease workflow. Do not treat it as trusted production distribution. The next implementation stage must provision the three public keys, add a controlled signing ceremony/tool, publish signed manifest assets, and integrate verification into the updater before any trusted update can be offered.
+The application does not yet embed production public keys, invoke this verifier in an updater, or sign GitHub Releases. The current tag-driven workflow remains an explicitly unsigned testing-prerelease workflow. Do not treat it as trusted production distribution. The next implementation stage is to establish independent private-key custody, provision and embed the three verified public keys, publish signed manifest assets through a controlled release process, and integrate signature verification into the updater before any trusted update can be offered.
 
 
 ## Offline signing utility
