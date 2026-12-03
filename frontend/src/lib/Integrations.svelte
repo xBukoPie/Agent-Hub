@@ -6,7 +6,8 @@
     listMCPServers, saveMCPServer, removeMCPServer, connectMCPServer,
     disconnectMCPServer, refreshMCPServer,
     type MCPServerView, type MCPServerConfig, type MCPResourcePreview, type MCPPromptPreview,
-    readMCPResource, getMCPServerPrompt
+    readMCPResource, getMCPServerPrompt, discoverCLIAgents,
+    type CLIAgentInfo
   } from './backend';
 
   let servers: MCPServerView[] = [];
@@ -21,6 +22,9 @@
   let promptPreview: MCPPromptPreview | null = null;
   let previewBusy = '';
   let promptArgs: Record<string, string> = {};
+  let cliAgents: CLIAgentInfo[] = [];
+  let cliLoading = false;
+  let cliChecked = false;
   let draft = { name: '', command: '', argsText: '', workingDirectory: '', enabled: true };
 
   async function loadServers() {
@@ -119,6 +123,14 @@
     servers = servers.map((item) => item.config.id === server.config.id ? server : item);
   }
 
+
+  async function detectCLIAgents() {
+    cliLoading = true;
+    error = '';
+    try { cliAgents = await discoverCLIAgents(); cliChecked = true; }
+    catch (cause) { error = cause instanceof Error ? cause.message : 'Could not detect CLI agents.'; }
+    finally { cliLoading = false; }
+  }
 
   function promptArgKey(serverId: string, promptName: string, argumentName: string) {
     return serverId + ':' + promptName + ':' + argumentName;
@@ -256,7 +268,7 @@
   {/if}
 
   <div class="integration-future-grid">
-    <article><Terminal size={18} /><div><strong>CLI agents</strong><p>Executable detection and dedicated adapters are scheduled for a later integration slice. Detection will not run tasks or authenticate.</p></div><span>Planned</span></article>
+    <article class="cli-discovery-card"><Terminal size={18} /><div><strong>CLI agents</strong><p>Detect known coding-agent executables on PATH. Detection does not run a CLI, inspect its version, authenticate, or execute tasks.</p>{#if cliChecked}<div class="cli-agent-list">{#each cliAgents as cli}<div class="cli-agent-row"><span class:found={cli.detected} class="integration-status-dot"></span><div><strong>{cli.name}</strong><small>{cli.detected ? cli.path : cli.executable + ' not found on PATH'}</small></div><em>{cli.detected ? 'Detected · not executed' : 'Not detected'}</em></div>{/each}</div>{/if}<button class="subtle-button" disabled={cliLoading} onclick={() => void detectCLIAgents()}>{cliLoading ? 'Checking PATH…' : cliChecked ? 'Check again' : 'Detect CLI agents'}</button></div><span>Discovery only</span></article>
     <article><Globe size={18} /><div><strong>External applications</strong><p>Application-specific workflows will be exposed through supported connectors or their MCP servers, not generic unrestricted desktop control.</p></div><span>Planned</span></article>
   </div>
 </section>
@@ -316,5 +328,14 @@
   .integration-future-grid strong { color:var(--text-primary); font-size:12px; }
   .integration-future-grid p { margin:4px 0 0; font-size:11px; line-height:1.45; }
   .integration-future-grid span { margin-left:auto; font-size:10px; }
+  .cli-discovery-card { flex-wrap:wrap; }
+  .cli-discovery-card > div { flex:1; min-width:220px; }
+  .cli-discovery-card button { margin-top:10px; }
+  .cli-agent-list { display:grid; gap:7px; margin-top:12px; }
+  .cli-agent-row { display:flex; align-items:center; gap:8px; padding:8px; border:1px solid var(--border-subtle); border-radius:8px; }
+  .cli-agent-row > div { display:grid; gap:3px; }
+  .cli-agent-row small { color:var(--text-muted); font-size:10px; overflow-wrap:anywhere; }
+  .cli-agent-row em { margin-left:auto; color:var(--text-muted); font-size:10px; font-style:normal; }
+  .integration-status-dot.found { background:#54b88a; }
   @media(max-width:760px) { .integration-future-grid { grid-template-columns:1fr; } }
 </style>

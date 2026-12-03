@@ -1364,3 +1364,16 @@ export async function readMCPResource(serverId: string, uri: string): Promise<MC
 export async function getMCPServerPrompt(serverId: string, name: string, argumentsMap: Record<string, string>): Promise<MCPPromptPreview> {
   return await Call.ByName(`${integrationService}.GetMCPServerPrompt`, serverId, name, argumentsMap) as MCPPromptPreview;
 }
+
+export type CLIAgentInfo = {
+  id: string;
+  name: string;
+  executable: string;
+  path?: string;
+  detected: boolean;
+  status: 'not_found' | 'detected_not_executed' | string;
+};
+
+export async function discoverCLIAgents(): Promise<CLIAgentInfo[]> {
+  return await Call.ByName(`${integrationService}.DiscoverCLIAgents`) as CLIAgentInfo[];
+}
