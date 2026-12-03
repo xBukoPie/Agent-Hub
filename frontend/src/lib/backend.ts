@@ -447,6 +447,37 @@ export async function deleteConversation(id: string): Promise<void> {
   await Call.ByName(`${chatService}.DeleteConversation`, id);
 }
 
+export async function sendChatMessageWithKnowledge(
+  requestId: string,
+  conversationId: string,
+  providerId: string,
+  modelId: string,
+  content: string,
+  attachments: ImageAttachment[],
+  mediaAssets: MediaAssetReference[],
+  consent: boolean,
+  pinnedProviderId: string,
+  pinnedModelId: string,
+  knowledgeProjectId: string,
+  knowledgeQuery: string
+): Promise<SendMessageResult> {
+  return await Call.ByName(
+    `${chatService}.SendMessageWithKnowledge`,
+    requestId,
+    conversationId,
+    providerId,
+    modelId,
+    content,
+    attachments,
+    mediaAssets,
+    consent,
+    pinnedProviderId,
+    pinnedModelId,
+    knowledgeProjectId,
+    knowledgeQuery
+  ) as SendMessageResult;
+}
+
 export async function sendChatMessage(
   requestId: string,
   conversationId: string,
@@ -638,6 +669,8 @@ export type ProfileTaskInput = {
   modelId?: string;
   consent: boolean;
   auto?: boolean;
+  knowledgeProjectId?: string;
+  knowledgeQuery?: string;
 };
 
 export type ToolExecutionSummary = {
