@@ -11,3 +11,8 @@ bin/
 !frontend/dist/.gitkeep
 build/windows/nsis/wails_tools.nsh
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+
+# Wails-generated assets for other target platforms
+build/darwin/
+build/ios/
+build/linux/
