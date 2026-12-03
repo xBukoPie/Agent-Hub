@@ -250,6 +250,23 @@ func (s *Store) List(limit int) ([]Summary, error) {
 	return result, rows.Err()
 }
 
+// Exists checks for a conversation without loading its messages or attachments.
+func (s *Store) Exists(id string) (bool, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, nil
+	}
+	var found int
+	err := s.db.QueryRow("SELECT 1 FROM conversations WHERE id = ?", id).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check conversation existence: %w", err)
+	}
+	return true, nil
+}
+
 func (s *Store) Get(id string) (Conversation, error) {
 	id = strings.TrimSpace(id)
 	if id == "" { return Conversation{}, ErrNotFound }
