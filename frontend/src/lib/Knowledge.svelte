@@ -8,7 +8,8 @@
     type MarkdownFile, type Project, type ProjectVaultAssociation, type Vault, type VaultTreeEntry
   } from './backend';
 
-  let { backendAvailable = false, initialProjectId = '' }: { backendAvailable?: boolean; initialProjectId?: string } = $props();
+  export let backendAvailable = false;
+  export let initialProjectId = '';
 
   let loading = true;
   let busy = false;
@@ -35,10 +36,11 @@
   let confirmUnregisterId = '';
   let confirmDetachId = '';
 
-  const selectedProject = $derived(projects.find((item) => item.id === selectedProjectId));
-  const selectedVault = $derived(vaults.find((item) => item.id === selectedVaultId));
-  const selectedAssociation = $derived(associations.find((item) => item.vaultId === selectedVaultId));
-  const treeSegments = $derived(treePath === '.' ? [] : treePath.split('/'));
+  $: selectedProject = projects.find((item) => item.id === selectedProjectId);
+  $: selectedVault = vaults.find((item) => item.id === selectedVaultId);
+  $: selectedAssociation = associations.find((item) => item.vaultId === selectedVaultId);
+  $: treeSegments = treePath === '.' ? [] : treePath.split('/');
+  $: availableVaults = vaults.filter((vault) => !associations.some((item) => item.vaultId === vault.id) && vault.status === 'available');
 
   onMount(() => {
     if (backendAvailable) void initialize();
@@ -340,7 +342,7 @@
       {:else}
         <div class="knowledge-toolbar">
           <label class="knowledge-field">PROJECT<select bind:value={selectedProjectId} onchange={() => void handleProjectChange()}>{#each projects as project}<option value={project.id}>{project.name}</option>{/each}</select></label>
-          <label class="knowledge-field">ADD VAULT<select bind:value={attachVaultId}><option value="">Choose registered Vault</option>{#each vaults.filter((vault) => !associations.some((item) => item.vaultId === vault.id) && vault.status === 'available') as vault}<option value={vault.id}>{vault.name}</option>{/each}</select></label>
+          <label class="knowledge-field">ADD VAULT<select bind:value={attachVaultId}><option value="">Choose registered Vault</option>{#each availableVaults as vault}<option value={vault.id}>{vault.name}</option>{/each}</select></label>
           <button class="primary-action" disabled={busy || !attachVaultId || !!selectedProject?.archivedAt} onclick={() => void attachVault()}><Plus size={14} /> Link Vault</button>
         </div>
         {#if associations.length === 0}
@@ -434,7 +436,7 @@
   .register-panel .panel-heading { display:flex; align-items:center; justify-content:space-between; grid-column:1/-1; }
   .panel-heading h2 { margin:5px 0; color:#e4ede3; font-size:15px; }
   .register-panel label { display:flex; flex-direction:column; gap:6px; color:#9aa69d; font-size:9px; }
-  .register-panel input, .knowledge-field select { width:100%; min-width:0; padding:9px 10px; border:1px solid #35423a; border-radius:7px; outline:none; color:#dce6dc; background:#101715; font:10px inherit; }
+  .register-panel input, .knowledge-field select { width:100%; min-width:0; padding:9px 10px; border:1px solid #35423a; border-radius:7px; outline:none; color:#dce6dc; background:#101715; font:10px system-ui; }
   .register-panel input:focus, .knowledge-field select:focus { border-color:#7c9a60; }
   .knowledge-actions { display:flex; justify-content:flex-end; gap:8px; grid-column:1/-1; }
   .access-heading { margin-top:34px; }
