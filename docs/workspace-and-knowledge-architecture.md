@@ -239,3 +239,12 @@ The architecture foundation is ready for implementation when:
 - note content is treated as untrusted and cannot grant tools or permissions;
 - all file access remains within the registered Vault root, including on Windows with symlinks/junctions;
 - no cloud sync, background inference, or automatic whole-Vault prompt injection is introduced.
+
+### Project execution references (backend checkpoint)
+
+- Projects can hold many-to-many references to existing Agent Task history records and Swarm Run history records. References are persisted in the Project database and are separate from the source task/run stores.
+- The Project service validates referenced task and run IDs against their authoritative stores before adding a link. Duplicate links are idempotent.
+- Archived Projects reject additions and removals. Permanently deleting an archived Project cascades only its association rows; it does not delete task or run history.
+- A Swarm Run link is independent of its child Agent Task links. Linking a parent run does not automatically associate its child tasks.
+- These links are organizational metadata only. They do not activate Project context, retrieve Knowledge, grant Vault access, or transfer tool/credential permissions.
+- Backend APIs and persistence are implemented in this checkpoint. Project details UI controls and task/run-side navigation remain pending.
