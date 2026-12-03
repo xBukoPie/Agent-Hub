@@ -343,6 +343,11 @@ func TestSwarmRunStopsAfterBlockedChild(t *testing.T) {
 	runner := newTestTaskRunner(history)
 	runner.sequences["a"] = []agentruntime.TaskResult{{Status:"blocked", Message:"tool was blocked"}}
 	service := newTestSwarmService(t, runner, history)
+	t.Cleanup(func() {
+		if err := service.ServiceShutdown(); err != nil {
+			t.Errorf("shutdown swarm service: %v", err)
+		}
+	})
 	definition := testDefinition("blocked", []Task{
 		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Attempt work."},
 		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Do not run.", DependsOn:[]string{"a"}},
@@ -432,6 +437,11 @@ func TestSwarmFailureStopsNewTasksAndCancelsRunningSiblings(t *testing.T) {
 	runner.blockTaskSuffix = "b"
 	runner.sequences["a"] = []agentruntime.TaskResult{{Status:"blocked", Message:"provider blocked"}}
 	service := newTestSwarmService(t, runner, history)
+	t.Cleanup(func() {
+		if err := service.ServiceShutdown(); err != nil {
+			t.Errorf("shutdown swarm service: %v", err)
+		}
+	})
 	definition := testDefinition("parallel-failure", []Task{
 		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Fail safely."},
 		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Wait for cancellation."},
