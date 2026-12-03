@@ -72,3 +72,42 @@ func TestProjectAssociationsPersistAndCascadeOnlyTheirRows(t *testing.T) {
 	defer reopened.Close()
 	if _, err := reopened.Associations(project.ID); !errors.Is(err, ErrNotFound) { t.Fatalf("expected association owner to be deleted, got %v", err) }
 }
+
+func TestConversationProjectContextPersistsSwitchesAndClearsOnArchive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "projects.db")
+	store, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	first, err := store.Create("First Project", "")
+	if err != nil { t.Fatal(err) }
+	second, err := store.Create("Second Project", "")
+	if err != nil { t.Fatal(err) }
+
+	if err := store.SetConversationProjectContext(first.ID, "conversation-1"); err != nil { t.Fatal(err) }
+	if err := store.SetConversationProjectContext(second.ID, "conversation-1"); err != nil { t.Fatal(err) }
+	selected, err := store.ConversationProjectContext("conversation-1")
+	if err != nil { t.Fatal(err) }
+	if selected != second.ID { t.Fatalf("context = %q, want %q", selected, second.ID) }
+
+	associations, err := store.Associations(first.ID)
+	if err != nil { t.Fatal(err) }
+	if len(associations.ConversationIDs) != 1 || associations.ConversationIDs[0] != "conversation-1" {
+		t.Fatalf("switching context removed the previous Project association: %#v", associations)
+	}
+
+	if _, err := store.Archive(second.ID); err != nil { t.Fatal(err) }
+	selected, err = store.ConversationProjectContext("conversation-1")
+	if err != nil { t.Fatal(err) }
+	if selected != "" { t.Fatalf("archived Project remained active Chat context: %q", selected) }
+	associations, err = store.Associations(second.ID)
+	if err != nil { t.Fatal(err) }
+	if len(associations.ConversationIDs) != 1 { t.Fatalf("archiving removed the Project's conversation reference: %#v", associations) }
+
+	if err := store.SetConversationProjectContext("", "conversation-1"); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	reopened, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	selected, err = reopened.ConversationProjectContext("conversation-1")
+	if err != nil { t.Fatal(err) }
+	if selected != "" { t.Fatalf("cleared context was not persistent: %q", selected) }
+}
