@@ -1440,6 +1440,10 @@
     projectAssociationBusy = true;
     try {
       await addConversationToProject(activeProject.id, projectConversationSelection);
+      if (activeConversationId === projectConversationSelection) {
+        chatProjectId = activeProject.id;
+        chatKnowledgeEnabled = false;
+      }
       projectAssociations = await getProjectAssociations(activeProject.id);
       projectConversationSelection = '';
     } catch (error) {
@@ -1454,6 +1458,10 @@
     projectAssociationBusy = true;
     try {
       await removeConversationFromProject(activeProject.id, conversationId);
+      if (activeConversationId === conversationId && chatProjectId === activeProject.id) {
+        chatProjectId = '';
+        chatKnowledgeEnabled = false;
+      }
       projectAssociations = await getProjectAssociations(activeProject.id);
     } catch (error) {
       showNotice(error instanceof Error ? error.message : 'Could not remove conversation link.');
