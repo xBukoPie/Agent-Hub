@@ -16,3 +16,8 @@ build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 build/darwin/
 build/ios/
 build/linux/
+
+# Offline release-signing material must never enter the repository.
+release-keys/
+*.private.json
+*.private.pem

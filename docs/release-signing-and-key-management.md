@@ -53,3 +53,50 @@ For normal rotation, generate a replacement key offline, distribute its public k
 The releasesecurity package implements canonical manifest validation, 2-of-3 detached signature verification, trust-store transition verification, and streamed asset size/digest checks with automated tests.
 
 The application does not yet embed production public keys, invoke this verifier in an updater, or sign GitHub Releases. The current tag-driven workflow remains an explicitly unsigned testing-prerelease workflow. Do not treat it as trusted production distribution. The next implementation stage must provision the three public keys, add a controlled signing ceremony/tool, publish signed manifest assets, and integrate verification into the updater before any trusted update can be offered.
+
+
+## Offline signing utility
+
+Build and run the utility from the repository root:
+
+```powershell
+go run ./cmd/releasekey help
+```
+
+The utility provides three commands:
+
+- `keygen`: generates one Ed25519 key pair. The private key is encrypted with AES-256-GCM using a key derived with PBKDF2-HMAC-SHA256 (600,000 iterations). It requires a passphrase of at least 16 bytes. Both output files are created exclusively; existing files are never overwritten.
+- `sign`: adds one detached signature to a manifest. It verifies that the private key matches an active key in the supplied keyring and rejects duplicate, unknown, revoked, or invalid existing signatures. The first signature is an intermediate file; the second distinct signer completes the threshold.
+- `verify`: verifies the manifest and the complete 2-of-3 signature set.
+
+Passphrases are read from standard input, never from command-line arguments or environment variables. The executable refuses interactive terminal input to prevent terminal echo. Pipe the passphrase from a trusted password manager or a secure prompt helper. Do not use a literal password in a command, script, shell history, environment variable, or CI secret. A secure PowerShell prompt can be used as follows; the plaintext exists briefly in process memory while it is piped:
+
+```powershell
+$secure = Read-Host "Signing passphrase" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  $plain | go run ./cmd/releasekey keygen --id key-a --private-out .\release-keys\key-a.private.json --public-out .\release-keys\key-a.public.json --passphrase-stdin
+}
+finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  $plain = $null
+  $secure.Dispose()
+}
+```
+
+Create each key on its own trusted offline device and use a different passphrase for each key. On Windows, place private-key files on an encrypted volume with access restricted to the key custodian; file mode bits alone do not establish Windows ACL isolation. Keep the public-key records separate from private-key files. The repository ignores the conventional `release-keys/` directory and `*.private.json` files as an additional accidental-commit safeguard, not as a substitute for offline custody.
+
+To sign, first prepare the exact canonical manifest and the current trusted keyring. Each signer independently runs the command below with their own encrypted private-key file and passphrase. The second signer uses the signature file produced by the first signer:
+
+```powershell
+$plain | go run ./cmd/releasekey sign --manifest .\release-manifest.json --key .\key-a.private.json --keyring .\trusted-keys.json --signatures .\release-manifest.signatures.json --passphrase-stdin
+```
+
+Verify the completed signature set before publishing:
+
+```powershell
+go run ./cmd/releasekey verify --manifest .\release-manifest.json --signatures .\release-manifest.signatures.json --keyring .\trusted-keys.json
+```
+
+The tool does not upload releases, provision trust roots, or integrate with the in-app updater. Do not create production keys or publish a trusted release until the public-key provisioning and updater-verification stages are complete.

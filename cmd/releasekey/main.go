@@ -14,6 +14,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "keygen" || os.Args[1] == "sign") {
+		if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			fmt.Fprintln(os.Stderr, "releasekey: refusing interactive terminal input because it would echo the passphrase; pipe it from a secure prompt or password manager")
+			os.Exit(1)
+		}
+	}
 	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "releasekey:", err)
 		os.Exit(1)
@@ -39,8 +45,9 @@ func runKeygen(args []string, stdin io.Reader, stdout io.Writer) error {
 	id := flags.String("id", "", "stable key ID")
 	privatePath := flags.String("private-out", "", "new encrypted private-key file")
 	publicPath := flags.String("public-out", "", "new public-key JSON file")
+	passphraseStdin := flags.Bool("passphrase-stdin", false, "read passphrase from stdin without placing it in arguments")
 	if err := flags.Parse(args); err != nil { return err }
-	if flags.NArg() != 0 || *id == "" || *privatePath == "" || *publicPath == "" {
+	if flags.NArg() != 0 || *id == "" || *privatePath == "" || *publicPath == "" || !*passphraseStdin {
 		return errors.New("usage: releasekey keygen --id key-a --private-out key-a.private.json --public-out key-a.public.json --passphrase-stdin")
 	}
 	passphrase, err := readPassphrase(stdin)
@@ -60,8 +67,9 @@ func runSign(args []string, stdin io.Reader, stdout io.Writer) error {
 	keyPath := flags.String("key", "", "encrypted private-key JSON")
 	keyringPath := flags.String("keyring", "", "current trusted keyring JSON")
 	signaturesPath := flags.String("signatures", "", "detached signature-set JSON output")
+	passphraseStdin := flags.Bool("passphrase-stdin", false, "read passphrase from stdin without placing it in arguments")
 	if err := flags.Parse(args); err != nil { return err }
-	if flags.NArg() != 0 || *manifestPath == "" || *keyPath == "" || *keyringPath == "" || *signaturesPath == "" {
+	if flags.NArg() != 0 || *manifestPath == "" || *keyPath == "" || *keyringPath == "" || *signaturesPath == "" || !*passphraseStdin {
 		return errors.New("usage: releasekey sign --manifest manifest.json --key key-a.private.json --keyring trusted-keys.json --signatures manifest.signatures.json --passphrase-stdin")
 	}
 	manifestBytes, err := os.ReadFile(*manifestPath); if err != nil { return fmt.Errorf("read manifest: %w", err) }

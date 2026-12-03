@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +46,7 @@ func GenerateSigningKey(keyID, privatePath, publicPath string, passphrase []byte
 
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { return trusted, fmt.Errorf("generate Ed25519 key: %w", err) }
+	defer zeroBytes(privateKey)
 	trusted = TrustedKey{ID:keyID, PublicKey:base64.StdEncoding.EncodeToString(publicKey)}
 	der, err := x509.MarshalPKCS8PrivateKey(privateKey)
 	if err != nil { return TrustedKey{}, fmt.Errorf("encode private key: %w", err) }
@@ -225,4 +225,3 @@ func writeNewFile(path string, data []byte, mode os.FileMode) error {
 	return nil
 }
 
-var _ io.Reader
