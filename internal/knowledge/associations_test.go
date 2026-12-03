@@ -186,6 +186,14 @@ func TestVaultCanBeSharedAcrossProjectsWithIndependentScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	projectAItems, err := store.ListForProject("project-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projectAItems) != 1 || len(projectAItems[0].Scopes) != 1 || projectAItems[0].Scopes[0] != "alpha" {
+		t.Fatalf("Project association listing returned unexpected scopes: %#v", projectAItems)
+	}
+
 	a, err := store.Get("project-a", "vault-shared")
 	if err != nil {
 		t.Fatal(err)
