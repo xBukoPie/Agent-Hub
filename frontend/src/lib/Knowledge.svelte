@@ -528,7 +528,7 @@
       {/if}
     </div>
 
-    <div class="knowledge-footnote"><ShieldCheck size={15} /><span>Indexing is manual, local, and limited to saved Project scopes. The index is rebuildable derived data; source Markdown files are never modified or sent to an AI provider by this action.</span></div>
+    <div class="knowledge-footnote"><ShieldCheck size={15} /><span>Indexing and search are manual, local, and limited to saved Project scopes. Search excerpts are untrusted reference text with source citations; they are not sent to an AI provider. The rebuildable index never modifies source Markdown files.</span></div>
   {/if}
 </section>
 
