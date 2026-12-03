@@ -21,6 +21,8 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
+	"github.com/xBukoPie/Agent-Hub/internal/projectservice"
+	"github.com/xBukoPie/Agent-Hub/internal/projectstore"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
 	"github.com/xBukoPie/Agent-Hub/internal/swarm"
@@ -97,6 +99,14 @@ func main() {
 		_ = usageLedger.Close()
 		os.Exit(1)
 	}
+	projectStore, err := projectstore.Open(filepath.Join(filepath.Dir(settingsPath), "projects.db"))
+	if err != nil {
+		logger.Error("could not open local project database", "error", err)
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	projectService := projectservice.New(projectStore, conversationStore, mediaAssetStore)
 	var app *application.App
 	profileStore := agentruntime.NewProfileStore(agentruntime.DefaultProfileStorePath(settingsPath))
 	agentProfileService := agentruntime.NewProfileService(profileStore)
@@ -200,6 +210,7 @@ func main() {
 			application.NewService(credentialservice.New(credentials.NewSystemStore(), logger)),
 			application.NewService(providerService),
 			application.NewService(chatService),
+			application.NewService(projectService),
 			application.NewService(agentProfileService),
 			application.NewService(agentProfileTaskService),
 			application.NewService(taskHistoryService),
