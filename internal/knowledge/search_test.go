@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,7 +37,7 @@ func TestSearchProjectKnowledgeReturnsScopedCitedExcerpts(t *testing.T) {
 	if result.Excerpt == "" || len(result.Excerpt) > MaxKnowledgeExcerptBytes {
 		t.Fatalf("search excerpt length = %d", len(result.Excerpt))
 	}
-	if contains(result.Excerpt, "secret material") {
+	if strings.Contains(result.Excerpt, "secret material") {
 		t.Fatal("search exposed content outside the saved Project scope")
 	}
 }
