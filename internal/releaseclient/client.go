@@ -271,6 +271,8 @@ func (c *Client) verifyMetadata(ctx context.Context, metadata ReleaseMetadata, c
 // DownloadAsset writes a manifest-authenticated asset to a temporary file.
 // The returned file is complete and verified; the caller owns its cleanup.
 func (c *Client) DownloadAsset(ctx context.Context, release VerifiedRelease, name string) (string, error) {
+	downloadCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
 	manifestBytes, err := releasesecurity.MarshalCanonical(release.Manifest)
 	if err != nil || sha256.Sum256(manifestBytes) != release.verifiedManifestHash {
 		return "", errors.New("verified release manifest was modified after signature validation")
@@ -303,7 +305,7 @@ func (c *Client) DownloadAsset(ctx context.Context, release VerifiedRelease, nam
 		if !keep { _ = os.Remove(filePath) }
 	}()
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	request, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, downloadURL, nil)
 	if err != nil { return "", err }
 	request.Header.Set("User-Agent", "Agent-Hub-Updater")
 	request.Header.Set("Accept", "application/octet-stream")
@@ -329,10 +331,12 @@ func (c *Client) DownloadAsset(ctx context.Context, release VerifiedRelease, nam
 }
 
 func (c *Client) downloadSmall(ctx context.Context, asset ReleaseAsset, limit int64) ([]byte, error) {
+	downloadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	if asset.Size > limit {
 		return nil, errors.New("metadata asset exceeds its size limit")
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.BrowserDownloadURL, nil)
+	request, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, asset.BrowserDownloadURL, nil)
 	if err != nil { return nil, err }
 	request.Header.Set("User-Agent", "Agent-Hub-Updater")
 	request.Header.Set("Accept", "application/octet-stream")

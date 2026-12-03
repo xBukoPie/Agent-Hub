@@ -204,3 +204,16 @@ func TestRejectsUntrustedRedirectHost(t *testing.T) {
 	_, err := client.FetchRelease(context.Background(), "testing", "v1.2.3")
 	if err == nil { t.Fatal("expected redirect host rejection") }
 }
+
+func TestDownloadAssetRejectsModifiedVerifiedManifest(t *testing.T) {
+	keyring, manifest, signatures, payload, _ := makeTestRelease(t, "testing", "1.2.3")
+	server, _ := serveRelease(t, "testing", "1.2.3", manifest, signatures, payload, nil)
+	defer server.Close()
+	client := newTestClient(t, server, keyring)
+	release, err := client.FetchRelease(context.Background(), "testing", "v1.2.3")
+	if err != nil { t.Fatal(err) }
+	release.Manifest.Version = "9.9.9"
+	if _, err := client.DownloadAsset(context.Background(), release, "Agent-Hub-installer.exe"); err == nil {
+		t.Fatal("expected modified manifest rejection")
+	}
+}

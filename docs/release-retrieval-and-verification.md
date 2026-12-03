@@ -18,7 +18,7 @@ Every non-metadata release asset must be listed in the signed manifest. Unsigned
 
 - The production client is fixed to `api.github.com/repos/xBukoPie/Agent-Hub`.
 - HTTPS is required. Redirects are limited to five and must remain on the explicit GitHub release host allowlist.
-- API metadata and small signature assets have bounded response sizes.
+- API metadata and small signature assets have bounded response sizes and a 20–30 second request timeout. Payload downloads are capped at 30 minutes and the signed asset size.
 - Draft releases, duplicate asset names, invalid asset metadata, missing signed files, mismatched sizes, wrong channels, and mismatched tags are rejected.
 - The newest testing release is selected by its published timestamp. A malformed newest release fails closed; the client does not silently fall back to an older package.
 - The release manifest is verified against the application's supplied trust keyring before payload download.
