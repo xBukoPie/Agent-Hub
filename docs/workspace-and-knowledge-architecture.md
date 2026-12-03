@@ -3,7 +3,7 @@
 ## Status
 
 - **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
-- **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice is connected, pending user verification.
+- **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice has passed user verification.
 - **Platform:** Windows-first, local-first, modular monolith.
 - **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. A local Vault registry is implemented through backend services. Vault browsing, scoped access, indexing, retrieval, and Project-aware chat context are not implemented.
 
