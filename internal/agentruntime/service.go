@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+	"github.com/xBukoPie/Agent-Hub/internal/knowledge"
 	"github.com/xBukoPie/Agent-Hub/internal/providerservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
 	"github.com/xBukoPie/Agent-Hub/internal/skills"
@@ -46,6 +47,7 @@ type RunTaskInput struct {
 	SkillNames []string `json:"skillNames,omitempty"`
 	Consent bool `json:"consent"`
 	Auto bool `json:"auto,omitempty"`
+	KnowledgeReferences []knowledge.KnowledgeSearchResult `json:"knowledgeReferences,omitempty"`
 }
 
 type SkillActivation struct {
@@ -355,12 +357,14 @@ type taskPromptPayload struct {
 	AgentInstructions string `json:"agentInstructions,omitempty"`
 	Task string `json:"task"`
 	SkillReference []skillPromptItem `json:"skillReference,omitempty"`
+	KnowledgeReferences []knowledge.KnowledgeSearchResult `json:"knowledgeReferences,omitempty"`
 }
 
 func buildMessages(input RunTaskInput, prepared skillservice.AgentSkillContext) ([]modelgateway.Message, error) {
 	payload := taskPromptPayload{
 		AgentName: input.AgentName, AgentInstructions: input.AgentInstructions, Task: input.Task,
 		SkillReference: make([]skillPromptItem, 0, len(prepared.Skills)),
+		KnowledgeReferences: append([]knowledge.KnowledgeSearchResult(nil), input.KnowledgeReferences...),
 	}
 	for _, item := range prepared.Skills {
 		payload.SkillReference = append(payload.SkillReference, skillPromptItem{
