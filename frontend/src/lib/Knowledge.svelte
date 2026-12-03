@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { BookOpen, Check, ChevronRight, FileText, Folder, Plus, RefreshCw, ShieldCheck, Trash2, X } from '@lucide/svelte';
+  import { BookOpen, Check, ChevronRight, FileText, Folder, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from '@lucide/svelte';
   import {
     associateVaultWithProject, getProjectVaultAssociations, listProjectMarkdown, listProjects,
     listVaults, listVaultTree, readProjectMarkdown, registerVault, removeVaultFromProject,
     selectVaultDirectory, setProjectVaultScopes, unregisterVault, verifyVault,
-    getProjectVaultIndexStatus, indexProjectVault,
-    type KnowledgeIndexStatus, type MarkdownFile, type Project, type ProjectVaultAssociation, type Vault, type VaultTreeEntry
+    getProjectVaultIndexStatus, indexProjectVault, searchProjectKnowledge,
+    type KnowledgeIndexStatus, type KnowledgeSearchResult, type MarkdownFile, type Project, type ProjectVaultAssociation, type Vault, type VaultTreeEntry
   } from './backend';
 
   export let backendAvailable = false;
@@ -38,6 +38,10 @@
   let noteLoading = false;
   let indexStatus: KnowledgeIndexStatus | null = null;
   let indexLoading = false;
+  let searchQuery = '';
+  let searchResults: KnowledgeSearchResult[] = [];
+  let searchStaleEntries = 0;
+  let searching = false;
   let newVaultPath = '';
   let newVaultName = '';
   let showRegisterForm = false;
@@ -88,6 +92,8 @@
     selectedNotePath = '';
     noteContent = '';
     indexStatus = null;
+    searchResults = [];
+    searchStaleEntries = 0;
     if (selectedProjectId) await loadAssociations();
   }
 
@@ -226,6 +232,28 @@
     await Promise.all([loadTree('.'), loadMarkdown(), loadIndexStatus()]);
   }
 
+  async function searchKnowledge() {
+    if (!selectedProjectId || !searchQuery.trim()) return;
+    searching = true;
+    error = '';
+    try {
+      const response = await searchProjectKnowledge(selectedProjectId, searchQuery, 8);
+      searchResults = response.results;
+      searchStaleEntries = response.staleEntries;
+    } catch (cause) {
+      error = messageOf(cause);
+      searchResults = [];
+      searchStaleEntries = 0;
+    } finally {
+      searching = false;
+    }
+  }
+
+  async function openSearchResult(result: KnowledgeSearchResult) {
+    await selectAssociatedVault(result.vaultId);
+    await openNote({ relativePath: result.relativePath, size: 0, modifiedAt: '' });
+  }
+
   async function loadIndexStatus() {
     if (!selectedProjectId || !selectedVaultId) {
       indexStatus = null;
@@ -302,6 +330,8 @@
     try {
       const updated = await setProjectVaultScopes(selectedProjectId, selectedVaultId, draftScopes);
       associations = associations.map((item) => item.vaultId === selectedVaultId ? updated : item);
+      searchResults = [];
+      searchStaleEntries = 0;
       await Promise.all([loadMarkdown(), loadIndexStatus()]);
       notice = draftScopes.length ? 'Project access scopes saved. The previous index was cleared and must be rebuilt.' : 'All access to this Vault is blocked for the selected Project.';
     } catch (cause) {
@@ -419,6 +449,27 @@
               {@const vault = vaults.find((item) => item.id === association.vaultId)}
               <button class:active={selectedVaultId === association.vaultId} class="association-tab" onclick={() => void selectAssociatedVault(association.vaultId)}><BookOpen size={14} /><span>{vault?.name ?? association.vaultId}</span><small>{association.scopes.length} scope{association.scopes.length === 1 ? '' : 's'}</small></button>
             {/each}
+          </div>
+          <div class="knowledge-search-panel">
+            <div class="scope-heading"><div><span class="panel-kicker">LOCAL SEARCH</span><h3>Search Project knowledge</h3><p>Searches indexed notes across this Project's permitted Vault scopes.</p></div></div>
+            <div class="knowledge-search-controls">
+              <input aria-label="Search Project knowledge" bind:value={searchQuery} placeholder="Search notes, concepts, or phrases…" onkeydown={(event) => { if (event.key === 'Enter') void searchKnowledge(); }} />
+              <button class="primary-action" disabled={searching || !searchQuery.trim() || !associations.some((item) => item.scopes.length > 0)} onclick={() => void searchKnowledge()}>{#if searching}<RefreshCw size={14} /> Searching…{:else}<Search size={14} /> Search{/if}</button>
+            </div>
+            {#if searchStaleEntries > 0}<p class="search-warning">{searchStaleEntries} indexed entries were skipped because their source or access could not be verified. Refresh the affected Vault indexes.</p>{/if}
+            {#if searchResults.length > 0}
+              <div class="knowledge-search-results">
+                {#each searchResults as result (result.vaultId + ':' + result.relativePath)}
+                  <article class="knowledge-search-result">
+                    <div class="search-result-source"><strong>{result.relativePath}</strong><small>{result.vaultName} · {result.heading || 'Markdown note'} · Lines {result.startLine}–{result.endLine}</small></div>
+                    <p>{result.excerpt}</p>
+                    <button class="subtle-button" onclick={() => void openSearchResult(result)}>Open source note</button>
+                  </article>
+                {/each}
+              </div>
+            {:else if searchQuery.trim() && !searching}
+              <p class="search-empty">No matching indexed excerpts. Confirm that the relevant Vault has been indexed and that the Project still has access to its source paths.</p>
+            {/if}
           </div>
           {#if selectedAssociation && selectedVault}
             <div class="association-detail">
@@ -558,6 +609,20 @@
   .scope-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:9px; }
   .scope-chips span { padding:4px 6px; border:1px solid #354437; border-radius:5px; color:#b7c99f; background:#18221b; font:8px var(--mono); }
   .scope-denied { display:flex; align-items:center; gap:6px; margin:9px 0 0; color:#d4b78c; font-size:9px; }
+  .knowledge-search-panel { margin-top:14px; padding:13px; border:1px solid #2e3b34; border-radius:9px; background:#101715; }
+  .knowledge-search-controls { display:flex; gap:8px; margin-top:10px; }
+  .knowledge-search-controls input { flex:1; min-width:0; height:34px; padding:0 10px; border:1px solid #35443a; border-radius:7px; outline:none; color:#dce6dc; background:#151e19; font:10px system-ui; }
+  .knowledge-search-controls input:focus { border-color:#7c9a60; }
+  .knowledge-search-controls .primary-action { flex:0 0 auto; height:34px; }
+  .knowledge-search-results { display:grid; gap:8px; margin-top:12px; }
+  .knowledge-search-result { padding:10px; border:1px solid #2d3b32; border-radius:7px; background:#151e19; }
+  .search-result-source { display:flex; flex-direction:column; gap:4px; }
+  .search-result-source strong { color:#dbe7d9; font-size:9px; overflow-wrap:anywhere; }
+  .search-result-source small { color:#829188; font-size:8px; }
+  .knowledge-search-result p { margin:8px 0; color:#b4c1b5; font:9px/1.6 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .knowledge-search-result .subtle-button { height:26px; font-size:8px; }
+  .search-warning, .search-empty { margin:9px 0 0; color:#d5b98e; font-size:8px; line-height:1.5; }
+  .search-empty { color:#829188; }
   .index-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; padding:8px; border:1px solid #2c3a31; border-radius:7px; background:#151e19; }
   .index-toolbar small { color:#91a092; font-size:8px; line-height:1.5; }
   .index-toolbar .subtle-button { flex:0 0 auto; height:28px; font-size:8px; }
