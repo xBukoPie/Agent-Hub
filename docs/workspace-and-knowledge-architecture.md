@@ -5,7 +5,7 @@
 - **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
 - **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice has passed user verification.
 - **Platform:** Windows-first, local-first, modular monolith.
-- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. The local Vault registry, scoped Markdown browser, Project/Vault allowlists, and user-facing Knowledge workspace are implemented and user-tested. Manual per-Project/Vault indexing with incremental change detection and bounded, scope-checked local search have passed user verification. Explicit opt-in Knowledge retrieval is implemented for Chat and single-agent tasks and has passed user verification. Chat now persists one active Project context per conversation while retaining many-to-many Project conversation references; this latest context-selection checkpoint is awaiting user verification. Note editing, automatic Knowledge retrieval, and Swarm Knowledge integration are not implemented.
+- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. The local Vault registry, scoped Markdown browser, Project/Vault allowlists, and user-facing Knowledge workspace are implemented and user-tested. Manual per-Project/Vault indexing with incremental change detection and bounded, scope-checked local search have passed user verification. Explicit opt-in Knowledge retrieval is implemented for Chat and single-agent tasks and has passed user verification. Chat persists one active Project context per conversation while retaining many-to-many Project conversation references; this context-selection checkpoint passed user verification. Project execution-history references now support direct navigation and lifecycle cleanup. Note editing, automatic Knowledge retrieval, and Swarm Knowledge integration are not implemented.
 
 ## Goals
 
@@ -222,9 +222,9 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 ### Phase 3 — completion
 1. [x] Connect the Knowledge workspace to real Vault registry, browsing, and status (local verification pending).
 2. [x] Connect Projects to scoped Vault references (local verification pending).
-3. Remove all placeholder actions and sample-only states.
-4. Verify project, conversation, media, and Vault lifecycle behavior.
-5. Update README and workspace documentation to describe only tested capabilities.
+3. [x] Remove Project-specific placeholder actions and sample-only states; keep unrelated future Integration placeholders clearly marked.
+4. [x] Verify Project, conversation, media, Vault, Agent Task, and Swarm Run lifecycle behavior.
+5. [x] Update README and workspace documentation to describe implemented capabilities and explicit limitations.
 
 ## Acceptance criteria
 
@@ -248,3 +248,4 @@ The architecture foundation is ready for implementation when:
 - A Swarm Run link is independent of its child Agent Task links. Linking a parent run does not automatically associate its child tasks.
 - These links are organizational metadata only. They do not activate Project context, retrieve Knowledge, grant Vault access, or transfer tool/credential permissions.
 - Backend APIs, persistence, Project details controls, and task/run-side navigation for Agent Task and Swarm Run history are implemented. Project links open the corresponding history record; they remain organizational only and do not grant Knowledge, Vault, tool, credential, or execution permissions.
+- Deleting an Agent Task or Swarm Run removes its Project links. Startup reconciliation removes dangling links left by older app versions or interrupted cleanup. Opening Project details rechecks linked source records and removes stale references; source-store errors are surfaced and do not cause links to be deleted. Child Agent Task history remains independent when a parent Swarm Run is deleted.

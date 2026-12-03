@@ -25,7 +25,11 @@ A Windows-first desktop workspace for working with multiple AI models and agents
 
 The interface includes nine primary workspaces: Chat, Projects, Knowledge, Agents, Swarm, Integrations, Models, Activity, and Settings. Navigation, command search, and the monochrome charcoal theme are implemented.
 
-Chat is connected to local conversation storage, configured providers, model selection, streaming where supported, policy checks, and usage accounting. Agent profiles, bounded task execution, and the Swarm workspace are connected to local backend services. Swarm supports saved teams, validated task graphs, bounded parallel runs (up to two active child tasks across the application), dependency gating, explicitly selected read-only context sharing, approval pauses, child-task history, and coordinator-generated plan drafts that users must review and save manually. Projects now use local SQLite records with create/edit/archive/restore and archive-gated permanent deletion. Users can explicitly link existing conversations and media assets; these are references, not copies. The Knowledge workspace UI remains a placeholder. Backend services now provide a local Vault registry, scoped Markdown browsing and reading, and persistent Project-to-Vault associations with per-association path allowlists. Archived Projects can detach Vault links, and Project deletion or Vault unregistration is blocked while links remain. These backend operations are not yet exposed through the Knowledge UI. User-facing Vault management, indexing, search, and AI retrieval are not implemented. MCP/CLI execution and cloud sync are also not implied.
+Chat is connected to local conversation storage, configured providers, model selection, streaming where supported, policy checks, and usage accounting. Agent profiles, bounded task execution, and the Swarm workspace are connected to local backend services. Swarm supports saved teams, validated task graphs, bounded parallel runs (up to two active child tasks across the application), dependency gating, explicitly selected read-only context sharing, approval pauses, child-task history, and coordinator-generated plan drafts that users must review and save manually.
+
+Projects use local SQLite records with create/edit/archive/restore and archive-gated permanent deletion. A Project can reference existing conversations, media assets, Vaults, Agent Task history, and Swarm Run history without copying or taking ownership of those records. Project details can open linked Agent Task and Swarm Run history directly. Chat can persist an active Project context per conversation while retaining other Project associations. Deleting a conversation, media asset, Agent Task, or Swarm Run cleans its Project references; startup reconciliation also removes dangling references. Project links are organizational metadata and do not grant execution or tool permissions.
+
+The Knowledge workspace supports local Vault registration and verification, explicit Project/Vault path scopes, scoped read-only Markdown browsing, manual indexing and refresh, and bounded local lexical search. Chat and single-agent tasks can retrieve bounded Knowledge excerpts only when the user explicitly opts in. Notes remain untrusted reference data. Note editing, semantic/vector search, automatic background indexing, and Swarm Knowledge retrieval are not implemented. MCP/CLI execution and cloud sync are also not implied.
 
 ### Backend foundation
 
@@ -41,7 +45,7 @@ Only appearance preferences are stored in the settings file. Provider API keys a
 
 See [Backend Foundation](docs/backend-foundation.md) for the architecture, storage locations, service contract, and verification steps.
 
-The planned Project and Knowledge boundaries are documented in [Workspace and Knowledge Architecture](docs/workspace-and-knowledge-architecture.md). The document defines the boundaries and current implementation status for Projects and Knowledge. Projects CRUD, a backend-only Vault registry, and backend Project-to-Vault scope enforcement are implemented; user-facing Vault management, indexing, search, and AI retrieval are not.
+The Project and Knowledge boundaries and implementation details are documented in [Workspace and Knowledge Architecture](docs/workspace-and-knowledge-architecture.md).
 
 ### Model Gateway foundation
 
@@ -75,7 +79,7 @@ Agent Hub uses a local-first media asset store. Original audio/video bytes are k
 - **Limits:** Up to four audio/video assets combined per message. Audio and video each have a separate 25 MiB per-file and combined-per-kind request limit. Images have their existing separate limits.
 - **Privacy and consent:** Media remains local until a user submits a supported request. Provider transfer is subject to the normal execution policy, cost approval, and selected provider/model.
 - **Playback:** Video playback depends on Windows WebView2 and installed codec support. A file may pass container validation and still fail to play on a particular system. Imported videos do not currently include caption tracks.
-- **Scope:** The media library remains workspace-wide. Projects can store explicit references to existing media assets without moving or duplicating their bytes. Project-to-Vault associations and scoped backend file access are implemented, but the Projects/Knowledge UI integration and Project-aware chat context are not implemented yet.
+- **Scope:** The media library remains workspace-wide. Projects can store explicit references to existing media assets without moving or duplicating their bytes. Project-to-Vault associations, the Knowledge workspace integration, and persistent Project context in Chat are implemented.
 
 See [Model Gateway Foundation](docs/model-gateway.md), [Model Routing](docs/model-routing.md), and [Multimodal Orchestration Architecture](docs/multimodal-orchestration-architecture.md) for adapter and routing details.
 
