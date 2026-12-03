@@ -203,6 +203,10 @@ func (s *Store) addAssociation(table, column, projectID, targetID string) error 
 func (s *Store) removeAssociation(table, column, projectID, targetID string) error {
 	projectID, targetID = strings.TrimSpace(projectID), strings.TrimSpace(targetID)
 	if projectID == "" || targetID == "" { return errors.New("project and associated record IDs are required") }
+	if _, err := s.Get(projectID); err != nil { return err }
+	var archived int
+	if err := s.db.QueryRow("SELECT CASE WHEN archived_at IS NULL THEN 0 ELSE 1 END FROM projects WHERE id=?", projectID).Scan(&archived); err != nil { return err }
+	if archived != 0 { return errors.New("restore the project before changing its associations") }
 	query := fmt.Sprintf("DELETE FROM %s WHERE project_id=? AND %s=?", table, column)
 	if _, err := s.db.Exec(query, projectID, targetID); err != nil { return fmt.Errorf("remove project association: %w", err) }
 	return nil
