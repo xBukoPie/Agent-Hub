@@ -18,6 +18,7 @@ import (
 const (
 	MaxDependencyOutputBytes = 64 * 1024
 	maxSwarmChildPromptBytes = 128 * 1024
+	// MaxParallelSwarmTasks is the application-wide cap for active swarm children.
 	MaxParallelSwarmTasks = 2
 )
 
@@ -165,8 +166,8 @@ func (s *Service) DeleteSwarmDefinition(id string) error {
 	return s.definitions.Delete(id)
 }
 
-// StartSwarmRun creates a durable run and begins sequential execution in the
-// background. The returned run can be polled with GetSwarmRun.
+// StartSwarmRun creates a durable run and begins bounded parallel execution
+// in the background. The returned run can be polled with GetSwarmRun.
 func (s *Service) StartSwarmRun(definitionID string) (Run, error) {
 	if s == nil || s.definitions == nil || s.runs == nil || s.profiles == nil {
 		return Run{}, errors.New("swarm service is unavailable")
