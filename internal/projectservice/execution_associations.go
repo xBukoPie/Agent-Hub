@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/xBukoPie/Agent-Hub/internal/projectstore"
 )
@@ -60,4 +59,3 @@ func (s *Service) GetProjectExecutionAssociations(projectID string) (projectstor
 	return s.store.ExecutionAssociations(strings.TrimSpace(projectID))
 }
 
-var _ sync.Locker
