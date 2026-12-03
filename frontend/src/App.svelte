@@ -1314,7 +1314,8 @@
     projectsLoading = true;
     projectsError = '';
     try {
-      projects = await listProjects(showArchivedProjects);
+      const allProjects = await listProjects(true);
+      projects = allProjects.filter((project) => showArchivedProjects ? !!project.archivedAt : !project.archivedAt);
     } catch (error) {
       projectsError = error instanceof Error ? error.message : 'Could not load projects.';
     } finally {
@@ -2237,7 +2238,7 @@
             <button class="primary-action" disabled={!backendAvailable || projectsLoading} onclick={() => openProjectForm()}><Plus size={16} /> New project</button>
           </div>
           <div class="section-toolbar">
-            <span>{showArchivedProjects ? 'ALL PROJECTS' : 'ACTIVE PROJECTS'} <b>{projects.length.toString().padStart(2, '0')}</b></span>
+            <span>{showArchivedProjects ? 'ARCHIVED PROJECTS' : 'ACTIVE PROJECTS'} <b>{projects.length.toString().padStart(2, '0')}</b></span>
             <button class="subtle-button" disabled={!backendAvailable || projectsLoading} onclick={() => { showArchivedProjects = !showArchivedProjects; void loadProjects(); }}>{showArchivedProjects ? 'Show active projects' : 'Show archived projects'}</button>
           </div>
           {#if projectsError}<p class="project-error" role="alert">{projectsError}</p>{/if}
