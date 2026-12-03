@@ -1,4 +1,5 @@
 <script lang="ts">
+  export let focusRunId = '';
   import { onMount } from 'svelte';
   import { Plus, Save, Play, RefreshCw, Trash2, X, ChevronDown, ChevronRight, ShieldCheck, Clock3, CheckCircle2, AlertCircle, PauseCircle, Bot, GitBranch, ArrowUp, ArrowDown, FileText, Sparkles } from '@lucide/svelte';
   import {
@@ -48,6 +49,11 @@
 
   $: selectedDefinition = definitions.find((item) => item.id === selectedDefinitionId) ?? null;
   $: selectedRun = runs.find((item) => item.id === selectedRunId) ?? null;
+  $: if (focusRunId && runs.some((run) => run.id === focusRunId) && (selectedRunId !== focusRunId || expandedRunId !== focusRunId)) {
+    selectedRunId = focusRunId;
+    expandedRunId = focusRunId;
+    void refreshApproval();
+  }
   $: eligibleProfiles = profiles.filter((profile) => draft.memberIds.includes(profile.id));
   $: planningCoordinators = profiles.filter((profile) => planningMemberIds.includes(profile.id) && !!profile.providerId?.trim() && !!profile.modelId?.trim());
   $: selectedPlanningCoordinator = profiles.find((profile) => profile.id === planningCoordinatorId) ?? null;

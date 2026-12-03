@@ -247,4 +247,4 @@ The architecture foundation is ready for implementation when:
 - Archived Projects reject additions and removals. Permanently deleting an archived Project cascades only its association rows; it does not delete task or run history.
 - A Swarm Run link is independent of its child Agent Task links. Linking a parent run does not automatically associate its child tasks.
 - These links are organizational metadata only. They do not activate Project context, retrieve Knowledge, grant Vault access, or transfer tool/credential permissions.
-- Backend APIs, persistence, and Project details controls for linking/unlinking Agent Task and Swarm Run history are implemented. These links are organizational only and do not grant Knowledge, Vault, tool, credential, or execution permissions. Task/run-side navigation remains pending.
+- Backend APIs, persistence, Project details controls, and task/run-side navigation for Agent Task and Swarm Run history are implemented. Project links open the corresponding history record; they remain organizational only and do not grant Knowledge, Vault, tool, credential, or execution permissions.

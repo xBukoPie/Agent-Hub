@@ -1810,6 +1810,8 @@ html, body, #app {
 .project-association-row { display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0; padding:8px 9px; border:1px solid #35352f; border-radius:7px; background:#191919; }
 .project-association-row > span { min-width:0; overflow:hidden; color:#c9c4b9; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
 .project-association-row .subtle-button { flex:0 0 auto; height:26px; }
+.project-association-actions { display:flex; flex:0 0 auto; align-items:center; gap:5px; }
+.project-association-actions .subtle-button { min-width:48px; }
 .project-link-row { display:flex; align-items:center; gap:7px; }
 .project-link-row select { flex:1; min-width:0; min-height:32px; padding:5px 8px; border:1px solid #45413a; border-radius:7px; color:#ded9cf; background:#181818; font-size:10px; }
 .project-detail-actions { flex-wrap:wrap; }

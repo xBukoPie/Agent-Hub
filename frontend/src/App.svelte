@@ -103,6 +103,7 @@
   let projectSwarmRunHistory: SwarmRun[] = [];
   let projectAgentTaskSelection = '';
   let projectSwarmRunSelection = '';
+  let focusedSwarmRunId = '';
   let workspaceMediaOpen = false;
   let imageReadBusy = false;
   let notice = '';
@@ -1573,6 +1574,18 @@
     }
   }
 
+  function openProjectAgentTask(taskId: string) {
+    activeProject = null;
+    navigate('agents');
+    void openTaskHistory(taskId);
+  }
+
+  function openProjectSwarmRun(runId: string) {
+    activeProject = null;
+    focusedSwarmRunId = runId;
+    navigate('swarms');
+  }
+
   async function loadConversations() {
     if (!backendAvailable) return;
     try {
@@ -2764,7 +2777,7 @@
         </section>
 
       {:else if activePage === 'swarms'}
-        <section class="content-page"><Swarms /></section>
+        <section class="content-page"><Swarms focusRunId={focusedSwarmRunId} /></section>
 
       {:else if activePage === 'integrations'}
         <section class="content-page">
@@ -3062,7 +3075,10 @@
                 {@const task = projectAgentTaskHistory.find((item) => item.taskId === taskId)}
                 <div class="project-association-row">
                   <span>{task ? task.agentName + ' · ' + task.status + ' · ' + task.task : 'Unavailable task · ' + taskId.slice(0, 8)}</span>
-                  <button class="subtle-button" disabled={projectAssociationBusy || !!activeProject.archivedAt} onclick={() => void unlinkAgentTaskFromProject(taskId)}>Remove</button>
+                  <div class="project-association-actions">
+                    <button class="subtle-button" onclick={() => openProjectAgentTask(taskId)}>Open</button>
+                    <button class="subtle-button" disabled={projectAssociationBusy || !!activeProject.archivedAt} onclick={() => void unlinkAgentTaskFromProject(taskId)}>Remove</button>
+                  </div>
                 </div>
               {/each}
             {/if}
@@ -3089,7 +3105,10 @@
                 {@const run = projectSwarmRunHistory.find((item) => item.id === runId)}
                 <div class="project-association-row">
                   <span>{run ? run.definitionName + ' · ' + run.status + ' · ' + run.id.slice(0, 8) : 'Unavailable run · ' + runId.slice(0, 8)}</span>
-                  <button class="subtle-button" disabled={projectAssociationBusy || !!activeProject.archivedAt} onclick={() => void unlinkSwarmRunFromProject(runId)}>Remove</button>
+                  <div class="project-association-actions">
+                    <button class="subtle-button" onclick={() => openProjectSwarmRun(runId)}>Open</button>
+                    <button class="subtle-button" disabled={projectAssociationBusy || !!activeProject.archivedAt} onclick={() => void unlinkSwarmRunFromProject(runId)}>Remove</button>
+                  </div>
                 </div>
               {/each}
             {/if}
