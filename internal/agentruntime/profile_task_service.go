@@ -119,9 +119,24 @@ func (s *ProfileTaskService) RunProfileTaskContext(ctx context.Context, input Pr
 	} else if (providerID == "") != (modelID == "") {
 		return TaskResult{}, errors.New("automatic approval retries must pin both provider and model IDs")
 	}
+	runInput := RunTaskInput{
+		TaskID: strings.TrimSpace(input.TaskID),
+		AgentID: profile.ID,
+		AgentName: profile.Name,
+		AgentInstructions: profile.Instructions,
+		ProviderID: providerID,
+		ModelID: modelID,
+		Task: strings.TrimSpace(input.Task),
+		SkillNames: append([]string(nil), profile.SkillNames...),
+		Consent: input.Consent,
+		Auto: input.Auto,
+	}
+	if err := validateInput(runInput); err != nil {
+		return TaskResult{}, err
+	}
+
 	knowledgeProjectID := strings.TrimSpace(input.KnowledgeProjectID)
 	knowledgeQuery := strings.TrimSpace(input.KnowledgeQuery)
-	var knowledgeReferences []knowledge.KnowledgeSearchResult
 	if (knowledgeProjectID == "") != (knowledgeQuery == "") {
 		return TaskResult{}, errors.New("select a Project and enter a Knowledge search query together")
 	}
@@ -136,23 +151,7 @@ func (s *ProfileTaskService) RunProfileTaskContext(ctx context.Context, input Pr
 		if len(search.Results) == 0 {
 			return TaskResult{}, errors.New("no current indexed Knowledge notes matched that query; build or refresh the Project's Vault index, or change the search query")
 		}
-		knowledgeReferences = search.Results
-	}
-	runInput := RunTaskInput{
-		TaskID: strings.TrimSpace(input.TaskID),
-		AgentID: profile.ID,
-		AgentName: profile.Name,
-		AgentInstructions: profile.Instructions,
-		ProviderID: providerID,
-		ModelID: modelID,
-		Task: strings.TrimSpace(input.Task),
-		SkillNames: append([]string(nil), profile.SkillNames...),
-		Consent: input.Consent,
-		Auto: input.Auto,
-		KnowledgeReferences: knowledgeReferences,
-	}
-	if err := validateInput(runInput); err != nil {
-		return TaskResult{}, err
+		runInput.KnowledgeReferences = append([]knowledge.KnowledgeSearchResult(nil), search.Results...)
 	}
 	record := TaskHistorySummary{
 		TaskID: runInput.TaskID,
