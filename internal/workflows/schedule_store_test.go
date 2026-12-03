@@ -34,8 +34,8 @@ func TestScheduleStorePersistsSchedulesAndDefaultsToAppOpen(t *testing.T) {
 	if err != nil || got.WorkflowID != schedule.WorkflowID {
 		t.Fatalf("Get() = %#v, %v", got, err)
 	}
-	if !store.HasWorkflowSchedules(schedule.WorkflowID) {
-		t.Fatal("schedule reference was not found")
+	if found, err := store.HasWorkflowSchedules(schedule.WorkflowID); err != nil || !found {
+		t.Fatalf("schedule reference was not found: found=%v err=%v", found, err)
 	}
 	if err := store.SetRuntimeMode(RuntimeModeBackground); err != nil {
 		t.Fatal(err)
@@ -50,8 +50,8 @@ func TestScheduleStorePersistsSchedulesAndDefaultsToAppOpen(t *testing.T) {
 	if _, err := store.Get(schedule.ID); !errors.Is(err, ErrScheduleNotFound) {
 		t.Fatalf("expected ErrScheduleNotFound, got %v", err)
 	}
-	if store.HasWorkflowSchedules(schedule.WorkflowID) {
-		t.Fatal("deleted schedule still references workflow")
+	if found, err := store.HasWorkflowSchedules(schedule.WorkflowID); err != nil || found {
+		t.Fatalf("deleted schedule still references workflow: found=%v err=%v", found, err)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("schedule store file missing: %v", err)

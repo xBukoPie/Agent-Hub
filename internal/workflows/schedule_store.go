@@ -129,22 +129,22 @@ func (s *ScheduleStore) Delete(id string) error {
 	return ErrScheduleNotFound
 }
 
-func (s *ScheduleStore) HasWorkflowSchedules(workflowID string) bool {
+func (s *ScheduleStore) HasWorkflowSchedules(workflowID string) (bool, error) {
 	if s == nil || strings.TrimSpace(s.path) == "" {
-		return false
+		return false, errors.New("workflow schedule store is unavailable")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	doc, err := s.loadLocked()
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, schedule := range doc.Schedules {
 		if schedule.WorkflowID == strings.TrimSpace(workflowID) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (s *ScheduleStore) GetSettings() (WorkflowAutomationSettings, error) {

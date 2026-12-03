@@ -14,15 +14,25 @@ type ProfileRepository interface {
 	Get(string) (agentruntime.AgentProfile, error)
 }
 
+type ScheduleReferenceChecker interface {
+	HasWorkflowSchedules(string) (bool, error)
+}
+
 // Service exposes workflow definition management to the desktop application.
-// Execution is intentionally added in a later increment.
 type Service struct {
 	store *Store
 	profiles ProfileRepository
+	schedules ScheduleReferenceChecker
 }
 
 func NewService(store *Store, profiles ProfileRepository) *Service {
 	return &Service{store: store, profiles: profiles}
+}
+
+func (s *Service) SetScheduleReferenceChecker(checker ScheduleReferenceChecker) {
+	if s != nil {
+		s.schedules = checker
+	}
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -33,12 +43,16 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 }
 
 func (s *Service) ListWorkflows() ([]Definition, error) {
-	if s == nil || s.store == nil { return nil, errors.New("workflow service is unavailable") }
+	if s == nil || s.store == nil {
+		return nil, errors.New("workflow service is unavailable")
+	}
 	return s.store.List()
 }
 
 func (s *Service) GetWorkflow(id string) (Definition, error) {
-	if s == nil || s.store == nil { return Definition{}, errors.New("workflow service is unavailable") }
+	if s == nil || s.store == nil {
+		return Definition{}, errors.New("workflow service is unavailable")
+	}
 	return s.store.Get(id)
 }
 
@@ -46,7 +60,9 @@ func (s *Service) SaveWorkflow(definition Definition) (Definition, error) {
 	if s == nil || s.store == nil || s.profiles == nil {
 		return Definition{}, errors.New("workflow service is unavailable")
 	}
-	if err := definition.Validate(); err != nil { return Definition{}, err }
+	if err := definition.Validate(); err != nil {
+		return Definition{}, err
+	}
 	for _, step := range definition.Steps {
 		if _, err := s.profiles.Get(strings.TrimSpace(step.AgentID)); err != nil {
 			return Definition{}, fmt.Errorf("%w: step %q references an unavailable Agent profile %q", ErrInvalidWorkflow, step.ID, step.AgentID)
@@ -56,6 +72,17 @@ func (s *Service) SaveWorkflow(definition Definition) (Definition, error) {
 }
 
 func (s *Service) DeleteWorkflow(id string) error {
-	if s == nil || s.store == nil { return errors.New("workflow service is unavailable") }
+	if s == nil || s.store == nil {
+		return errors.New("workflow service is unavailable")
+	}
+	if s.schedules != nil {
+		hasSchedules, err := s.schedules.HasWorkflowSchedules(strings.TrimSpace(id))
+		if err != nil {
+			return fmt.Errorf("check workflow schedules before deletion: %w", err)
+		}
+		if hasSchedules {
+			return errors.New("delete or disable this workflow's schedules before deleting the workflow")
+		}
+	}
 	return s.store.Delete(id)
 }
