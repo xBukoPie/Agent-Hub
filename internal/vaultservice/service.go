@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -13,12 +14,17 @@ import (
 type Service struct {
 	store *vaultstore.Store
 	unregisterGuard func(string) error
+	lifecycleMu *sync.Mutex
 }
 
 func New(store *vaultstore.Store) *Service { return &Service{store: store} }
 
 func (s *Service) SetUnregisterGuard(guard func(string) error) {
 	s.unregisterGuard = guard
+}
+
+func (s *Service) SetLifecycleMutex(mu *sync.Mutex) {
+	s.lifecycleMu = mu
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -44,6 +50,10 @@ func (s *Service) VerifyVault(id string) (vaultstore.Vault, error) {
 // UnregisterVault removes the registry entry only; the selected directory is untouched.
 func (s *Service) UnregisterVault(id string) error {
 	id = strings.TrimSpace(id)
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
+	}
 	if s.unregisterGuard != nil {
 		if err := s.unregisterGuard(id); err != nil {
 			return err
