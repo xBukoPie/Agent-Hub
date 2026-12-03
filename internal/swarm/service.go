@@ -775,6 +775,16 @@ func (s *Service) finishChild(runID, nodeID, status, message string, result agen
 			run.Message = message
 			run.CurrentNodeID = nodeID
 			run.FinishedAt = &now
+			if status == "failed" || status == "blocked" {
+				for i := range run.Nodes {
+					other := &run.Nodes[i]
+					if other.TaskID != nodeID && other.Status == "running" {
+						other.Status = "cancelled"
+						other.Message = "Cancelled because another swarm task stopped the run."
+						other.FinishedAt = &now
+					}
+				}
+			}
 			return
 		}
 
