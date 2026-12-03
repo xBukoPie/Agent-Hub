@@ -12,8 +12,8 @@ tasks:
           DEV: '{{.DEV | default "false"}}'
       - task: common:update:build-assets
     cmds:
-      - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.ROOT_DIR}}\\{{.BIN_DIR}}' | Out-Null"
-      - go build {{.BUILD_FLAGS}} -o "{{.ROOT_DIR}}\\{{.BIN_DIR}}\\{{.APP_NAME}}.exe" .
+      - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.ROOT_DIR}}\{{.BIN_DIR}}' | Out-Null"
+      - go build {{.BUILD_FLAGS}} -o "{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe" .
     vars:
       DEV: '{{.DEV | default "false"}}'
       BUILD_FLAGS: '{{if eq .DEV "true"}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui"{{end}}'
@@ -40,11 +40,11 @@ tasks:
     cmds:
       - wails3 generate webview2bootstrapper -dir "{{.ROOT_DIR}}/build/windows/nsis"
       - |
-        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user{{else}}-DWAILS_INSTALL_SCOPE=machine -DREQUEST_EXECUTION_LEVEL=admin{{end}} -DARG_WAILS_AMD64_BINARY="{{.ROOT_DIR}}\\{{.BIN_DIR}}\\{{.APP_NAME}}.exe" project.nsi
+        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user{{else}}-DWAILS_INSTALL_SCOPE=machine -DREQUEST_EXECUTION_LEVEL=admin{{end}} -DARG_WAILS_AMD64_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe" project.nsi
     vars:
       INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "user"}}'
 
   run:
     summary: Runs the Windows executable
     cmds:
-      - '"{{.ROOT_DIR}}\\{{.BIN_DIR}}\\{{.APP_NAME}}.exe"'
+      - '"{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe"'

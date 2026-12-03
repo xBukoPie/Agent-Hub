@@ -37,12 +37,12 @@ ManifestDPIAware true
 !insertmacro MUI_LANGUAGE "English"
 
 Name "${INFO_PRODUCTNAME}"
-OutFile "..\\..\\..\\bin\\${INFO_PROJECTNAME}-${ARCH}-installer.exe"
+OutFile "..\..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe"
 
 !if "${WAILS_INSTALL_SCOPE}" == "user"
-    InstallDir "$LOCALAPPDATA\\Programs\\${INFO_PRODUCTNAME}"
+    InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
 !else
-    InstallDir "$PROGRAMFILES64\\${INFO_COMPANYNAME}\\${INFO_PRODUCTNAME}"
+    InstallDir "$PROGRAMFILES64\${INFO_COMPANYNAME}\${INFO_PRODUCTNAME}"
 !endif
 
 ShowInstDetails show
@@ -58,8 +58,8 @@ Section "Agent Hub" SEC_MAIN
     SetOutPath "$INSTDIR"
     !insertmacro wails.files
 
-    CreateDirectory "$SMPROGRAMS\\Agent Hub"
-    CreateShortcut "$SMPROGRAMS\\Agent Hub\\Agent Hub.lnk" "$INSTDIR\\${PRODUCT_EXECUTABLE}"
+    CreateDirectory "$SMPROGRAMS\Agent Hub"
+    CreateShortcut "$SMPROGRAMS\Agent Hub\Agent Hub.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
@@ -67,7 +67,7 @@ Section "Agent Hub" SEC_MAIN
 SectionEnd
 
 Section /o "Create a Desktop shortcut" SEC_DESKTOP
-    CreateShortcut "$DESKTOP\\Agent Hub.lnk" "$INSTDIR\\${PRODUCT_EXECUTABLE}"
+    CreateShortcut "$DESKTOP\Agent Hub.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 SectionEnd
 
 Section "uninstall"
@@ -76,14 +76,14 @@ Section "uninstall"
     !insertmacro wails.unassociateFiles
     !insertmacro wails.unassociateCustomProtocols
 
-    Delete "$SMPROGRAMS\\Agent Hub\\Agent Hub.lnk"
-    RMDir "$SMPROGRAMS\\Agent Hub"
-    Delete "$DESKTOP\\Agent Hub.lnk"
+    Delete "$SMPROGRAMS\Agent Hub\Agent Hub.lnk"
+    RMDir "$SMPROGRAMS\Agent Hub"
+    Delete "$DESKTOP\Agent Hub.lnk"
 
     # Remove only files owned by the installer. Do not recursively delete
     # AppData, WebView2 profile data, Vaults, Projects, credentials, or other
     # user-owned files. Leave the install directory if it contains other files.
     !insertmacro wails.deleteUninstaller
-    Delete "$INSTDIR\\${PRODUCT_EXECUTABLE}"
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
     RMDir "$INSTDIR"
 SectionEnd

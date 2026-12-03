@@ -1,15 +1,15 @@
 {
-  "fixed": {
-    "file_version": "0.1.0"
-  },
-  "info": {
-    "0409": {
-      "ProductVersion": "0.1.0",
-      "CompanyName": "xBukoPie",
-      "FileDescription": "A unified workspace for AI models, agents, and tools.",
-      "LegalCopyright": "Copyright (c) 2026 xBukoPie",
-      "ProductName": "Agent Hub",
-      "Comments": "Windows-first desktop workspace."
-    }
-  }
+	"fixed": {
+		"file_version": "0.1.0"
+	},
+	"info": {
+		"0409": {
+			"ProductVersion": "0.1.0",
+			"CompanyName": "xBukoPie",
+			"FileDescription": "A unified workspace for AI models, agents, and tools.",
+			"LegalCopyright": "Copyright (c) 2026 xBukoPie",
+			"ProductName": "Agent Hub",
+			"Comments": "Windows-first desktop workspace."
+		}
+	}
 }

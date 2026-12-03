@@ -1,0 +1,83 @@
+name: Windows Package Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-package-check-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Build and validate Windows x64 installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Run Go tests
+        run: go test ./...
+
+      - name: Install Wails CLI v3.0.0
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+          $goBin = Join-Path (go env GOPATH) 'bin'
+          Add-Content -Path $env:GITHUB_PATH -Value $goBin
+          $wailsPath = Join-Path $goBin 'wails3.exe'
+          $moduleInfo = go version -m $wailsPath
+          if ($moduleInfo -notmatch 'github.com/wailsapp/wails/v3\s+v3\.0\.0') {
+            throw 'The installed Wails CLI is not v3.0.0.'
+          }
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+          $nsisPath = Join-Path $programFilesX86 'NSIS'
+          if (Test-Path (Join-Path $nsisPath 'makensis.exe')) {
+            Add-Content -Path $env:GITHUB_PATH -Value $nsisPath
+          }
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            throw 'NSIS installation completed, but makensis.exe was not found.'
+          }
+
+      - name: Build per-user Windows installer
+        run: wails3 package GOOS=windows INSTALL_SCOPE=user
+
+      - name: Verify package outputs
+        shell: pwsh
+        run: |
+          $outputs = @(
+            'bin/Agent-Hub.exe',
+            'bin/Agent-Hub-amd64-installer.exe'
+          )
+          foreach ($path in $outputs) {
+            if (-not (Test-Path $path)) {
+              throw "Expected package output is missing: $path"
+            }
+            if ((Get-Item $path).Length -le 0) {
+              throw "Package output is empty: $path"
+            }
+            Write-Host "$path - $((Get-Item $path).Length) bytes"
+          }
+
+      - name: Verify packaging left tracked sources unchanged
+        run: git diff --exit-code
