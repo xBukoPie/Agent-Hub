@@ -20,7 +20,7 @@ const (
 	maxStoredRuns = 100
 )
 
-var ErrRunNotFound = errors.New("swarm run not found")
+var (\n\tErrRunNotFound = errors.New("swarm run not found")\n\tErrRunNotTerminal = errors.New("only terminal swarm runs can be deleted")\n)
 
 type RunNode struct {
 	TaskID string `json:"taskId"`
@@ -91,7 +91,13 @@ func (s *RunStore) Create(run Run) error {
 		}
 	}
 	if len(doc.Runs) >= maxStoredRuns {
-		return fmt.Errorf("swarm run history has reached its %d-run limit", maxStoredRuns)
+		if !doc.Retention.Enabled {
+			return fmt.Errorf("swarm run history has reached its %d-run limit; delete terminal runs or enable automatic retention", maxStoredRuns)
+		}
+		doc.Runs = pruneTerminalRunsForCapacity(doc.Runs, doc.Retention.KeepRecent)
+		if len(doc.Runs) >= maxStoredRuns {
+			return fmt.Errorf("swarm run history is full and no terminal runs are available for automatic cleanup; delete a terminal run manually")
+		}
 	}
 	doc.Runs = append(doc.Runs, cloneRun(run))
 	return s.persistLocked(doc)
@@ -205,8 +211,84 @@ func (s *RunStore) RecoverInterrupted() error {
 	return s.persistLocked(doc)
 }
 
+
+func (s *RunStore) Delete(id string) error {
+	if s == nil || strings.TrimSpace(s.path) == "" { return errors.New("swarm run store is unavailable") }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.loadLocked()
+	if err != nil { return err }
+	for i, run := range doc.Runs {
+		if run.ID != id { continue }
+		if !terminalRunStatus(run.Status) { return ErrRunNotTerminal }
+		doc.Runs = append(doc.Runs[:i], doc.Runs[i+1:]...)
+		return s.persistLocked(doc)
+	}
+	return ErrRunNotFound
+}
+
+func (s *RunStore) GetRetentionSettings() (RunRetentionSettings, error) {
+	if s == nil || strings.TrimSpace(s.path) == "" { return RunRetentionSettings{}, errors.New("swarm run store is unavailable") }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.loadLocked()
+	if err != nil { return RunRetentionSettings{}, err }
+	return doc.Retention, nil
+}
+
+func (s *RunStore) UpdateRetentionSettings(settings RunRetentionSettings) error {
+	if s == nil || strings.TrimSpace(s.path) == "" { return errors.New("swarm run store is unavailable") }
+	if err := validateRunRetentionSettings(settings); err != nil { return err }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.loadLocked()
+	if err != nil { return err }
+	doc.Retention = settings
+	return s.persistLocked(doc)
+}
+
+func (s *RunStore) HistoryInfo() (RunHistoryInfo, error) {
+	if s == nil || strings.TrimSpace(s.path) == "" { return RunHistoryInfo{}, errors.New("swarm run store is unavailable") }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.loadLocked()
+	if err != nil { return RunHistoryInfo{}, err }
+	info := RunHistoryInfo{StoredRuns:len(doc.Runs), Limit:maxStoredRuns, WarningThreshold:RunHistoryWarningThreshold, CriticalThreshold:RunHistoryCriticalThreshold, Retention:doc.Retention}
+	if info.StoredRuns >= info.CriticalThreshold { info.WarningLevel = "critical" } else if info.StoredRuns >= info.WarningThreshold { info.WarningLevel = "warning" }
+	return info, nil
+}
+
+func validateRunRetentionSettings(settings RunRetentionSettings) error {
+	if settings.KeepRecent < 1 || settings.KeepRecent > maxStoredRuns {
+		return fmt.Errorf("automatic retention must keep between 1 and %d terminal runs", maxStoredRuns)
+	}
+	return nil
+}
+
+func pruneTerminalRunsForCapacity(runs []Run, keepRecent int) []Run {
+	terminal := make([]Run, 0, len(runs))
+	for _, run := range runs { if terminalRunStatus(run.Status) { terminal = append(terminal, run) } }
+	sort.Slice(terminal, func(i, j int) bool {
+		if terminal[i].CreatedAt.Equal(terminal[j].CreatedAt) { return terminal[i].ID < terminal[j].ID }
+		return terminal[i].CreatedAt.Before(terminal[j].CreatedAt)
+	})
+	remove := make(map[string]struct{})
+	for i := 0; i < len(terminal)-keepRecent; i++ { remove[terminal[i].ID] = struct{}{} }
+	remaining := len(runs)-len(remove)
+	for _, run := range terminal {
+		if remaining < maxStoredRuns { break }
+		if _, alreadyRemoved := remove[run.ID]; alreadyRemoved { continue }
+		remove[run.ID] = struct{}{}
+		remaining--
+	}
+	if len(remove) == 0 { return runs }
+	kept := make([]Run, 0, len(runs)-len(remove))
+	for _, run := range runs { if _, deleted := remove[run.ID]; !deleted { kept = append(kept, run) } }
+	return kept
+}
+
 func (s *RunStore) loadLocked() (runDocument, error) {
-	doc := runDocument{SchemaVersion: runStoreSchemaVersion, Runs: []Run{}}
+	doc := runDocument{SchemaVersion: runStoreSchemaVersion, Runs: []Run{}, Retention:DefaultRunRetentionSettings()}
 	file, err := os.Open(s.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
