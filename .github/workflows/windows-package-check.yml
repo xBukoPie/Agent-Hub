@@ -50,7 +50,8 @@ jobs:
           $wailsPath = Join-Path $goBin 'wails3.exe'
           $moduleInfo = go version -m $wailsPath
           Write-Host $moduleInfo
-          if ($moduleInfo -notmatch '(?m)^mod\s+github\.com/wailsapp/wails/v3\s+v3\.0\.0(?:\s|$)') {
+          $moduleInfoText = $moduleInfo -join "`n"
+          if ($moduleInfoText -notmatch 'github\.com/wailsapp/wails/v3\s+v3\.0\.0(?:\s|$)') {
             throw 'The installed Wails CLI module version is not v3.0.0.'
           }
 
