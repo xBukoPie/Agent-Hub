@@ -805,3 +805,34 @@ func TestRunStoreDeleteRejectsNonTerminalAndDeletesTerminal(t *testing.T) {
 		t.Fatalf("deleted run lookup error = %v, want ErrRunNotFound", err)
 	}
 }
+
+
+func TestDeleteSwarmRunPreservesChildTaskHistoryAndRejectsActiveExecution(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	service := newTestSwarmService(t, runner, history)
+	now := time.Now().UTC()
+	run := retentionTestRun(42, "completed", now)
+	run.Nodes[0].ChildTaskID = "child-retention-record"
+	if err := service.runs.Create(run); err != nil { t.Fatal(err) }
+	history.put(agentruntime.TaskHistoryRecord{TaskHistorySummary:agentruntime.TaskHistorySummary{
+		TaskID:run.Nodes[0].ChildTaskID, AgentID:"worker", AgentName:"Worker",
+		Task:"Preserve this history.", Status:"completed",
+	}, Output:"durable child output"})
+	service.mu.Lock()
+	service.running[run.ID] = true
+	service.mu.Unlock()
+	if err := service.DeleteSwarmRun(run.ID); err == nil {
+		t.Fatal("deleting a run with an active coordinator should be rejected")
+	}
+	service.mu.Lock()
+	delete(service.running, run.ID)
+	service.mu.Unlock()
+	if err := service.DeleteSwarmRun(run.ID); err != nil { t.Fatal(err) }
+	if _, err := service.GetSwarmRun(run.ID); !errors.Is(err, ErrRunNotFound) {
+		t.Fatalf("deleted parent run lookup error = %v", err)
+	}
+	child, err := history.Get(run.Nodes[0].ChildTaskID)
+	if err != nil { t.Fatalf("parent deletion removed child task history: %v", err) }
+	if child.Output != "durable child output" { t.Fatalf("child history output changed: %q", child.Output) }
+}
