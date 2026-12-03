@@ -434,9 +434,10 @@
   {/if}
   {#if loading}
     <div class="swarm-empty"><RefreshCw size={20}/><strong>Loading local swarm data…</strong></div>
-  {:else if profiles.length === 0}
-    <div class="swarm-empty"><Bot size={24}/><strong>No saved agent profiles</strong><p>Create at least one agent profile in Agents before building a swarm.</p></div>
   {:else}
+    {#if profiles.length === 0}
+      <div class="swarm-empty"><Bot size={24}/><strong>No saved agent profiles</strong><p>Existing run history remains available below. Create an agent profile in Agents before building or running swarms.</p></div>
+    {/if}
     <div class="swarm-overview">
       <article><span>SAVED TEAMS</span><strong>{definitions.length}</strong><small>Reusable definitions</small></article>
       <article><span>RUN HISTORY</span><strong>{historyInfo.storedRuns}/{historyInfo.limit}</strong><small>Stored run records</small></article>
@@ -447,7 +448,7 @@
 
     <div class="swarm-layout">
       <section class="swarm-panel swarm-teams">
-        <header><div><span class="swarm-eyebrow">TEAM LIBRARY</span><h2>Saved swarms</h2></div><button class="swarm-icon-button" title="Create swarm" onclick={startNewDefinition}><Plus size={17}/></button></header>
+        <header><div><span class="swarm-eyebrow">TEAM LIBRARY</span><h2>Saved swarms</h2></div><button class="swarm-icon-button" title="Create swarm" disabled={profiles.length === 0} onclick={startNewDefinition}><Plus size={17}/></button></header>
         {#if definitions.length === 0}
           <div class="swarm-list-empty">No saved teams yet. Create a team and assign task nodes to its members.</div>
         {:else}
@@ -460,7 +461,7 @@
         {#if selectedDefinition}
           <div class="swarm-team-actions">
             <button class="swarm-button secondary" onclick={() => editDefinition(selectedDefinition)}><Save size={14}/> Edit</button>
-            <button class="swarm-button primary" disabled={runningAction !== ''} onclick={() => void launchRun(selectedDefinition)}><Play size={14}/> Run team</button>
+            <button class="swarm-button primary" disabled={runningAction !== '' || profiles.length === 0} onclick={() => void launchRun(selectedDefinition)}><Play size={14}/> Run team</button>
             <button class="swarm-icon-button danger" title="Delete swarm" disabled={runningAction !== ''} onclick={() => void removeDefinition(selectedDefinition)}><Trash2 size={15}/></button>
           </div>
         {/if}
