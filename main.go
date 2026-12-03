@@ -228,6 +228,7 @@ func main() {
 		}
 	})
 	agentProfileTaskService := agentruntime.NewProfileTaskService(profileStore, agentRuntimeService, taskHistoryStore)
+	agentProfileTaskService.SetKnowledgeSearcher(knowledgeService)
 	agentRuntimeService.SetToolRuntime(toolAuthorizationService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, tools []modelgateway.ToolDefinition, consent bool) providerservice.ChatToolGenerationResult {
 		return providerservice.GenerateChatWithTools(providerService, ctx, providerID, modelID, messages, tools, consent)
 	})
