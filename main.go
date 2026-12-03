@@ -28,6 +28,8 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/swarm"
 	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
+	"github.com/xBukoPie/Agent-Hub/internal/vaultservice"
+	"github.com/xBukoPie/Agent-Hub/internal/vaultstore"
 )
 
 // Build the frontend first with: npm --prefix frontend run build.
@@ -107,6 +109,16 @@ func main() {
 		os.Exit(1)
 	}
 	projectService := projectservice.New(projectStore, conversationStore, mediaAssetStore)
+	vaultStore, err := vaultstore.Open(filepath.Join(filepath.Dir(settingsPath), "vaults.db"))
+	if err != nil {
+		logger.Error("could not open local Vault registry", "error", err)
+		_ = projectStore.Close()
+		_ = mediaAssetStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	vaultService := vaultservice.New(vaultStore)
 	var app *application.App
 	profileStore := agentruntime.NewProfileStore(agentruntime.DefaultProfileStorePath(settingsPath))
 	agentProfileService := agentruntime.NewProfileService(profileStore)
@@ -211,6 +223,7 @@ func main() {
 			application.NewService(providerService),
 			application.NewService(chatService),
 			application.NewService(projectService),
+			application.NewService(vaultService),
 			application.NewService(agentProfileService),
 			application.NewService(agentProfileTaskService),
 			application.NewService(taskHistoryService),
