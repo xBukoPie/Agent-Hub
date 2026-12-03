@@ -118,7 +118,7 @@ func (s *Service) ServiceShutdown() error {
 			run.UpdatedAt = now
 			run.FinishedAt = &now
 			for i := range run.Nodes {
-				if run.Nodes[i].Status == "running" || run.Nodes[i].Status == "approval_required" {
+				if run.Nodes[i].Status == "running" {
 					run.Nodes[i].Status = "interrupted"
 					run.Nodes[i].Message = run.Message
 					run.Nodes[i].FinishedAt = &now
@@ -132,7 +132,7 @@ func (s *Service) ServiceShutdown() error {
 		}
 	}
 	s.wg.Wait()
-	return s.runs.RecoverInterrupted()
+	return s.recoverInterruptedRuns()
 }
 
 // recoverInterruptedRuns reconciles parent nodes with durable child history.
@@ -142,7 +142,7 @@ func (s *Service) recoverInterruptedRuns() error {
 	runs, err := s.runs.List(maxStoredRuns)
 	if err != nil { return err }
 	for _, snapshot := range runs {
-		if snapshot.Status != "running" && snapshot.Status != "approval_required" { continue }
+		if snapshot.Status != "running" && snapshot.Status != "approval_required" && snapshot.Status != "interrupted" { continue }
 		err := s.mutateRun(snapshot.ID, func(run *Run) {
 			now := time.Now().UTC()
 			var providerApprovals []string

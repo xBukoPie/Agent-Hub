@@ -358,8 +358,6 @@ func (s *TaskHistoryStore) Delete(taskID string) error {
 	return tx.Commit()
 }
 
-// RecoverInterrupted marks running tasks and pending tool approvals interrupted after an unclean shutdown.
-// It never contacts a provider or attempts to resume generation.
 // RecoverInterrupted marks in-flight tasks and pending tool approvals interrupted.
 // Provider-consent pauses remain resumable because they have not started inference.
 func (s *TaskHistoryStore) RecoverInterrupted() error {

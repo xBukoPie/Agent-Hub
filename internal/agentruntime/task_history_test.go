@@ -203,7 +203,7 @@ func TestTaskHistoryMarksPendingToolApprovalInterruptedOnRestart(t *testing.T) {
 	store := openTestTaskHistory(t)
 	record := sampleHistorySummary("tool-approval-interrupted")
 	if err := store.StartOrResume(record, false); err != nil { t.Fatal(err) }
-	if err := store.Finish(record.TaskID, TaskResult{Status: "approval_required", Message: "pending tool approval"}, nil); err != nil { t.Fatal(err) }
+	if err := store.Finish(record.TaskID, TaskResult{Status: "approval_required", Message: "pending tool approval", ToolExecutions: []ToolExecutionSummary{{ToolID: "utility.calculator", Status: "approval_required"}}}, nil); err != nil { t.Fatal(err) }
 	if err := store.RecoverInterrupted(); err != nil { t.Fatal(err) }
 	got, err := store.Get(record.TaskID)
 	if err != nil { t.Fatal(err) }
