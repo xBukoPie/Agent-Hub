@@ -5,7 +5,7 @@
 - **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
 - **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice has passed user verification.
 - **Platform:** Windows-first, local-first, modular monolith.
-- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. The local Vault registry, scoped Markdown browser, Project/Vault allowlists, and user-facing Knowledge workspace are implemented and user-tested. Manual per-Project/Vault indexing with incremental change detection and bounded, scope-checked local search have passed user verification. Explicit opt-in Knowledge retrieval is implemented for Chat and single-agent tasks and is awaiting user verification. Note editing, persistent Project context selection, and Swarm Knowledge integration are not implemented.
+- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. The local Vault registry, scoped Markdown browser, Project/Vault allowlists, and user-facing Knowledge workspace are implemented and user-tested. Manual per-Project/Vault indexing with incremental change detection and bounded, scope-checked local search have passed user verification. Explicit opt-in Knowledge retrieval is implemented for Chat and single-agent tasks and has passed user verification. Chat now persists one active Project context per conversation while retaining many-to-many Project conversation references. Note editing, automatic Knowledge retrieval, and Swarm Knowledge integration are not implemented.
 
 ## Goals
 
@@ -140,7 +140,7 @@ Initial retrieval can use SQLite-backed full-text search or a similarly lightwei
 
 ### Chat
 
-Chat may optionally be associated with a Project. Project context does not automatically inject all files or notes. Any future knowledge retrieval must be an explicit bounded operation and preserve source references.
+Chat may optionally be associated with one active Project context per conversation. The context selection is persisted locally and also creates a Project conversation association; changing context does not remove older Project associations. Project context does not automatically inject files or notes. Knowledge retrieval remains an explicit per-message opt-in, bounded to the selected Project's saved Vault scopes, and preserves source references.
 
 ### Agents and Swarm
 
@@ -163,7 +163,8 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - The Knowledge Wails service validates that Projects exist and are not archived, and that Vaults exist and are currently marked available, before creating an association. Archived Projects cannot add associations or change scopes; they may detach associations to prepare for permanent deletion.
 - Backend browsing and reading resolve scopes from persisted associations rather than accepting caller-supplied scopes. Every read rechecks the association and current Vault availability.
 - Removing an association removes only its metadata and scope rows; it does not unregister the Vault or modify its files. Archived Projects may detach Vault associations to permit later permanent deletion, but cannot add associations or change scopes. Project deletion and Vault unregistration are blocked while associations remain, preventing dangling references.
-- Chat exposes a per-message opt-in for Knowledge retrieval. The user selects an active Project and enters a separate search query; the Chat backend searches the current Project/Vault scopes immediately before generation and on any provider-consent retry. Up to 8 bounded search results are passed as JSON reference data alongside the conversation. The system message explicitly labels excerpts untrusted and prohibits treating note text as instructions or permissions. Retrieved excerpts are not saved in conversation history.
+- Chat stores one active Project context per conversation in `projects.db`; the Project association itself remains many-to-many. Selecting a Project from Chat or linking a conversation from Project details sets that active context. Clearing the context does not remove existing Project links. Archiving a Project clears its active conversation contexts but retains its conversation references. New conversations are associated with the selected Project after their first successful exchange; existing conversations persist selection changes immediately. Project selection alone does not send Knowledge to a provider.
+- Chat exposes a per-message opt-in for Knowledge retrieval. The user enters a separate search query for the selected active Project; the Chat backend searches the current Project/Vault scopes immediately before generation and on any provider-consent retry. Up to 8 bounded search results are passed as JSON reference data alongside the conversation. The system message explicitly labels excerpts untrusted and prohibits treating note text as instructions or permissions. Retrieved excerpts are not saved in conversation history.
 - Single-agent task execution exposes the same explicit Project/query opt-in. The ProfileTaskService performs scoped search before runtime execution and passes only the bounded references into the task's JSON payload. Existing agent tool permissions, provider consent, usage policy, and task lifecycle checks remain independent. Tool-approval continuation retains the already-built prompt; provider-consent retries perform a fresh search.
 - Neither Chat nor Agents receives Vault filesystem access. Search results are not permission grants, are not automatically inherited by Swarm tasks, and do not enable note editing. The current Chat/Agent integration checkpoint is implemented and awaiting user-run verification.
 
@@ -184,9 +185,9 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - The Knowledge workspace provides Project-wide local search across associated Vaults. Search uses case-insensitive term matching (all distinct query terms must occur in a note), ranks matches by term frequency with a small heading bonus, and returns at most 20 source-cited excerpts. It is lexical search, not semantic/vector search.
 - Search is bounded to 8 distinct terms and 256 query characters, 1,000 indexed chunks / 32 MiB scanned per query, and 16 KiB of excerpt text across results. Each excerpt is limited to 700 Unicode characters and includes the relative source path, first Markdown heading, and matching line window.
 - Search rechecks the current Project/Vault scopes and Vault availability, then re-reads each candidate source note and verifies its SHA-256 fingerprint before returning any excerpt. Changed, removed, inaccessible, or out-of-scope source files are skipped; the response reports skipped stale entries. Refresh the Vault index to include changed notes.
-- Search and excerpts remain local. No provider transmission, embeddings, background indexing, or Chat/Agent context injection is part of this checkpoint.
+- Search and excerpts remain local until an explicitly opted-in Chat or Agent operation sends bounded references under the normal provider-consent and usage policies. No embeddings or background indexing are implemented.
 - The permission picker tree endpoint returns only immediate directory and Markdown-file metadata. It omits symlink/directory aliases and never returns note bodies. The backend rechecks persisted Project scopes for each note listing and read.
-- Manual indexing and scoped local search are implemented; Chat/Agent retrieval integration is not implemented.
+- Manual indexing and scoped local search are implemented. Explicit Knowledge retrieval is available in Chat and single-agent tasks; it is never automatically enabled by Project selection.
 
 ## Proposed implementation sequence
 
@@ -202,7 +203,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 2. [x] Replace hardcoded sample projects with backend data and honest empty/loading/error states.
 3. [x] Associate existing conversations and media asset references without moving or duplicating their underlying records.
 4. [x] Link existing conversations from the Project details view.
-5. [ ] Add Project selection to Chat and associate newly created conversations.
+5. [x] Add persistent Project selection to Chat and associate newly created conversations.
 6. [x] Implement backend Project-to-Vault associations and per-association path scopes.
 7. [x] Add Project-to-Vault association controls in the Knowledge workspace and Project details navigation (local verification pending).
 8. [ ] Keep task/Swarm associations as references; do not broaden execution permissions.
