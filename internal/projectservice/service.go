@@ -19,6 +19,8 @@ type Service struct {
 	mediaAssets *mediaasset.Store
 	deleteGuard func(string) error
 	lifecycleMu *sync.Mutex
+	taskReferenceExists executionReferenceValidator
+	runReferenceExists executionReferenceValidator
 }
 
 func New(store *projectstore.Store, conversations *conversationstore.Store, mediaAssets *mediaasset.Store) *Service {
