@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder, FolderOpen, Plus, RefreshCw, ShieldCheck, Trash2, X } from '@lucide/svelte';
+  import { BookOpen, Check, ChevronRight, FileText, Folder, Plus, RefreshCw, ShieldCheck, Trash2, X } from '@lucide/svelte';
   import {
     associateVaultWithProject, getProjectVaultAssociations, listProjectMarkdown, listProjects,
     listVaults, listVaultTree, readProjectMarkdown, registerVault, removeVaultFromProject,
