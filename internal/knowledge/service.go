@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -15,10 +16,23 @@ type Service struct {
 	associations *AssociationStore
 	projects     *projectstore.Store
 	vaults       *vaultstore.Store
+	lifecycleMu  *sync.Mutex
 }
 
 func NewService(associations *AssociationStore, projects *projectstore.Store, vaults *vaultstore.Store) *Service {
 	return &Service{associations: associations, projects: projects, vaults: vaults}
+}
+
+func (s *Service) SetLifecycleMutex(mu *sync.Mutex) {
+	s.lifecycleMu = mu
+}
+
+func (s *Service) lockLifecycle() func() {
+	if s.lifecycleMu == nil {
+		return func() {}
+	}
+	s.lifecycleMu.Lock()
+	return s.lifecycleMu.Unlock
 }
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -36,6 +50,8 @@ func (s *Service) ServiceShutdown() error {
 }
 
 func (s *Service) GetProjectVaultAssociations(projectID string) ([]ProjectVaultAssociation, error) {
+	unlock := s.lockLifecycle()
+	defer unlock()
 	projectID = strings.TrimSpace(projectID)
 	if _, err := s.projects.Get(projectID); err != nil {
 		return nil, err
@@ -44,6 +60,8 @@ func (s *Service) GetProjectVaultAssociations(projectID string) ([]ProjectVaultA
 }
 
 func (s *Service) AssociateVaultWithProject(projectID, vaultID string) (ProjectVaultAssociation, error) {
+	unlock := s.lockLifecycle()
+	defer unlock()
 	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
 	project, err := s.projects.Get(projectID)
 	if err != nil {
@@ -63,6 +81,8 @@ func (s *Service) AssociateVaultWithProject(projectID, vaultID string) (ProjectV
 }
 
 func (s *Service) SetProjectVaultScopes(projectID, vaultID string, scopes []string) (ProjectVaultAssociation, error) {
+	unlock := s.lockLifecycle()
+	defer unlock()
 	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
 	project, err := s.projects.Get(projectID)
 	if err != nil {
@@ -78,6 +98,8 @@ func (s *Service) SetProjectVaultScopes(projectID, vaultID string, scopes []stri
 }
 
 func (s *Service) RemoveVaultFromProject(projectID, vaultID string) error {
+	unlock := s.lockLifecycle()
+	defer unlock()
 	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
 	if _, err := s.projects.Get(projectID); err != nil {
 		return err
@@ -90,6 +112,8 @@ func (s *Service) RemoveVaultFromProject(projectID, vaultID string) error {
 // ListProjectMarkdown resolves the Project's persisted allowlist on the backend.
 // The caller cannot supply broader scopes to this method.
 func (s *Service) ListProjectMarkdown(projectID, vaultID string) ([]MarkdownFile, error) {
+	unlock := s.lockLifecycle()
+	defer unlock()
 	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
 	if _, err := s.projects.Get(projectID); err != nil {
 		return nil, err
@@ -110,6 +134,8 @@ func (s *Service) ListProjectMarkdown(projectID, vaultID string) ([]MarkdownFile
 
 // ReadProjectMarkdown rechecks the persisted Project allowlist for every read.
 func (s *Service) ReadProjectMarkdown(projectID, vaultID, relativePath string) (string, error) {
+	unlock := s.lockLifecycle()
+	defer unlock()
 	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
 	if _, err := s.projects.Get(projectID); err != nil {
 		return "", err
