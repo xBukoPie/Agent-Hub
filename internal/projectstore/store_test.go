@@ -47,6 +47,7 @@ func TestProjectValidationAndDeleteRequiresArchive(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if err := store.Delete(project.ID); !errors.Is(err, ErrMustBeArchived) { t.Fatalf("expected archive guard, got %v", err) }
 	if _, err := store.Archive(project.ID); err != nil { t.Fatal(err) }
+	if err := store.RemoveConversation(project.ID, "conversation-1"); err == nil { t.Fatal("expected archived project associations to be immutable") }
 	if err := store.Delete(project.ID); err != nil { t.Fatal(err) }
 	if _, err := store.Get(project.ID); !errors.Is(err, ErrNotFound) { t.Fatalf("expected not found after delete, got %v", err) }
 }
