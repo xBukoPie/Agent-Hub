@@ -224,6 +224,32 @@ func (s *Store) ConversationProjectContext(conversationID string) (string, error
 	return projectID, nil
 }
 
+// RemoveConversationReferences removes all Project links and active context for a deleted conversation.
+func (s *Store) RemoveConversationReferences(conversationID string) error {
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" { return errors.New("conversation ID is required") }
+	tx, err := s.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM conversation_project_contexts WHERE conversation_id=?", conversationID); err != nil {
+		return fmt.Errorf("remove deleted conversation Project context: %w", err)
+	}
+	if _, err := tx.Exec("DELETE FROM project_conversations WHERE conversation_id=?", conversationID); err != nil {
+		return fmt.Errorf("remove deleted conversation Project links: %w", err)
+	}
+	return tx.Commit()
+}
+
+// RemoveMediaAssetReferences removes all Project links for a deleted media asset.
+func (s *Store) RemoveMediaAssetReferences(assetID string) error {
+	assetID = strings.TrimSpace(assetID)
+	if assetID == "" { return errors.New("media asset ID is required") }
+	if _, err := s.db.Exec("DELETE FROM project_media_assets WHERE media_asset_id=?", assetID); err != nil {
+		return fmt.Errorf("remove deleted media asset Project links: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) RemoveConversation(projectID, conversationID string) error {
 	projectID, conversationID = strings.TrimSpace(projectID), strings.TrimSpace(conversationID)
 	if projectID == "" || conversationID == "" { return errors.New("project and conversation IDs are required") }
