@@ -98,7 +98,7 @@ jobs:
       - name: Smoke install and verify bundled executables
         shell: pwsh
         run: |
-          $installDir = Join-Path $env:RUNNER_TEMP 'Agent Hub Package Smoke'
+          $installDir = Join-Path $env:RUNNER_TEMP 'AgentHubPackageSmoke'
           $installer = (Resolve-Path 'bin/Agent-Hub-amd64-installer.exe').Path
           $process = Start-Process -FilePath $installer -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
           if ($process.ExitCode -ne 0) {

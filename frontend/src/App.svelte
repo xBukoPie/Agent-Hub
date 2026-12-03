@@ -1283,7 +1283,7 @@
         updateStatus = event.data as UpdateStatus;
       });
       unsubscribeUpdateProgress = Events.On('updater:progress', (event) => {
-        const payload = event.data as { downloaded?: number; total?: number };
+        const payload = event.data as { downloaded?: number; total?: number; bytesPerSecond?: number; etaSeconds?: number };
         updateProgress = { downloaded: payload.downloaded ?? 0, total: payload.total ?? 0, bytesPerSecond: payload.bytesPerSecond ?? 0, etaSeconds: payload.etaSeconds ?? 0 };
       });
       unsubscribeAgent = Events.On('agent:task:stream', (event) => {
@@ -1318,7 +1318,7 @@
     const confirmed = window.confirm('Download the verified Agent Hub update and close the application to install it? Your Projects, Vaults, conversations, and credentials will be preserved.');
     if (!confirmed) return;
     updateInstalling = true;
-    updateProgress = { downloaded: 0, total: updateStatus.packageSize ?? 0 };
+    updateProgress = { downloaded: 0, total: updateStatus.packageSize ?? 0, bytesPerSecond: 0, etaSeconds: 0 };
     try {
       updateStatus = await downloadAndInstallUpdate();
     } catch (error) {

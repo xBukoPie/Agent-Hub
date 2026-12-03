@@ -55,6 +55,21 @@ func run() error {
 	if err != nil { return err }
 	requestDir := filepath.Dir(requestPath)
 	defer scheduleCleanup(requestDir)
+	temporaryRoot, err := filepath.Abs(os.TempDir())
+	if err != nil { return err }
+	relativeTemp, err := filepath.Rel(temporaryRoot, requestDir)
+	if err != nil || relativeTemp == "." || relativeTemp == ".." || strings.HasPrefix(relativeTemp, ".."+string(os.PathSeparator)) {
+		return errors.New("handoff directory must be a dedicated child of the system temporary directory")
+	}
+	if dirInfo, err := os.Lstat(requestDir); err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("handoff directory is missing or is not a regular directory")
+	} else if attributes, ok := dirInfo.Sys().(*syscall.Win32FileAttributeData); ok && attributes.FileAttributes&0x400 != 0 {
+		return errors.New("handoff directory cannot be a Windows reparse point")
+	}
+	requestInfo, err := os.Lstat(requestPath)
+	if err != nil || !requestInfo.Mode().IsRegular() || requestInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("handoff request must be a regular, non-symlink file")
+	}
 
 	data, err := os.ReadFile(requestPath)
 	if err != nil { return fmt.Errorf("read update handoff: %w", err) }
@@ -88,7 +103,7 @@ func run() error {
 	if info, err := os.Lstat(installerPath); err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("staged installer is missing or is not a regular file")
 	}
-	if request.AssetName != "Agent-Hub-amd64-installer.exe" || request.ParentPID <= 0 {
+	if request.AssetName != "Agent-Hub-amd64-installer.exe" || request.ParentPID <= 0 || request.ParentPID == os.Getpid() {
 		return errors.New("update handoff contains invalid process or asset metadata")
 	}
 
@@ -261,6 +276,7 @@ func scheduleCleanup(directory string) {
 	// The helper executable is running from this directory and cannot delete itself.
 	commandLine := "ping -n 3 127.0.0.1 >nul & rmdir /S /Q \"" + strings.ReplaceAll(directory, "\"", "") + "\""
 	command := exec.Command("cmd.exe", "/C", commandLine)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = command.Start()
 }
 

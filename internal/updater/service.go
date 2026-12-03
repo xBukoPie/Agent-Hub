@@ -201,8 +201,8 @@ func (s *Service) startHelper(installerPath string, release releaseclient.Verifi
 		return errors.New("automatic updates currently support per-user installations under %LOCALAPPDATA%\\Programs; reinstall using the default per-user scope")
 	}
 	helperSource := filepath.Join(installDir, "Agent-Hub-update.exe")
-	info, err := os.Stat(helperSource)
-	if err != nil || !info.Mode().IsRegular() {
+	info, err := os.Lstat(helperSource)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("the independent update helper is missing; reinstall Agent Hub using a complete Windows installer")
 	}
 	tempDir, err := os.MkdirTemp("", "agenthub-update-handoff-*")
@@ -237,12 +237,14 @@ func (s *Service) startHelper(installerPath string, release releaseclient.Verifi
 }
 
 func copyFile(source, destination string) error {
+	sourceInfo, err := os.Lstat(source)
+	if err != nil { return err }
+	if !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("source is not a regular, non-symlink file")
+	}
 	input, err := os.Open(source)
 	if err != nil { return err }
 	defer input.Close()
-	info, err := input.Stat()
-	if err != nil { return err }
-	if !info.Mode().IsRegular() { return errors.New("source is not a regular file") }
 	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
 	if err != nil { return err }
 	_, copyErr := io.Copy(output, input)
