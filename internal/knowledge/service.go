@@ -1,0 +1,135 @@
+package knowledge
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/projectstore"
+	"github.com/xBukoPie/Agent-Hub/internal/vaultstore"
+)
+
+type Service struct {
+	associations *AssociationStore
+	projects     *projectstore.Store
+	vaults       *vaultstore.Store
+}
+
+func NewService(associations *AssociationStore, projects *projectstore.Store, vaults *vaultstore.Store) *Service {
+	return &Service{associations: associations, projects: projects, vaults: vaults}
+}
+
+func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+	if s == nil || s.associations == nil || s.projects == nil || s.vaults == nil {
+		return errors.New("Knowledge service dependencies are unavailable")
+	}
+	return nil
+}
+
+func (s *Service) ServiceShutdown() error {
+	if s == nil || s.associations == nil {
+		return nil
+	}
+	return s.associations.Close()
+}
+
+func (s *Service) GetProjectVaultAssociations(projectID string) ([]ProjectVaultAssociation, error) {
+	projectID = strings.TrimSpace(projectID)
+	if _, err := s.projects.Get(projectID); err != nil {
+		return nil, err
+	}
+	return s.associations.ListForProject(projectID)
+}
+
+func (s *Service) AssociateVaultWithProject(projectID, vaultID string) (ProjectVaultAssociation, error) {
+	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
+	project, err := s.projects.Get(projectID)
+	if err != nil {
+		return ProjectVaultAssociation{}, err
+	}
+	if project.ArchivedAt != nil {
+		return ProjectVaultAssociation{}, ErrProjectArchived
+	}
+	vault, err := s.vaults.Get(vaultID)
+	if err != nil {
+		return ProjectVaultAssociation{}, err
+	}
+	if vault.Status != vaultstore.StatusAvailable {
+		return ProjectVaultAssociation{}, errors.New("verify the Vault and make it available before associating it with a Project")
+	}
+	return s.associations.Add(projectID, vaultID)
+}
+
+func (s *Service) SetProjectVaultScopes(projectID, vaultID string, scopes []string) (ProjectVaultAssociation, error) {
+	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
+	project, err := s.projects.Get(projectID)
+	if err != nil {
+		return ProjectVaultAssociation{}, err
+	}
+	if project.ArchivedAt != nil {
+		return ProjectVaultAssociation{}, ErrProjectArchived
+	}
+	if _, err := s.vaults.Get(vaultID); err != nil {
+		return ProjectVaultAssociation{}, err
+	}
+	return s.associations.SetScopes(projectID, vaultID, scopes)
+}
+
+func (s *Service) RemoveVaultFromProject(projectID, vaultID string) error {
+	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
+	project, err := s.projects.Get(projectID)
+	if err != nil {
+		return err
+	}
+	if project.ArchivedAt != nil {
+		return ErrProjectArchived
+	}
+	return s.associations.Remove(projectID, vaultID)
+}
+
+// ListProjectMarkdown resolves the Project's persisted allowlist on the backend.
+// The caller cannot supply broader scopes to this method.
+func (s *Service) ListProjectMarkdown(projectID, vaultID string) ([]MarkdownFile, error) {
+	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
+	if _, err := s.projects.Get(projectID); err != nil {
+		return nil, err
+	}
+	association, err := s.associations.Get(projectID, vaultID)
+	if err != nil {
+		return nil, err
+	}
+	vault, err := s.vaults.Get(vaultID)
+	if err != nil {
+		return nil, err
+	}
+	if vault.Status != vaultstore.StatusAvailable {
+		return nil, errors.New("Vault is not currently available; verify it before browsing")
+	}
+	return ListMarkdown(vault.RootPath, association.Scopes)
+}
+
+// ReadProjectMarkdown rechecks the persisted Project allowlist for every read.
+func (s *Service) ReadProjectMarkdown(projectID, vaultID, relativePath string) (string, error) {
+	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
+	if _, err := s.projects.Get(projectID); err != nil {
+		return "", err
+	}
+	association, err := s.associations.Get(projectID, vaultID)
+	if err != nil {
+		return "", err
+	}
+	vault, err := s.vaults.Get(vaultID)
+	if err != nil {
+		return "", err
+	}
+	if vault.Status != vaultstore.StatusAvailable {
+		return "", errors.New("Vault is not currently available; verify it before reading")
+	}
+	content, err := ReadMarkdown(vault.RootPath, relativePath, association.Scopes)
+	if err != nil {
+		return "", err
+	}
+	return string(content), nil
+}
