@@ -273,7 +273,7 @@
         <button class="subtle-button" disabled={busy} onclick={() => formOpen = false}>Close</button>
       </div>
       <label class="workflow-field"><span>NAME</span><input bind:value={draft.name} maxlength="120" placeholder="e.g. Research and summarize" /></label>
-      <label class="workflow-field"><span>DESCRIPTION</span><textarea bind:value={draft.description} maxlength="2048" rows="2" placeholder="What should this workflow accomplish?" /></label>
+      <label class="workflow-field"><span>DESCRIPTION</span><textarea bind:value={draft.description} maxlength="2048" rows="2" placeholder="What should this workflow accomplish?"></textarea></label>
       <div class="workflow-step-list">
         {#each steps as step, index}
           <article class="workflow-step">
@@ -293,7 +293,7 @@
                   {#each agents as agent}<option value={agent.id}>{agent.name}</option>{/each}
                 </select>
               </label>
-              <label class="workflow-field workflow-prompt"><span>INSTRUCTIONS</span><textarea bind:value={step.prompt} maxlength="16384" rows="4" placeholder="Describe what this agent should do. The previous step's output will be supplied as untrusted reference data." /></label>
+              <label class="workflow-field workflow-prompt"><span>INSTRUCTIONS</span><textarea bind:value={step.prompt} maxlength="16384" rows="4" placeholder="Describe what this agent should do. The previous step's output will be supplied as untrusted reference data."></textarea></label>
             </div>
           </article>
         {/each}
