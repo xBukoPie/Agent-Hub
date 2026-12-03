@@ -37,10 +37,20 @@ This checklist is a release gate, not a claim that these tests have already pass
 
 - [ ] Test on a standard, non-administrator Windows account.
 - [ ] Test a machine with WebView2 already installed and one without it.
-- [ ] Record cold-start time, idle memory, app executable size, helper size, and installer size.
+- [ ] Run `scripts/measure-windows-runtime.ps1` after a cold start and record startup time, main-process working set, app executable size, helper size, and installer size. The script does not include WebView2 child-process memory.
 - [ ] Confirm no updater request occurs until the user explicitly checks.
 - [ ] Confirm stable update checks fail closed when the embedded trust root is unprovisioned.
 - [ ] Confirm unsigned testing prereleases are never offered as stable updates.
+
+## Local performance measurement
+
+From the repository root, after building the Windows package and closing any existing Agent Hub instance, run:
+
+```powershell
+.\scripts\measure-windows-runtime.ps1
+```
+
+The script launches the built app, measures time until its main window handle is available, samples the main process working set after five seconds, reports the three package sizes, and closes only the process it launched. It does not measure WebView2 child processes or substitute for testing on the target low-end device.
 
 ## Current blockers
 
