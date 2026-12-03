@@ -148,6 +148,18 @@ func TestVaultSymlinksCannotEscapeRegisteredRoot(t *testing.T) {
 	}
 }
 
+func TestScopeMatchingUsesWindowsCaseInsensitivePaths(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths are case-insensitive")
+	}
+	if !scopeAllows("Research/Notes/Plan.md", []string{"research/notes"}) {
+		t.Fatal("scope matching should ignore path casing on Windows")
+	}
+	if !directoryMayContainScope("RESEARCH", []string{"research/notes"}) {
+		t.Fatal("directory traversal should match scopes regardless of casing on Windows")
+	}
+}
+
 func writeNote(t *testing.T, root, relative, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(relative))
