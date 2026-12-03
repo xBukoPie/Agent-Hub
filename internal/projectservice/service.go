@@ -16,6 +16,7 @@ type Service struct {
 	store *projectstore.Store
 	conversations *conversationstore.Store
 	mediaAssets *mediaasset.Store
+	deleteGuard func(string) error
 }
 
 func New(store *projectstore.Store, conversations *conversationstore.Store, mediaAssets *mediaasset.Store) *Service {
@@ -58,7 +59,16 @@ func (s *Service) RestoreProject(id string) (projectstore.Project, error) {
 	return s.store.Restore(id)
 }
 
+func (s *Service) SetDeleteGuard(guard func(string) error) {
+	s.deleteGuard = guard
+}
+
 func (s *Service) DeleteProject(id string) error {
+	if s.deleteGuard != nil {
+		if err := s.deleteGuard(strings.TrimSpace(id)); err != nil {
+			return err
+		}
+	}
 	return s.store.Delete(id)
 }
 
