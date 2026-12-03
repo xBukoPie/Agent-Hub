@@ -351,6 +351,20 @@ func (s *Service) execute(runID string, approveProvider bool, ctx context.Contex
 	active := make(map[string]string)
 
 	cancelAndDrain := func() {
+		// A failed or blocked child ends the run. Persist cancellation for
+		// sibling nodes before asking their task runtimes to stop.
+		if run, err := s.runs.Get(runID); err == nil && (run.Status == "failed" || run.Status == "blocked") {
+			_ = s.mutateRun(runID, func(current *Run) {
+				now := time.Now().UTC()
+				for i := range current.Nodes {
+					if current.Nodes[i].Status == "running" {
+						current.Nodes[i].Status = "cancelled"
+						current.Nodes[i].Message = "Cancelled because another swarm task stopped the run."
+						current.Nodes[i].FinishedAt = &now
+					}
+				}
+			})
+		}
 		for _, childID := range active {
 			s.tasks.CancelProfileTask(childID)
 		}
@@ -400,7 +414,12 @@ func (s *Service) execute(runID string, approveProvider bool, ctx context.Contex
 					break
 				}
 			}
-			run, _ = s.runs.Get(runID)
+			refreshed, refreshErr := s.runs.Get(runID)
+			if refreshErr != nil {
+				cancelAndDrain()
+				return
+			}
+			run = refreshed
 		}
 
 		if approvalID != "" {
@@ -451,6 +470,13 @@ func (s *Service) execute(runID string, approveProvider bool, ctx context.Contex
 						if err != nil {
 							<-s.parallelSlots
 							s.failRun(runID, "Could not persist provider-consent continuation: "+err.Error())
+							cancelAndDrain()
+							return
+						}
+						latest, latestErr := s.runs.Get(runID)
+						latestNode := findRunNode(&latest, approvalID)
+						if latestErr != nil || terminalRunStatus(latest.Status) || latestNode == nil || latestNode.Status != "running" {
+							<-s.parallelSlots
 							cancelAndDrain()
 							return
 						}

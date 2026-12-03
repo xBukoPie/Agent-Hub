@@ -90,7 +90,7 @@ func newTestTaskRunner(history *testTaskHistory) *testTaskRunner {
 	return &testTaskRunner{
 		history:history, sequences:make(map[string][]agentruntime.TaskResult),
 		pending:make(map[string]bool), cancelSignals:make(map[string]chan struct{}),
-		started:make(chan string, 4),
+		started:make(chan string, 8),
 	}
 }
 
@@ -444,6 +444,9 @@ func TestSwarmFailureStopsNewTasksAndCancelsRunningSiblings(t *testing.T) {
 	failed := waitForRunStatus(t, service, run.ID, "blocked")
 	if failed.Nodes[2].Status != "pending" {
 		t.Fatalf("dependent task should remain pending after prerequisite failure: %#v", failed.Nodes[2])
+	}
+	if failed.Nodes[1].Status != "cancelled" {
+		t.Fatalf("running sibling should be marked cancelled after failure: %#v", failed.Nodes[1])
 	}
 	if len(runner.callSnapshot()) != 2 {
 		t.Fatalf("unexpected child executions after failure: %#v", runner.callSnapshot())
