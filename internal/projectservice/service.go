@@ -70,7 +70,9 @@ func (s *Service) AddConversationToProject(projectID, conversationID string) err
 	project, err := s.store.Get(projectID)
 	if err != nil { return err }
 	if project.ArchivedAt != nil { return errors.New("restore the project before adding a conversation") }
-	if _, err := s.conversations.Get(conversationID); err != nil { return errors.New("conversation does not exist") }
+	exists, err := s.conversations.Exists(conversationID)
+	if err != nil { return err }
+	if !exists { return errors.New("conversation does not exist") }
 	return s.store.AddConversation(projectID, conversationID)
 }
 
