@@ -22,7 +22,7 @@ Architecture decision approved on 2026-12-03. The Windows packaging foundation i
 - Do not delete workflow runs or artifacts required to diagnose an active release.
 - GitHub Release assets are retained as distribution files and are not subject to Actions artifact retention.
 
-The current Windows CI workflow does not upload artifacts, so no retention change is needed there yet. Apply the short retention setting when a release-build workflow first introduces temporary artifacts.
+The current Windows CI workflows do not upload Actions artifacts, so no retention change is needed. The tag-driven testing-release workflow publishes the executable, installer, and SHA-256 checksum file directly as GitHub Release assets; it does not create temporary Actions artifacts.
 
 ## Current toolchain audit
 
@@ -31,7 +31,8 @@ The current Windows CI workflow does not upload artifacts, so no retention chang
 - The scaffold and NSIS task follow the pinned Wails v3.0.0 source conventions. The package output is `bin/Agent-Hub-amd64-installer.exe`; the Windows x64 executable is `bin/Agent-Hub.exe`.
 - The `windows-package-check.yml` workflow builds the per-user installer when manually dispatched or when the packaging workflow / `.gitignore` changes. Ordinary application source pushes continue to run verification only. It does not upload Actions artifacts or create a GitHub Release.
 - Hosted Windows packaging validation passed on 2026-12-03 at commit `7b46b53013654874a02f423a52caa46935bd72c7`; the run produced a 20,709,888-byte `Agent-Hub.exe` and a 9,784,927-byte NSIS installer.
-- No production release assets or published GitHub Releases currently exist in this repository.
+- The `windows-testing-release.yml` workflow now runs only for explicitly pushed `vMAJOR.MINOR.PATCH` tags. It validates the tag against all three application version sources, builds the Windows x64 executable and per-user installer, generates SHA-256 checksums, and publishes the files as an unsigned GitHub prerelease. It does not upload Actions artifacts or publish a stable/latest release.
+- No testing or production GitHub Release has been published by this workflow implementation. The current package is unsigned; checksum files do not authenticate the publisher.
 
 
 ## Windows packaging foundation (implemented; smoke-only)
@@ -95,9 +96,9 @@ The concrete signing format, key custody, certificate provisioning, and timestam
 1. Complete the Wails 3 Windows build audit and establish the packaging scaffold — implementation added; package workflow validation pending.
 2. Select the initial Windows installer — NSIS with per-user default scope is implemented. Independent-helper signing and rollback mechanics remain to be designed.
 3. Add reproducible Windows packaging and local install/repair/uninstall verification — packaging tasks and manual workflow are implemented; local install/upgrade/rollback/uninstall tests remain pending.
-4. Add a tag-driven release workflow that publishes packages to this repository's GitHub Releases.
-5. Add release metadata, package integrity verification, and the in-app update experience.
-6. Add the independent update helper and test interrupted, failed, and rollback scenarios.
+4. Add a tag-driven testing-release workflow that publishes unsigned prerelease packages to this repository's GitHub Releases — implemented; no tag has been pushed and no release has been published.
+5. Add trusted release metadata, publisher signature verification, and the in-app update experience — not implemented.
+6. Add the independent update helper and test interrupted, failed, and rollback scenarios — not implemented.
 7. Review runtime footprint, startup time, package size, and Windows compatibility.
 
 Until each step is implemented and tested, the corresponding capability must be described as planned rather than available.
