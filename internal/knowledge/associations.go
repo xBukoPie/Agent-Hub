@@ -1,9 +1,7 @@
 package knowledge
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -259,10 +257,3 @@ func normalizeStoredScopes(scopes []string) ([]string, error) {
 	return result, nil
 }
 
-func newAssociationID() (string, error) {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", fmt.Errorf("generate association ID: %w", err)
-	}
-	return hex.EncodeToString(raw[:]), nil
-}
