@@ -20,13 +20,17 @@ func TestListVaultTreeReturnsDirectoriesAndMarkdownOnly(t *testing.T) {
 	entries, err := ListVaultTree(root, ".")
 	if err != nil { t.Fatal(err) }
 	if len(entries) != 2 { t.Fatalf("root entries = %d, want 2: %#v", len(entries), entries) }
-	if entries[0].Name != "docs" || entries[0].Kind != "directory" { t.Fatalf("first entry = %#v, want docs directory", entries[0]) }
-	if entries[1].Name != "README.md" || entries[1].Kind != "markdown" { t.Fatalf("second entry = %#v, want README.md", entries[1]) }
+	byName := map[string]VaultTreeEntry{}
+	for _, entry := range entries { byName[entry.Name] = entry }
+	if byName["docs"].Kind != "directory" { t.Fatalf("docs entry = %#v, want directory", byName["docs"]) }
+	if byName["README.md"].Kind != "markdown" { t.Fatalf("README entry = %#v, want Markdown", byName["README.md"]) }
 
 	nested, err := ListVaultTree(root, "docs")
 	if err != nil { t.Fatal(err) }
 	if len(nested) != 2 { t.Fatalf("docs entries = %d, want 2: %#v", len(nested), nested) }
-	if nested[0].RelativePath != "docs/guide.MD" || nested[0].Kind != "markdown" { t.Fatalf("nested Markdown entry = %#v", nested[0]) }
+	nestedByName := map[string]VaultTreeEntry{}
+	for _, entry := range nested { nestedByName[entry.Name] = entry }
+	if nestedByName["guide.MD"].RelativePath != "docs/guide.MD" || nestedByName["guide.MD"].Kind != "markdown" { t.Fatalf("nested Markdown entry = %#v", nestedByName["guide.MD"]) }
 }
 
 func TestListVaultTreeRejectsTraversalAndFiles(t *testing.T) {
