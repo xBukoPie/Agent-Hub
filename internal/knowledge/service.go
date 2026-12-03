@@ -156,8 +156,9 @@ func (s *Service) ReadProjectMarkdown(projectID, vaultID, relativePath string) (
 		return "", err
 	}
 	return string(content), nil
+}
 
- // ListVaultTree exposes directory metadata for the explicit permission picker.
+// ListVaultTree exposes directory metadata for the explicit permission picker.
  // It never returns note contents and skips symlinks and directory aliases.
  func (s *Service) ListVaultTree(vaultID, relativeDir string) ([]VaultTreeEntry, error) {
  	unlock := s.lockLifecycle()
@@ -170,4 +171,3 @@ func (s *Service) ReadProjectMarkdown(projectID, vaultID, relativePath string) (
  	return ListVaultTree(vault.RootPath, relativeDir)
  }
 
-}
