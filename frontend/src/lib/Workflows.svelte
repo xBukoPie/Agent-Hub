@@ -9,6 +9,7 @@
   let error = '';
   let notice = '';
   let editingId = '';
+  let pendingDeleteId = '';
   let formOpen = false;
   let draft = { name: '', description: '' };
   let steps: WorkflowStep[] = [];
@@ -91,16 +92,22 @@
 
   async function remove(item: WorkflowDefinition) {
     if (busy) return;
-    if (!window.confirm(`Delete workflow "${item.name}"?`)) return;
+    pendingDeleteId = item.id;
+  }
+
+  async function confirmRemove(item: WorkflowDefinition) {
+    if (busy || pendingDeleteId !== item.id) return;
     busy = true;
     error = '';
     try {
       await deleteWorkflow(item.id);
       workflows = workflows.filter(value => value.id !== item.id);
+      pendingDeleteId = '';
       if (editingId === item.id) formOpen = false;
       notice = 'Workflow deleted.';
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not delete workflow.';
+      pendingDeleteId = '';
     } finally {
       busy = false;
     }
@@ -186,7 +193,13 @@
           </ol>
           <div class="workflow-card-actions">
             <button class="subtle-button" onclick={() => editWorkflow(item)}>Edit</button>
-            <button class="subtle-button danger-action" disabled={busy} onclick={() => void remove(item)}>Delete</button>
+            {#if pendingDeleteId === item.id}
+              <span class="workflow-delete-confirm">Delete this workflow?</span>
+              <button class="subtle-button danger-action" disabled={busy} onclick={() => void confirmRemove(item)}>Confirm</button>
+              <button class="subtle-button" disabled={busy} onclick={() => pendingDeleteId = ''}>Cancel</button>
+            {:else}
+              <button class="subtle-button danger-action" disabled={busy} onclick={() => void remove(item)}>Delete</button>
+            {/if}
           </div>
         </article>
       {/each}
@@ -212,7 +225,8 @@
   .workflow-card ol { display:grid; gap:8px; margin:14px 0; padding:12px 0; border-top:1px solid var(--line-soft); border-bottom:1px solid var(--line-soft); list-style:none; counter-reset:steps; }
   .workflow-card li { display:flex; justify-content:space-between; gap:8px; color:var(--text-secondary); font-size:10px; }
   .workflow-card li small { color:var(--text-muted); text-align:right; }
-  .workflow-card-actions { justify-content:flex-end; }
+  .workflow-card-actions { justify-content:flex-end; flex-wrap:wrap; }
+  .workflow-delete-confirm { color:var(--text-muted); font-size:10px; }
   .workflow-empty { display:grid; justify-items:center; gap:9px; min-height:190px; align-content:center; text-align:center; }
   .workflow-editor { display:grid; gap:14px; }
   .workflow-editor-heading h2 { margin:5px 0 0; color:var(--text-primary); font-size:16px; }

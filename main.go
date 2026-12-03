@@ -246,7 +246,6 @@ func main() {
 	workflowStore, err := workflows.OpenStore(filepath.Join(filepath.Dir(settingsPath), "workflows.json"))
 	if err != nil {
 		logger.Error("could not open workflow definition store", "error", err)
-		_ = integrationStore.Close()
 		_ = toolAudit.Close()
 		_ = taskHistoryStore.Close()
 		_ = conversationStore.Close()
