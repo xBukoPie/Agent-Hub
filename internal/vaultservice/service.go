@@ -10,9 +10,16 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/vaultstore"
 )
 
-type Service struct { store *vaultstore.Store }
+type Service struct {
+	store *vaultstore.Store
+	unregisterGuard func(string) error
+}
 
 func New(store *vaultstore.Store) *Service { return &Service{store: store} }
+
+func (s *Service) SetUnregisterGuard(guard func(string) error) {
+	s.unregisterGuard = guard
+}
 
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	if s == nil || s.store == nil { return errors.New("vault service dependencies are unavailable") }
@@ -36,5 +43,11 @@ func (s *Service) VerifyVault(id string) (vaultstore.Vault, error) {
 
 // UnregisterVault removes the registry entry only; the selected directory is untouched.
 func (s *Service) UnregisterVault(id string) error {
-	return s.store.Unregister(strings.TrimSpace(id))
+	id = strings.TrimSpace(id)
+	if s.unregisterGuard != nil {
+		if err := s.unregisterGuard(id); err != nil {
+			return err
+		}
+	}
+	return s.store.Unregister(id)
 }
