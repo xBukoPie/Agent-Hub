@@ -31,6 +31,17 @@ The first implementation increment establishes validated, versioned, local workf
 
 1. Workflow definition model, validation, and local persistence.
 2. User interface for creating, editing, and organizing workflows.
-3. Explicit manual execution through saved Agent profiles, with bounded step outputs and run history.
+3. Explicit manual execution through saved Agent profiles, with bounded step outputs and persistent run history.
 4. Cancellation, approval-aware continuation, and safe interrupted-run recovery.
 5. Optional scheduling only after manual execution and recovery are proven reliable.
+
+## Manual execution foundation
+
+- Runs execute sequentially in the background and are started only by an explicit user action.
+- Every step runs through the existing profile-backed Agent Task service. Provider/model routing, usage limits, paid-provider consent, tool authorization, and tool approvals remain owned by that service.
+- Profiles with no provider/model configured use the existing automatic model selector. If that selector requires provider consent, the selected provider/model is pinned for the explicit retry.
+- Previous step output is read from Agent Task history, limited to 64 KiB total, and included as untrusted reference data. Outputs are not duplicated in workflow run records.
+- A workflow pauses at provider consent or a pending tool approval. Provider consent and tool approval are separate actions; neither is granted automatically.
+- Workflow run records keep a definition snapshot and child task IDs. They do not store provider credentials or tool approval tokens.
+- On application restart, active or approval-waiting workflow runs are marked interrupted. No task is automatically retried. Child Agent Task history remains authoritative.
+- Run history is local, versioned, capped at 100 records, and only terminal runs may be deleted.

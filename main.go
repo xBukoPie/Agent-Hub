@@ -256,7 +256,6 @@ func main() {
 	workflowRunStore, err := workflows.OpenRunStore(filepath.Join(filepath.Dir(settingsPath), "workflow-runs.json"))
 	if err != nil {
 		logger.Error("could not open workflow run history", "error", err)
-		_ = workflowStore.Close()
 		_ = toolAudit.Close()
 		_ = taskHistoryStore.Close()
 		_ = conversationStore.Close()

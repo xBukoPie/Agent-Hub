@@ -82,8 +82,9 @@ func TestWorkflowExecutionPausesForProviderConsentAndContinuesOnlyAfterApproval(
 	got,err:=service.GetWorkflowRun(run.ID);if err!=nil{t.Fatal(err)}
 	if got.Status!="approval_required"{t.Fatalf("expected provider approval pause, got %s",got.Status)}
 	if _,err:=service.ContinueWorkflowRun(run.ID,true);err!=nil{t.Fatal(err)}
-	final:=awaitRun(t,service,run.ID)
-	if final.Status!="completed"{t.Fatalf("explicit provider approval did not continue workflow: %#v",final)}
+	deadline=time.Now().Add(3*time.Second)
+	for time.Now().Before(deadline){final,readErr:=service.GetWorkflowRun(run.ID);if readErr!=nil{t.Fatal(readErr)};if final.Status=="completed"{return};if final.Status=="failed"||final.Status=="blocked"{t.Fatalf("approved workflow ended unexpectedly: %#v",final)};time.Sleep(5*time.Millisecond)}
+	t.Fatal("approved workflow did not finish")
 }
 
 func TestRunStoreRejectsDeletionOfActiveRunsAndRecoversInterrupted(t *testing.T){
