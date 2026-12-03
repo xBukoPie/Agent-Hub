@@ -1089,6 +1089,27 @@ export type MarkdownFile = {
   modifiedAt: string;
 };
 
+export type KnowledgeIndexStatus = {
+  indexedFiles: number;
+  indexedBytes: number;
+  lastRefreshedAt?: string;
+  lastAdded: number;
+  lastUpdated: number;
+  lastUnchanged: number;
+  lastRemoved: number;
+  schemaVersion: number;
+};
+
+export type KnowledgeIndexResult = {
+  indexedFiles: number;
+  indexedBytes: number;
+  added: number;
+  updated: number;
+  unchanged: number;
+  removed: number;
+  refreshedAt: string;
+};
+
 const vaultService = 'github.com/xBukoPie/Agent-Hub/internal/vaultservice.Service';
 const knowledgeService = 'github.com/xBukoPie/Agent-Hub/internal/knowledge.Service';
 
@@ -1138,4 +1159,12 @@ export async function listProjectMarkdown(projectId: string, vaultId: string): P
 
 export async function readProjectMarkdown(projectId: string, vaultId: string, relativePath: string): Promise<string> {
   return await Call.ByName(`${knowledgeService}.ReadProjectMarkdown`, projectId, vaultId, relativePath) as string;
+}
+
+export async function indexProjectVault(projectId: string, vaultId: string): Promise<KnowledgeIndexResult> {
+  return await Call.ByName(`${knowledgeService}.IndexProjectVault`, projectId, vaultId) as KnowledgeIndexResult;
+}
+
+export async function getProjectVaultIndexStatus(projectId: string, vaultId: string): Promise<KnowledgeIndexStatus> {
+  return await Call.ByName(`${knowledgeService}.GetProjectVaultIndexStatus`, projectId, vaultId) as KnowledgeIndexStatus;
 }
