@@ -213,6 +213,9 @@ func ReadMarkdown(root, relativePath string, scopes []string) ([]byte, error) {
 	if !scopeAllows(relative, normalizedScopes) {
 		return nil, ErrScopeDenied
 	}
+	if !strings.EqualFold(filepath.Ext(relative), ".md") {
+		return nil, ErrNotMarkdown
+	}
 
 	canonicalRoot, err := resolveVaultRoot(root)
 	if err != nil {
@@ -225,9 +228,6 @@ func ReadMarkdown(root, relativePath string, scopes []string) ([]byte, error) {
 	}
 	if !withinRoot(canonicalRoot, resolved) {
 		return nil, ErrScopeDenied
-	}
-	if !strings.EqualFold(filepath.Ext(relative), ".md") {
-		return nil, ErrNotMarkdown
 	}
 
 	file, err := os.Open(resolved)
