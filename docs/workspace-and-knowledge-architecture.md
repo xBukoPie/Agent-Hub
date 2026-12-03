@@ -5,7 +5,7 @@
 - **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
 - **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice has passed user verification.
 - **Platform:** Windows-first, local-first, modular monolith.
-- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. The local Vault registry, scoped Markdown browser, Project/Vault allowlists, and user-facing Knowledge workspace are implemented and user-tested. Manual per-Project/Vault indexing with incremental change detection and bounded, scope-checked local search have passed user verification. Explicit opt-in Knowledge retrieval is implemented for Chat and single-agent tasks and has passed user verification. Chat now persists one active Project context per conversation while retaining many-to-many Project conversation references. Note editing, automatic Knowledge retrieval, and Swarm Knowledge integration are not implemented.
+- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. The local Vault registry, scoped Markdown browser, Project/Vault allowlists, and user-facing Knowledge workspace are implemented and user-tested. Manual per-Project/Vault indexing with incremental change detection and bounded, scope-checked local search have passed user verification. Explicit opt-in Knowledge retrieval is implemented for Chat and single-agent tasks and has passed user verification. Chat now persists one active Project context per conversation while retaining many-to-many Project conversation references; this latest context-selection checkpoint is awaiting user verification. Note editing, automatic Knowledge retrieval, and Swarm Knowledge integration are not implemented.
 
 ## Goals
 
@@ -178,7 +178,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - The Vault service is registered with Wails. The Knowledge service is also registered with Wails and owns `knowledge.db` association metadata.
 - The backend Knowledge layer provides scoped Markdown listing and bounded read-only note access. Listing returns metadata only; note reads are limited to 2 MiB and only Markdown files are accepted.
 - File access rejects empty allowlists, path traversal, absolute paths, and resolved symlinks/junctions outside the registered Vault root. Directory aliases are not traversed.
-- The Knowledge workspace includes native folder registration, Vault status/verification, Project/Vault association management, a one-level-at-a-time folder-tree scope picker, a scoped Markdown browser with a plain-text read-only viewer, explicit Build/Refresh Index controls, and Project-wide local search. Vault management, browsing, indexing, and local-search checkpoints have passed user-run local verification. Explicit Chat and single-agent retrieval integration is implemented and awaiting its own user-run verification.
+- The Knowledge workspace includes native folder registration, Vault status/verification, Project/Vault association management, a one-level-at-a-time folder-tree scope picker, a scoped Markdown browser with a plain-text read-only viewer, explicit Build/Refresh Index controls, and Project-wide local search. Vault management, browsing, indexing, and local-search checkpoints have passed user-run local verification. Explicit Chat and single-agent retrieval integration has passed user-run verification. Persistent Project context selection in Chat is implemented and awaiting user-run verification.
 - Index data is stored in the existing `knowledge.db` and is isolated by Project/Vault association. It stores SHA-256 content fingerprints, file size, modification time, index schema version, indexed status, last-indexed time, and one source-location text chunk per Markdown note. The index is derived data; source notes are never changed.
 - Indexing is an explicit user action and is limited to saved association scopes. Each refresh hashes the current scoped Markdown files to detect additions, content changes, and removals; unchanged content is not rewritten. A refresh is atomic, and failed reads leave the previous index intact. One refresh is capped at 1,000 files (the existing listing limit), 2 MiB per note, and 32 MiB total content.
 - Changing an association's scopes clears its derived index and refresh status so content from newly disallowed paths is not retained in the local index. A new manual build is required after scope changes.
@@ -205,7 +205,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 4. [x] Link existing conversations from the Project details view.
 5. [x] Add persistent Project selection to Chat and associate newly created conversations.
 6. [x] Implement backend Project-to-Vault associations and per-association path scopes.
-7. [x] Add Project-to-Vault association controls in the Knowledge workspace and Project details navigation (local verification pending).
+7. [x] Add Project-to-Vault association controls in the Knowledge workspace and Project details navigation (user-tested).
 8. [ ] Keep task/Swarm associations as references; do not broaden execution permissions.
 9. [ ] Verify source deletion and stale-reference cleanup across the separate stores.
 
@@ -215,7 +215,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 3. [x] Add backend scoped Markdown browsing and bounded read-only note access.
 4. Implement note reading and editing as a separately permissioned feature; retrieval remains read-only initially.
 5. [x] Implement explicit, scope-limited indexing and incremental refresh (user-tested).
-6. Implement scoped local search and bounded retrieval with source citations (local verification pending).
+6. [x] Implement scoped local search and bounded retrieval with source citations (user-tested).
 7. Integrate retrieval with Chat/Agents only through explicit user-authorized operations and existing policy checks.
 
 ### Phase 3 — completion
