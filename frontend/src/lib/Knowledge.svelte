@@ -488,7 +488,7 @@
   .scope-root small { color:#819087; font-size:8px; }
   .tree-list { max-height:230px; overflow:auto; margin-top:8px; }
   .tree-entry { display:flex; align-items:center; gap:8px; min-height:34px; padding:4px 6px; border-bottom:1px solid rgba(255,255,255,.035); color:#a6b4a8; }
-  .tree-entry > svg { flex:0 0 auto; color:#9dbb83; }
+  .tree-entry > :global(svg) { flex:0 0 auto; color:#9dbb83; }
   .tree-entry-name { flex:1; min-width:0; overflow:hidden; border:0; color:#cbd7ca; background:transparent; font-size:9px; text-align:left; text-overflow:ellipsis; white-space:nowrap; }
   button.tree-entry-name, .tree-open { cursor:pointer; }
   .tree-open { display:grid; place-items:center; width:24px; height:24px; border:0; color:#8c9b90; background:transparent; }
@@ -503,7 +503,7 @@
   .markdown-file-list { max-height:240px; overflow:auto; margin-top:10px; }
   .markdown-file { display:flex; align-items:center; gap:7px; width:100%; min-height:32px; padding:6px 7px; border:0; border-radius:5px; color:#b7c4b8; background:transparent; text-align:left; cursor:pointer; }
   .markdown-file:hover, .markdown-file.current { background:#202c24; color:#e0eadb; }
-  .markdown-file svg { flex:0 0 auto; color:#9fbe82; }
+  .markdown-file :global(svg) { flex:0 0 auto; color:#9fbe82; }
   .markdown-file span { flex:1; min-width:0; overflow:hidden; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
   .markdown-file small { color:#718077; font-size:8px; }
   .note-viewer { margin-top:12px; border:1px solid #344239; border-radius:7px; overflow:hidden; }
@@ -512,7 +512,7 @@
   .note-viewer pre { max-height:300px; overflow:auto; margin:0; padding:12px; color:#c5d0c5; font:9px/1.6 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
   .note-viewer p { padding:0 10px; color:#839187; font-size:9px; }
   .knowledge-footnote { display:flex; align-items:flex-start; gap:8px; margin-top:16px; color:#829087; font-size:9px; line-height:1.6; }
-  .knowledge-footnote svg { flex:0 0 auto; color:#a6c18a; margin-top:1px; }
+  .knowledge-footnote :global(svg) { flex:0 0 auto; color:#a6c18a; margin-top:1px; }
   @media (max-width: 900px) { .vault-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .scope-layout { grid-template-columns:1fr; } }
   @media (max-width: 650px) { .vault-grid, .knowledge-toolbar, .register-panel { grid-template-columns:1fr; } .register-panel .panel-heading, .knowledge-actions { grid-column:auto; } .page-heading-row { align-items:flex-start; flex-direction:column; } .association-detail-heading { align-items:flex-start; flex-direction:column; } }
 </style>
