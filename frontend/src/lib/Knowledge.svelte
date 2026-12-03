@@ -183,7 +183,7 @@
       selectedVaultId = association.vaultId;
       attachVaultId = '';
       draftScopes = [];
-      await Promise.all([loadTree('.'), loadMarkdown()]);
+      await Promise.all([loadTree('.'), loadMarkdown(), loadIndexStatus()]);
       notice = 'Vault linked. Access remains blocked until you select allowed paths.';
     } catch (cause) {
       error = messageOf(cause);
