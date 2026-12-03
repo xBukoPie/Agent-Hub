@@ -28,12 +28,15 @@ import (
 const maxHandoffBytes = 512 * 1024
 
 func main() {
-	if err := run(); err != nil {
+	var cleanupDir string
+	err := run(&cleanupDir)
+	if err != nil {
 		writeFailure(err)
 		showFailure(err)
 		_, _ = fmt.Fprintln(os.Stderr, "Agent Hub update failed:", err)
-		os.Exit(1)
 	}
+	if cleanupDir != "" { scheduleCleanup(cleanupDir) }
+	if err != nil { os.Exit(1) }
 }
 
 func writeFailure(err error) {
@@ -47,20 +50,20 @@ func writeFailure(err error) {
 	_, _ = fmt.Fprintf(file, "%s update failed: %v\\n", time.Now().Format(time.RFC3339), err)
 }
 
-func run() error {
+func run(cleanupDir *string) error {
 	if len(os.Args) != 3 || os.Args[1] != "--handoff" {
 		return errors.New("usage: Agent-Hub-update.exe --handoff <request.json>")
 	}
 	requestPath, err := filepath.Abs(os.Args[2])
 	if err != nil { return err }
 	requestDir := filepath.Dir(requestPath)
-	defer scheduleCleanup(requestDir)
 	temporaryRoot, err := filepath.Abs(os.TempDir())
 	if err != nil { return err }
 	relativeTemp, err := filepath.Rel(temporaryRoot, requestDir)
 	if err != nil || relativeTemp == "." || relativeTemp == ".." || strings.HasPrefix(relativeTemp, ".."+string(os.PathSeparator)) {
 		return errors.New("handoff directory must be a dedicated child of the system temporary directory")
 	}
+	*cleanupDir = requestDir
 	if dirInfo, err := os.Lstat(requestDir); err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
 		return errors.New("handoff directory is missing or is not a regular directory")
 	} else if attributes, ok := dirInfo.Sys().(*syscall.Win32FileAttributeData); ok && attributes.FileAttributes&0x400 != 0 {
