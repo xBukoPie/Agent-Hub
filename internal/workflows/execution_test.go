@@ -16,10 +16,10 @@ import (
 type executionProfiles map[string]agentruntime.AgentProfile
 func (p executionProfiles)Get(id string)(agentruntime.AgentProfile,error){v,ok:=p[id];if !ok{return agentruntime.AgentProfile{},errors.New("profile missing")};return v,nil}
 
-type executionTasks struct{mu sync.Mutex;calls []agentruntime.ProfileTaskInput;outputs map[string]string;approval string;cancelled []string}
+type executionTasks struct{mu sync.Mutex;calls []agentruntime.ProfileTaskInput;outputs map[string]string;approval bool;cancelled []string}
 func (f *executionTasks)RunProfileTaskContext(_ context.Context,input agentruntime.ProfileTaskInput)(agentruntime.TaskResult,error){
 	f.mu.Lock();defer f.mu.Unlock();f.calls=append(f.calls,input)
-	if f.approval==input.TaskID&&!input.Consent{return agentruntime.TaskResult{TaskID:input.TaskID,Status:"approval_required",Message:"consent required"},nil}
+	if f.approval&&!input.Consent&&len(f.calls)==1{return agentruntime.TaskResult{TaskID:input.TaskID,Status:"approval_required",Message:"consent required"},nil}
 	output:=f.outputs[input.AgentID];if output==""{output="output-"+input.AgentID}
 	return agentruntime.TaskResult{TaskID:input.TaskID,AgentID:input.AgentID,Status:"generated",Output:output,StartedAt:time.Now().UTC()},nil
 }
@@ -72,7 +72,7 @@ func(h *dynamicExecutionHistory)Get(id string)(agentruntime.TaskHistoryRecord,er
 }
 
 func TestWorkflowExecutionPausesForProviderConsentAndContinuesOnlyAfterApproval(t *testing.T){
-	definition:=validDefinition();tasks:=&executionTasks{approval:"run-placeholder-collect",outputs:map[string]string{}}
+	definition:=validDefinition();tasks:=&executionTasks{approval:true,outputs:map[string]string{}}
 	service,runs:=newExecutionTestService(t,definition,tasks,executionHistory{})
 	_ = runs
 	run,err:=service.StartWorkflowRun(definition.ID);if err!=nil{t.Fatal(err)}
@@ -81,6 +81,9 @@ func TestWorkflowExecutionPausesForProviderConsentAndContinuesOnlyAfterApproval(
 	for time.Now().Before(deadline){got,_:=service.GetWorkflowRun(run.ID);if got.Status=="approval_required"{break};time.Sleep(5*time.Millisecond)}
 	got,err:=service.GetWorkflowRun(run.ID);if err!=nil{t.Fatal(err)}
 	if got.Status!="approval_required"{t.Fatalf("expected provider approval pause, got %s",got.Status)}
+	if _,err:=service.ContinueWorkflowRun(run.ID,true);err!=nil{t.Fatal(err)}
+	final:=awaitRun(t,service,run.ID)
+	if final.Status!="completed"{t.Fatalf("explicit provider approval did not continue workflow: %#v",final)}
 }
 
 func TestRunStoreRejectsDeletionOfActiveRunsAndRecoversInterrupted(t *testing.T){

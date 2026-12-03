@@ -29,6 +29,9 @@ type RunStep struct {
 	StepID string `json:"stepId"`
 	Title string `json:"title"`
 	AgentID string `json:"agentId"`
+	ProviderID string `json:"providerId,omitempty"`
+	ModelID string `json:"modelId,omitempty"`
+	Auto bool `json:"auto,omitempty"`
 	Status string `json:"status"`
 	ChildTaskID string `json:"childTaskId,omitempty"`
 	Message string `json:"message,omitempty"`

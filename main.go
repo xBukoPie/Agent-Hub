@@ -253,6 +253,16 @@ func main() {
 		os.Exit(1)
 	}
 	workflowService := workflows.NewService(workflowStore, profileStore)
+	workflowRunStore, err := workflows.OpenRunStore(filepath.Join(filepath.Dir(settingsPath), "workflow-runs.json"))
+	if err != nil {
+		logger.Error("could not open workflow run history", "error", err)
+		_ = workflowStore.Close()
+		_ = toolAudit.Close()
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
 	agentRuntimeService := agentruntime.New(skillService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) providerservice.ChatGenerationResult {
 		return providerservice.GenerateChatStream(providerService, ctx, providerID, modelID, messages, consent, onChunk)
 	}, func(name string, data any) {
@@ -276,6 +286,7 @@ func main() {
 		}
 	})
 	swarmService := swarm.NewService(swarmDefinitionStore, swarmRunStore, profileStore, agentProfileTaskService, taskHistoryStore, swarmPlanGenerator)
+	workflowExecutionService := workflows.NewExecutionService(workflowStore, workflowRunStore, profileStore, agentProfileTaskService, taskHistoryStore)
 	swarmService.SetProjectReferenceCleaner(projectService)
 	projectService.SetExecutionReferenceValidators(
 		func(taskID string) error { _, err := taskHistoryStore.Get(taskID); return err },
@@ -328,6 +339,7 @@ func main() {
 			application.NewService(toolAuthorizationService),
 			application.NewService(integrationService),
 			application.NewService(workflowService),
+			application.NewService(workflowExecutionService),
 			application.NewService(swarmService),
 		},
 		Assets: application.AssetOptions{
