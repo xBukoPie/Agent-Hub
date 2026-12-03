@@ -1366,6 +1366,7 @@
     projectConversationSelection = '';
     projectMediaSelection = '';
     try {
+      await loadWorkspaceMediaAssets();
       projectAssociations = await getProjectAssociations(project.id);
     } catch (error) {
       projectsError = error instanceof Error ? error.message : 'Could not load project details.';
