@@ -25,7 +25,7 @@ A Windows-first desktop workspace for working with multiple AI models and agents
 
 The interface includes nine primary workspaces: Chat, Projects, Knowledge, Agents, Swarm, Integrations, Models, Activity, and Settings. Navigation, command search, and the monochrome charcoal theme are implemented.
 
-Chat is connected to local conversation storage, configured providers, model selection, streaming where supported, policy checks, and usage accounting. Agent profiles, bounded task execution, and the Swarm workspace are connected to local backend services. Swarm supports saved teams, validated task graphs, bounded parallel runs (up to two active child tasks across the application), dependency gating, explicitly selected read-only context sharing, approval pauses, child-task history, and coordinator-generated plan drafts that users must review and save manually. Projects and Knowledge remain incomplete; MCP/CLI execution, cloud sync, and knowledge indexing are not implied by the current UI.
+Chat is connected to local conversation storage, configured providers, model selection, streaming where supported, policy checks, and usage accounting. Agent profiles, bounded task execution, and the Swarm workspace are connected to local backend services. Swarm supports saved teams, validated task graphs, bounded parallel runs (up to two active child tasks across the application), dependency gating, explicitly selected read-only context sharing, approval pauses, child-task history, and coordinator-generated plan drafts that users must review and save manually. Projects now use local SQLite records with create/edit/archive/restore and archive-gated permanent deletion. Users can explicitly link existing conversations and media assets; these are references, not copies. The Knowledge workspace remains a placeholder; MCP/CLI execution, cloud sync, Vault registration, and knowledge indexing are not implied by the current UI.
 
 ### Backend foundation
 
@@ -75,7 +75,7 @@ Agent Hub uses a local-first media asset store. Original audio/video bytes are k
 - **Limits:** Up to four audio/video assets combined per message. Audio and video each have a separate 25 MiB per-file and combined-per-kind request limit. Images have their existing separate limits.
 - **Privacy and consent:** Media remains local until a user submits a supported request. Provider transfer is subject to the normal execution policy, cost approval, and selected provider/model.
 - **Playback:** Video playback depends on Windows WebView2 and installed codec support. A file may pass container validation and still fail to play on a particular system. Imported videos do not currently include caption tracks.
-- **Scope:** The library is workspace-wide, not project-specific. Projects do not yet have a persistence contract for project-owned media references.
+- **Scope:** The media library remains workspace-wide. Projects can store explicit references to existing media assets without moving or duplicating their bytes. Project-aware chat context and Vault associations are not implemented yet.
 
 See [Model Gateway Foundation](docs/model-gateway.md), [Model Routing](docs/model-routing.md), and [Multimodal Orchestration Architecture](docs/multimodal-orchestration-architecture.md) for adapter and routing details.
 
