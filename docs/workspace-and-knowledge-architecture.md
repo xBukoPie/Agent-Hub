@@ -5,7 +5,7 @@
 - **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
 - **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice has passed user verification.
 - **Platform:** Windows-first, local-first, modular monolith.
-- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. The local Vault registry, scoped Markdown browser, Project/Vault allowlists, and user-facing Knowledge workspace are implemented and user-tested. Manual per-Project/Vault indexing with incremental change detection is implemented and awaiting local verification. Scoped search, AI retrieval, note editing, and Project-aware chat context are not implemented.
+- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. The local Vault registry, scoped Markdown browser, Project/Vault allowlists, and user-facing Knowledge workspace are implemented and user-tested. Manual per-Project/Vault indexing with incremental change detection and bounded, scope-checked local search are implemented and awaiting local verification. AI/Chat retrieval integration, note editing, and Project-aware chat context are not implemented.
 
 ## Goals
 
@@ -176,12 +176,15 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - The backend Knowledge layer provides scoped Markdown listing and bounded read-only note access. Listing returns metadata only; note reads are limited to 2 MiB and only Markdown files are accepted.
 - File access rejects empty allowlists, path traversal, absolute paths, and resolved symlinks/junctions outside the registered Vault root. Directory aliases are not traversed.
 - The Knowledge workspace includes native folder registration, Vault status/verification, Project/Vault association management, a one-level-at-a-time folder-tree scope picker, a scoped Markdown browser with a plain-text read-only viewer, and explicit Build/Refresh Index controls. The Vault management and browser UI checkpoint has passed local verification; the new indexing checkpoint is awaiting local verification.
-- Index data is stored in the existing `knowledge.db` and is isolated by Project/Vault association. It stores SHA-256 content fingerprints, file size, modification time, index schema version, indexed status, last-indexed time, and one bounded-source-location text chunk per Markdown note. The index is derived data; source notes are never changed.
+- Index data is stored in the existing `knowledge.db` and is isolated by Project/Vault association. It stores SHA-256 content fingerprints, file size, modification time, index schema version, indexed status, last-indexed time, and one source-location text chunk per Markdown note. The index is derived data; source notes are never changed.
 - Indexing is an explicit user action and is limited to saved association scopes. Each refresh hashes the current scoped Markdown files to detect additions, content changes, and removals; unchanged content is not rewritten. A refresh is atomic, and failed reads leave the previous index intact. One refresh is capped at 1,000 files (the existing listing limit), 2 MiB per note, and 32 MiB total content.
 - Changing an association's scopes clears its derived index and refresh status so content from newly disallowed paths is not retained in the local index. A new manual build is required after scope changes.
-- Index text remains local. No search, provider transmission, embeddings, background indexing, or AI retrieval is part of this checkpoint.
+- The Knowledge workspace provides Project-wide local search across associated Vaults. Search uses case-insensitive term matching (all distinct query terms must occur in a note), ranks matches by term frequency with a small heading bonus, and returns at most 20 source-cited excerpts. It is lexical search, not semantic/vector search.
+- Search is bounded to 8 distinct terms and 256 query characters, 1,000 indexed chunks / 32 MiB scanned per query, and 16 KiB of excerpt text across results. Each excerpt is limited to 700 Unicode characters and includes the relative source path, first Markdown heading, and matching line window.
+- Search rechecks the current Project/Vault scopes and Vault availability, then re-reads each candidate source note and verifies its SHA-256 fingerprint before returning any excerpt. Changed, removed, inaccessible, or out-of-scope source files are skipped; the response reports skipped stale entries. Refresh the Vault index to include changed notes.
+- Search and excerpts remain local. No provider transmission, embeddings, background indexing, or Chat/Agent context injection is part of this checkpoint.
 - The permission picker tree endpoint returns only immediate directory and Markdown-file metadata. It omits symlink/directory aliases and never returns note bodies. The backend rechecks persisted Project scopes for each note listing and read.
-- Indexing, local search, and AI retrieval are not implemented.
+- Manual indexing and scoped local search are implemented; Chat/Agent retrieval integration is not implemented.
 
 ## Proposed implementation sequence
 
@@ -208,8 +211,8 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 2. [x] Add a user-facing Vault registration and management flow (local verification pending).
 3. [x] Add backend scoped Markdown browsing and bounded read-only note access.
 4. Implement note reading and editing as a separately permissioned feature; retrieval remains read-only initially.
-5. [x] Implement explicit, scope-limited indexing and incremental refresh (local verification pending).
-6. Implement scoped local search and bounded retrieval with source citations.
+5. [x] Implement explicit, scope-limited indexing and incremental refresh (user-tested).
+6. Implement scoped local search and bounded retrieval with source citations (local verification pending).
 7. Integrate retrieval with Chat/Agents only through explicit user-authorized operations and existing policy checks.
 
 ### Phase 3 — completion
