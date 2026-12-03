@@ -286,12 +286,17 @@
   }
 
   async function saveRetention() {
+    const keepRecent = Number(retentionDraft.keepRecent);
+    if (!Number.isInteger(keepRecent) || keepRecent < 1 || keepRecent > 100) {
+      error = 'Choose a retention count between 1 and 100.';
+      return;
+    }
     retentionSaving = true;
     error = '';
     try {
       const saved = await updateRunRetentionSettings({
         enabled: retentionDraft.enabled,
-        keepRecent: Math.max(1, Math.min(100, Math.trunc(Number(retentionDraft.keepRecent) || 50)))
+        keepRecent
       });
       retentionDraft = { ...saved };
       historyInfo = await getRunHistoryInfo();
