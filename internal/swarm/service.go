@@ -18,6 +18,7 @@ import (
 const (
 	MaxDependencyOutputBytes = 64 * 1024
 	maxSwarmChildPromptBytes = 128 * 1024
+	MaxParallelSwarmTasks = 2
 )
 
 var (
@@ -52,7 +53,9 @@ type Service struct {
 	mu sync.Mutex
 	stateMu sync.Mutex
 	running map[string]bool
-	activeChild map[string]string
+	activeChild map[string]map[string]struct{}
+	runCancels map[string]context.CancelFunc
+	parallelSlots chan struct{}
 	closed bool
 	wg sync.WaitGroup
 }
@@ -60,7 +63,8 @@ type Service struct {
 func NewService(definitions *Store, runs *RunStore, profiles ProfileRepository, tasks ProfileTaskRunner, history TaskHistoryReader, planners ...PlanGenerator) *Service {
 	service := &Service{
 		definitions: definitions, runs: runs, profiles: profiles, tasks: tasks, history: history,
-		running: make(map[string]bool), activeChild: make(map[string]string),
+		running: make(map[string]bool), activeChild: make(map[string]map[string]struct{}),
+		runCancels: make(map[string]context.CancelFunc), parallelSlots: make(chan struct{}, MaxParallelSwarmTasks),
 	}
 	if len(planners) > 0 {
 		service.planGenerator = planners[0]
@@ -81,38 +85,50 @@ func (s *Service) ServiceShutdown() error {
 	}
 	s.mu.Lock()
 	s.closed = true
-	active := make(map[string]string, len(s.activeChild))
-	for runID, childID := range s.activeChild {
-		active[runID] = childID
+	cancels := make([]context.CancelFunc, 0, len(s.runCancels))
+	active := make(map[string][]string, len(s.activeChild))
+	for _, cancel := range s.runCancels {
+		cancels = append(cancels, cancel)
+	}
+	for runID, children := range s.activeChild {
+		for childID := range children {
+			active[runID] = append(active[runID], childID)
+		}
 	}
 	s.mu.Unlock()
 
-	// Persist interruption before cancellation so a returning child cannot
-	// accidentally advance the graph during application shutdown.
+	for _, cancel := range cancels {
+		cancel()
+	}
+	// Persist interruption before cancelling children so late completions
+	// cannot advance a run while the application is shutting down.
 	for runID := range active {
 		_ = s.mutateRun(runID, func(run *Run) {
-			if run.Status == "running" || run.Status == "approval_required" {
-				now := time.Now().UTC()
-				run.Status = "interrupted"
-				run.Message = "Application closed before this swarm run completed."
-				run.UpdatedAt = now
-				run.FinishedAt = &now
-				if node := findRunNode(run, run.CurrentNodeID); node != nil &&
-					(node.Status == "running" || node.Status == "approval_required") {
-					node.Status = "interrupted"
-					node.Message = run.Message
-					node.FinishedAt = &now
+			if terminalRunStatus(run.Status) {
+				return
+			}
+			now := time.Now().UTC()
+			run.Status = "interrupted"
+			run.Message = "Application closed before this swarm run completed."
+			run.UpdatedAt = now
+			run.FinishedAt = &now
+			for i := range run.Nodes {
+				if run.Nodes[i].Status == "running" || run.Nodes[i].Status == "approval_required" {
+					run.Nodes[i].Status = "interrupted"
+					run.Nodes[i].Message = run.Message
+					run.Nodes[i].FinishedAt = &now
 				}
 			}
 		})
 	}
-	for _, childID := range active {
-		s.tasks.CancelProfileTask(childID)
+	for _, children := range active {
+		for _, childID := range children {
+			s.tasks.CancelProfileTask(childID)
+		}
 	}
 	s.wg.Wait()
 	return s.runs.RecoverInterrupted()
 }
-
 func (s *Service) ListSwarmDefinitions() ([]Definition, error) {
 	if s == nil || s.definitions == nil {
 		return nil, errors.New("swarm definition storage is unavailable")
@@ -220,19 +236,19 @@ func (s *Service) CancelSwarmRun(runID string) (Run, error) {
 		return Run{}, errors.New("swarm service is unavailable")
 	}
 	runID = strings.TrimSpace(runID)
-	var childID string
+	var childIDs []string
 	err := s.mutateRun(runID, func(run *Run) {
-		if run.Status == "completed" || run.Status == "failed" || run.Status == "blocked" ||
-			run.Status == "cancelled" || run.Status == "interrupted" {
+		if terminalRunStatus(run.Status) {
 			return
 		}
 		run.Status = "cancelled"
 		run.Message = "Swarm run cancelled by the user."
 		now := time.Now().UTC()
 		run.FinishedAt = &now
-		if node := findRunNode(run, run.CurrentNodeID); node != nil {
-			childID = node.ChildTaskID
-			if node.Status == "running" || node.Status == "approval_required" {
+		for i := range run.Nodes {
+			node := &run.Nodes[i]
+			if node.ChildTaskID != "" && (node.Status == "running" || node.Status == "approval_required") {
+				childIDs = append(childIDs, node.ChildTaskID)
 				node.Status = "cancelled"
 				node.Message = run.Message
 				node.FinishedAt = &now
@@ -242,12 +258,17 @@ func (s *Service) CancelSwarmRun(runID string) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
-	if childID != "" {
+	s.mu.Lock()
+	cancel := s.runCancels[runID]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	for _, childID := range childIDs {
 		s.tasks.CancelProfileTask(childID)
 	}
 	return s.runs.Get(runID)
 }
-
 
 type SwarmPendingToolApproval struct {
 	Pending bool `json:"pending"`
@@ -301,183 +322,362 @@ func (s *Service) launch(runID string, approveProvider bool) error {
 	if s.running[runID] {
 		return ErrRunAlreadyActive
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	s.running[runID] = true
+	s.runCancels[runID] = cancel
 	s.wg.Add(1)
-	go s.execute(runID, approveProvider)
+	go s.execute(runID, approveProvider, ctx)
 	return nil
 }
 
-func (s *Service) execute(runID string, approveProvider bool) {
+type childExecution struct {
+	nodeID string
+	childID string
+	result agentruntime.TaskResult
+	err error
+}
+
+func (s *Service) execute(runID string, approveProvider bool, ctx context.Context) {
 	defer func() {
 		s.mu.Lock()
 		delete(s.running, runID)
+		delete(s.runCancels, runID)
 		delete(s.activeChild, runID)
 		s.mu.Unlock()
 		s.wg.Done()
 	}()
 
+	results := make(chan childExecution, MaxTasks)
+	active := make(map[string]string)
+
+	cancelAndDrain := func() {
+		for _, childID := range active {
+			s.tasks.CancelProfileTask(childID)
+		}
+		for len(active) > 0 {
+			outcome := <-results
+			delete(active, outcome.nodeID)
+			s.unregisterActiveChild(runID, outcome.childID)
+		}
+	}
+
 	for {
-		s.mu.Lock()
-		closed := s.closed
-		s.mu.Unlock()
-		if closed {
+		if ctx.Err() != nil {
+			cancelAndDrain()
 			return
 		}
 		run, err := s.runs.Get(runID)
-		if err != nil || terminalRunStatus(run.Status) {
+		if err != nil {
+			cancelAndDrain()
+			return
+		}
+		if terminalRunStatus(run.Status) {
+			cancelAndDrain()
 			return
 		}
 
-		if run.CurrentNodeID != "" {
-			node := findRunNode(&run, run.CurrentNodeID)
+		// Only one approval is presented at a time. Other children already
+		// in flight may finish, but no new work is launched until approval is
+		// resolved. Additional approval-waiting nodes remain persisted.
+		approvalID := run.CurrentNodeID
+		if approvalID == "" {
+			order, orderErr := TopologicalOrder(run.Definition)
+			if orderErr != nil {
+				s.failRun(runID, orderErr.Error())
+				cancelAndDrain()
+				return
+			}
+			for _, task := range order {
+				node := findRunNode(&run, task.ID)
+				if node != nil && node.Status == "approval_required" {
+					approvalID = node.TaskID
+					_ = s.mutateRun(runID, func(current *Run) {
+						if current.CurrentNodeID == "" {
+							current.CurrentNodeID = approvalID
+							current.Status = "approval_required"
+						}
+					})
+					break
+				}
+			}
+			run, _ = s.runs.Get(runID)
+		}
+
+		if approvalID != "" {
+			node := findRunNode(&run, approvalID)
 			if node != nil && node.Status == "approval_required" {
 				if node.ChildTaskID == "" {
 					s.failRun(runID, "Paused swarm node has no child task reference.")
+					cancelAndDrain()
 					return
 				}
 				record, historyErr := s.history.Get(node.ChildTaskID)
 				if historyErr != nil {
 					s.failRun(runID, "Could not read the paused child task history: "+historyErr.Error())
+					cancelAndDrain()
 					return
 				}
 				if record.Status == "running" {
-					// An external tool-approval continuation may currently be
-					// executing. Keep the parent paused until it is finalized.
-					return
-				}
-				if record.Status == "approval_required" {
-					if s.tasks.HasPendingToolApproval(node.ChildTaskID) || !approveProvider {
+					if len(active) == 0 {
 						return
 					}
-					// Provider consent resumes the exact route selected by the
-					// original attempt; it does not trigger a new model selection.
-					result, runErr := s.tasks.RunProfileTask(agentruntime.ProfileTaskInput{
-						TaskID: node.ChildTaskID, AgentID: record.AgentID, Task: record.Task,
-						ProviderID: record.ProviderID, ModelID: record.ModelID, Consent: true,
-					})
-					approveProvider = false
-					if runErr != nil {
-						if s.finishChild(runID, node.TaskID, "failed", runErr.Error(), result) != nil {
+				} else if record.Status == "approval_required" {
+					if s.tasks.HasPendingToolApproval(node.ChildTaskID) || !approveProvider {
+						if len(active) == 0 {
 							return
 						}
+					} else {
+						select {
+						case s.parallelSlots <- struct{}{}:
+						case <-ctx.Done():
+							cancelAndDrain()
+							return
+						}
+						err := s.mutateRun(runID, func(current *Run) {
+							if terminalRunStatus(current.Status) {
+								return
+							}
+							currentNode := findRunNode(current, approvalID)
+							if currentNode != nil && currentNode.Status == "approval_required" {
+								currentNode.Status = "running"
+								currentNode.Message = ""
+								currentNode.FinishedAt = nil
+								current.Status = "running"
+								current.Message = ""
+								current.CurrentNodeID = ""
+								current.FinishedAt = nil
+							}
+						})
+						if err != nil {
+							<-s.parallelSlots
+							s.failRun(runID, "Could not persist provider-consent continuation: "+err.Error())
+							cancelAndDrain()
+							return
+						}
+						approveProvider = false
+						s.registerActiveChild(runID, node.ChildTaskID)
+						active[approvalID] = node.ChildTaskID
+						input := agentruntime.ProfileTaskInput{
+							TaskID: node.ChildTaskID, AgentID: record.AgentID, Task: record.Task,
+							ProviderID: record.ProviderID, ModelID: record.ModelID, Consent: true,
+						}
+						go func(nodeID, childID string, taskInput agentruntime.ProfileTaskInput) {
+							result, runErr := s.tasks.RunProfileTask(taskInput)
+							results <- childExecution{nodeID: nodeID, childID: childID, result: result, err: runErr}
+							<-s.parallelSlots
+						}(approvalID, node.ChildTaskID, input)
+						continue
+					}
+				} else {
+					status := historyNodeStatus(record.Status)
+					if s.finishChild(runID, node.TaskID, status, record.Message, agentruntime.TaskResult{
+						TaskID: record.TaskID, AgentID: record.AgentID, AgentName: record.AgentName,
+						ProviderID: record.ProviderID, ModelID: record.ModelID, Status: record.Status,
+						Message: record.Message, Output: record.Output, PartialOutput: record.PartialOutput,
+					}) != nil {
+						cancelAndDrain()
 						return
 					}
-					status := resultNodeStatus(result.Status)
-					if s.finishChild(runID, node.TaskID, status, result.Message, result) != nil {
-						return
-					}
-					if status != "completed" {
-						return
-					}
+					approveProvider = false
 					continue
 				}
-				status := historyNodeStatus(record.Status)
-				if s.finishChild(runID, node.TaskID, status, record.Message, agentruntime.TaskResult{
-					TaskID: record.TaskID, AgentID: record.AgentID, AgentName: record.AgentName,
-					ProviderID: record.ProviderID, ModelID: record.ModelID, Status: record.Status,
-					Message: record.Message, Output: record.Output, PartialOutput: record.PartialOutput,
-				}) != nil {
-					return
-				}
-				if status != "completed" {
-					return
-				}
-				continue
+			}
+			// Approval remains unresolved. Drain already-started children,
+			// preserving their results, then return to the approval UI.
+			if len(active) == 0 {
+				return
 			}
 		}
 
-		order, orderErr := TopologicalOrder(run.Definition)
-		if orderErr != nil {
-			s.failRun(runID, orderErr.Error())
-			return
-		}
-		var next *Task
-		for i := range order {
-			node := findRunNode(&run, order[i].ID)
-			if node != nil && node.Status == "pending" {
-				task := order[i]
-				next = &task
-				break
+		// Fill available worker slots using deterministic topological order.
+		if approvalID == "" {
+			order, orderErr := TopologicalOrder(run.Definition)
+			if orderErr != nil {
+				s.failRun(runID, orderErr.Error())
+				cancelAndDrain()
+				return
+			}
+			for len(active) < MaxParallelSwarmTasks {
+				latest, readErr := s.runs.Get(runID)
+				if readErr != nil || terminalRunStatus(latest.Status) || ctx.Err() != nil {
+					break
+				}
+				hasApproval := false
+				for _, candidate := range latest.Nodes {
+					if candidate.Status == "approval_required" {
+						hasApproval = true
+						break
+					}
+				}
+				if hasApproval {
+					break
+				}
+				var next *Task
+				for i := range order {
+					candidate := findRunNode(&latest, order[i].ID)
+					if candidate == nil || candidate.Status != "pending" {
+						continue
+					}
+					ready := true
+					for _, dependencyID := range order[i].DependsOn {
+						dependency := findRunNode(&latest, dependencyID)
+						if dependency == nil || dependency.Status != "completed" {
+							ready = false
+							break
+						}
+					}
+					if ready {
+						task := order[i]
+						next = &task
+						break
+					}
+				}
+				if next == nil {
+					break
+				}
+
+				profile, profileErr := s.profiles.Get(next.AgentID)
+				if profileErr != nil {
+					_ = s.finishChild(runID, next.ID, "failed", "Assigned agent profile is no longer available: "+profileErr.Error(), agentruntime.TaskResult{})
+					break
+				}
+				prompt, promptErr := s.buildChildPrompt(latest, *next)
+				if promptErr != nil {
+					_ = s.finishChild(runID, next.ID, "failed", promptErr.Error(), agentruntime.TaskResult{})
+					break
+				}
+				childID := childTaskID(runID, next.ID)
+				if len(childID) > 128 {
+					_ = s.finishChild(runID, next.ID, "failed", "Generated child task ID exceeds the task-history limit.", agentruntime.TaskResult{})
+					break
+				}
+
+				select {
+				case s.parallelSlots <- struct{}{}:
+				case <-ctx.Done():
+					cancelAndDrain()
+					return
+				}
+				persistErr := s.mutateRun(runID, func(current *Run) {
+					if terminalRunStatus(current.Status) {
+						return
+					}
+					node := findRunNode(current, next.ID)
+					if node == nil || node.Status != "pending" {
+						return
+					}
+					node.Status = "running"
+					node.ChildTaskID = childID
+					node.StartedAt = time.Now().UTC()
+					node.Message = ""
+					node.FinishedAt = nil
+					current.Status = "running"
+					current.Message = ""
+					current.FinishedAt = nil
+				})
+				if persistErr != nil {
+					<-s.parallelSlots
+					s.failRun(runID, "Could not persist child task start: "+persistErr.Error())
+					cancelAndDrain()
+					return
+				}
+				latest, readErr = s.runs.Get(runID)
+				node := findRunNode(&latest, next.ID)
+				if readErr != nil || terminalRunStatus(latest.Status) || node == nil || node.Status != "running" {
+					<-s.parallelSlots
+					break
+				}
+				s.registerActiveChild(runID, childID)
+				active[next.ID] = childID
+				input := agentruntime.ProfileTaskInput{
+					TaskID: childID, AgentID: profile.ID, Task: prompt,
+					Auto: profile.ProviderID == "" || profile.ModelID == "",
+				}
+				go func(nodeID, taskID string, taskInput agentruntime.ProfileTaskInput) {
+					result, runErr := s.tasks.RunProfileTask(taskInput)
+					results <- childExecution{nodeID: nodeID, childID: taskID, result: result, err: runErr}
+					<-s.parallelSlots
+				}(next.ID, childID, input)
 			}
 		}
-		if next == nil {
-			s.completeRun(runID)
+
+		if len(active) == 0 {
+			latest, readErr := s.runs.Get(runID)
+			if readErr != nil {
+				return
+			}
+			if terminalRunStatus(latest.Status) {
+				return
+			}
+			hasPending := false
+			allCompleted := true
+			for _, node := range latest.Nodes {
+				if node.Status != "completed" {
+					allCompleted = false
+				}
+				if node.Status == "pending" {
+					hasPending = true
+				}
+				if node.Status == "approval_required" {
+					return
+				}
+			}
+			if allCompleted {
+				s.completeRun(runID)
+				return
+			}
+			if hasPending {
+				s.failRun(runID, "No pending swarm task is ready; a prerequisite did not complete successfully.")
+			}
 			return
 		}
 
-		profile, profileErr := s.profiles.Get(next.AgentID)
-		if profileErr != nil {
-			_ = s.finishChild(runID, next.ID, "failed", "Assigned agent profile is no longer available: "+profileErr.Error(), agentruntime.TaskResult{})
-			return
-		}
-		prompt, promptErr := s.buildChildPrompt(run, *next)
-		if promptErr != nil {
-			_ = s.finishChild(runID, next.ID, "failed", promptErr.Error(), agentruntime.TaskResult{})
-			return
-		}
-		childID := childTaskID(run.ID, next.ID)
-		if len(childID) > 128 {
-			_ = s.finishChild(runID, next.ID, "failed", "Generated child task ID exceeds the task-history limit.", agentruntime.TaskResult{})
-			return
-		}
-		if err := s.mutateRun(runID, func(current *Run) {
-			if terminalRunStatus(current.Status) {
-				return
+		select {
+		case outcome := <-results:
+			delete(active, outcome.nodeID)
+			s.unregisterActiveChild(runID, outcome.childID)
+			if outcome.err != nil {
+				_ = s.finishChild(runID, outcome.nodeID, "failed", outcome.err.Error(), outcome.result)
+			} else {
+				status := resultNodeStatus(outcome.result.Status)
+				_ = s.finishChild(runID, outcome.nodeID, status, outcome.result.Message, outcome.result)
 			}
-			node := findRunNode(current, next.ID)
-			if node == nil || node.Status != "pending" {
-				return
-			}
-			node.Status = "running"
-			node.ChildTaskID = childID
-			node.StartedAt = time.Now().UTC()
-			node.Message = ""
-			node.FinishedAt = nil
-			current.CurrentNodeID = next.ID
-			current.Status = "running"
-			current.Message = ""
-			current.FinishedAt = nil
-		}); err != nil {
-			s.failRun(runID, "Could not persist child task start: "+err.Error())
+		case <-ctx.Done():
+			cancelAndDrain()
 			return
 		}
-		latest, err := s.runs.Get(runID)
-		if err != nil || terminalRunStatus(latest.Status) {
-			return
-		}
-		s.mu.Lock()
-		s.activeChild[runID] = childID
-		closed = s.closed
-		s.mu.Unlock()
-		latest, err = s.runs.Get(runID)
-		if closed || err != nil || terminalRunStatus(latest.Status) {
-			s.mu.Lock()
+	}
+}
+
+func (s *Service) registerActiveChild(runID, childID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activeChild[runID] == nil {
+		s.activeChild[runID] = make(map[string]struct{})
+	}
+	s.activeChild[runID][childID] = struct{}{}
+}
+
+func (s *Service) unregisterActiveChild(runID, childID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if children := s.activeChild[runID]; children != nil {
+		delete(children, childID)
+		if len(children) == 0 {
 			delete(s.activeChild, runID)
-			s.mu.Unlock()
-			return
 		}
+	}
+}
 
-		input := agentruntime.ProfileTaskInput{
-			TaskID: childID, AgentID: profile.ID, Task: prompt,
-			Auto: profile.ProviderID == "" || profile.ModelID == "",
-		}
-		result, runErr := s.tasks.RunProfileTask(input)
-
-		s.mu.Lock()
-		delete(s.activeChild, runID)
-		s.mu.Unlock()
-
-		if runErr != nil {
-			_ = s.finishChild(runID, next.ID, "failed", runErr.Error(), result)
-			return
-		}
-		status := resultNodeStatus(result.Status)
-		if s.finishChild(runID, next.ID, status, result.Message, result) != nil {
-			return
-		}
-		if status != "completed" {
-			return
-		}
+func (s *Service) cancelRunChildren(runID string) {
+	s.mu.Lock()
+	children := make([]string, 0, len(s.activeChild[runID]))
+	for childID := range s.activeChild[runID] {
+		children = append(children, childID)
+	}
+	s.mu.Unlock()
+	for _, childID := range children {
+		s.tasks.CancelProfileTask(childID)
 	}
 }
 
@@ -534,27 +734,62 @@ func (s *Service) finishChild(runID, nodeID, status, message string, result agen
 		}
 		if status == "approval_required" {
 			node.FinishedAt = nil
-		} else {
-			node.FinishedAt = &now
-		}
-		if status == "completed" {
-			run.CurrentNodeID = ""
-			run.Status = "running"
-			run.Message = ""
+			if run.CurrentNodeID == "" {
+				run.CurrentNodeID = nodeID
+			}
+			run.Status = "approval_required"
+			run.Message = message
 			run.FinishedAt = nil
 			return
 		}
-		run.Status = status
-		run.Message = message
-		run.CurrentNodeID = nodeID
-		if status == "approval_required" {
-			run.FinishedAt = nil
-		} else {
+		node.FinishedAt = &now
+		switch status {
+		case "failed", "blocked", "cancelled", "interrupted":
+			run.Status = status
+			run.Message = message
+			run.CurrentNodeID = nodeID
 			run.FinishedAt = &now
+			return
 		}
+
+		// Reconcile parent state without erasing another concurrently paused
+		// child or marking the run complete while workers remain active.
+		run.CurrentNodeID = ""
+		for _, candidate := range run.Nodes {
+			if candidate.Status == "approval_required" {
+				run.CurrentNodeID = candidate.TaskID
+				run.Status = "approval_required"
+				run.Message = candidate.Message
+				run.FinishedAt = nil
+				return
+			}
+		}
+		for _, candidate := range run.Nodes {
+			if candidate.Status == "running" {
+				run.Status = "running"
+				run.Message = ""
+				run.FinishedAt = nil
+				return
+			}
+		}
+		allCompleted := true
+		for _, candidate := range run.Nodes {
+			if candidate.Status != "completed" {
+				allCompleted = false
+				break
+			}
+		}
+		if allCompleted {
+			run.Status = "completed"
+			run.Message = "All swarm tasks completed."
+			run.FinishedAt = &now
+			return
+		}
+		run.Status = "running"
+		run.Message = ""
+		run.FinishedAt = nil
 	})
 }
-
 func (s *Service) completeRun(runID string) {
 	_ = s.mutateRun(runID, func(run *Run) {
 		if terminalRunStatus(run.Status) {
@@ -583,8 +818,8 @@ func (s *Service) failRun(runID, message string) {
 			node.FinishedAt = &now
 		}
 	})
+	s.cancelRunChildren(runID)
 }
-
 func (s *Service) mutateRun(runID string, update func(*Run)) error {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()

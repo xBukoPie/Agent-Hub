@@ -79,6 +79,10 @@ type testTaskRunner struct {
 	pending map[string]bool
 	cancelSignals map[string]chan struct{}
 	blockTaskSuffix string
+	blockAll bool
+	active int
+	maxActive int
+	releaseAll chan struct{}
 	started chan string
 }
 
@@ -93,6 +97,8 @@ func newTestTaskRunner(history *testTaskHistory) *testTaskRunner {
 func (r *testTaskRunner) RunProfileTask(input agentruntime.ProfileTaskInput) (agentruntime.TaskResult, error) {
 	r.mu.Lock()
 	r.calls = append(r.calls, input)
+	r.active++
+	if r.active > r.maxActive { r.maxActive = r.active }
 	nodeID := input.TaskID[strings.LastIndex(input.TaskID, "-")+1:]
 	var result agentruntime.TaskResult
 	if sequence := r.sequences[nodeID]; len(sequence) > 0 {
@@ -101,9 +107,9 @@ func (r *testTaskRunner) RunProfileTask(input agentruntime.ProfileTaskInput) (ag
 	} else {
 		result = agentruntime.TaskResult{Status:"generated", Output:"output-"+nodeID, ProviderID:"provider", ModelID:"model"}
 	}
-	block := r.blockTaskSuffix == nodeID
+	block := r.blockAll || r.blockTaskSuffix == nodeID
 	var signal chan struct{}
-	if block {
+	if block && !r.blockAll {
 		signal = make(chan struct{})
 		r.cancelSignals[input.TaskID] = signal
 	}
@@ -114,9 +120,14 @@ func (r *testTaskRunner) RunProfileTask(input agentruntime.ProfileTaskInput) (ag
 
 	if block {
 		r.started <- input.TaskID
-		<-signal
-		result = agentruntime.TaskResult{TaskID:input.TaskID, AgentID:input.AgentID, Status:"cancelled", Message:"cancelled"}
+		if r.blockAll { <-r.releaseAll } else { <-signal }
+		if r.blockTaskSuffix == nodeID {
+			result = agentruntime.TaskResult{TaskID:input.TaskID, AgentID:input.AgentID, Status:"cancelled", Message:"cancelled"}
+		}
 	}
+	r.mu.Lock()
+	r.active--
+	r.mu.Unlock()
 
 	historyStatus := result.Status
 	if historyStatus == "generated" { historyStatus = "completed" }
@@ -361,4 +372,80 @@ func TestSwarmRunRejectsOversizedDependencyHandoff(t *testing.T) {
 	failed := waitForRunStatus(t, service, run.ID, "failed")
 	if !strings.Contains(failed.Message, "handoff limit") { t.Fatalf("unexpected failure reason: %q", failed.Message) }
 	if len(runner.callSnapshot()) != 1 { t.Fatal("oversized dependency output was passed to another agent") }
+}
+
+
+func TestSwarmRunsIndependentTasksInParallelAndGatesDependencies(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.blockAll = true
+	runner.releaseAll = make(chan struct{})
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("parallel", []Task{
+		{ID:"c", Title:"C", AgentID:"worker", Prompt:"Use both results.", DependsOn:[]string{"a", "b"}},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Do B."},
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Do A."},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+
+	first := <-runner.started
+	second := <-runner.started
+	if first == second { t.Fatalf("the same child started twice: %q", first) }
+	select {
+	case unexpected := <-runner.started:
+		t.Fatalf("third task %q started before a worker slot was released", unexpected)
+	case <-time.After(60 * time.Millisecond):
+	}
+	runner.mu.Lock()
+	if runner.maxActive != MaxParallelSwarmTasks {
+		t.Fatalf("maximum active workers = %d, want %d", runner.maxActive, MaxParallelSwarmTasks)
+	}
+	runner.mu.Unlock()
+
+	close(runner.releaseAll)
+	completed := waitForRunStatus(t, service, run.ID, "completed")
+	if len(completed.Nodes) != 3 {
+		t.Fatalf("unexpected completed nodes: %#v", completed.Nodes)
+	}
+	calls := runner.callSnapshot()
+	if len(calls) != 3 { t.Fatalf("child calls = %d, want 3", len(calls)) }
+	var cPrompt string
+	for _, call := range calls {
+		if strings.HasSuffix(call.TaskID, "-c") { cPrompt = call.Task }
+	}
+	if !strings.Contains(cPrompt, "output-a") || !strings.Contains(cPrompt, "output-b") {
+		t.Fatalf("dependent task did not receive both completed prerequisite outputs: %q", cPrompt)
+	}
+	runner.mu.Lock()
+	maxActive := runner.maxActive
+	runner.mu.Unlock()
+	if maxActive > MaxParallelSwarmTasks {
+		t.Fatalf("worker limit exceeded: observed %d active workers", maxActive)
+	}
+}
+
+func TestSwarmFailureStopsNewTasksAndCancelsRunningSiblings(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.blockTaskSuffix = "b"
+	runner.sequences["a"] = []agentruntime.TaskResult{{Status:"blocked", Message:"provider blocked"}}
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("parallel-failure", []Task{
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Fail safely."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Wait for cancellation."},
+		{ID:"c", Title:"C", AgentID:"worker", Prompt:"Must not run.", DependsOn:[]string{"a", "b"}},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	<-runner.started
+	failed := waitForRunStatus(t, service, run.ID, "blocked")
+	if failed.Nodes[2].Status != "pending" {
+		t.Fatalf("dependent task should remain pending after prerequisite failure: %#v", failed.Nodes[2])
+	}
+	if len(runner.callSnapshot()) != 2 {
+		t.Fatalf("unexpected child executions after failure: %#v", runner.callSnapshot())
+	}
 }
