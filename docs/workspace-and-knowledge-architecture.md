@@ -160,7 +160,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - Project-to-Vault associations are stored in `knowledge.db` as normalized Project/Vault rows with separate relative-path scope rows. A Vault may be associated with multiple Projects, and each association maintains its own allowlist.
 - New associations begin with an empty scope list. Empty scopes grant no access; `.` must be explicitly selected to grant the Vault root.
 - Scope updates normalize separators, reject absolute/traversal paths, remove duplicates, and replace the scope list transactionally. Clearing all scopes is supported and denies access.
-- The Knowledge Wails service validates that Projects exist and are not archived, and that Vaults exist and are currently marked available, before association changes. Archived Projects cannot change their Vault associations.
+- The Knowledge Wails service validates that Projects exist and are not archived, and that Vaults exist and are currently marked available, before creating an association. Archived Projects cannot add associations or change scopes; they may detach associations to prepare for permanent deletion.
 - Backend browsing and reading resolve scopes from persisted associations rather than accepting caller-supplied scopes. Every read rechecks the association and current Vault availability.
 - Removing an association removes only its metadata and scope rows; it does not unregister the Vault or modify its files. Archived Projects may detach Vault associations to permit later permanent deletion, but cannot add associations or change scopes. Project deletion and Vault unregistration are blocked while associations remain, preventing dangling references.
 - Project-aware chat execution remains deferred.
