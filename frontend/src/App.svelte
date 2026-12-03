@@ -1308,6 +1308,7 @@
     activeConversation = null;
     chatProjectId = '';
     chatKnowledgeEnabled = false;
+    chatKnowledgeQuery = '';
     chatMessages = [];
     chatError = '';
     composer = '';
@@ -1518,6 +1519,7 @@
       activeConversationId = conversation.id;
       chatProjectId = projectContextId;
       chatKnowledgeEnabled = false;
+      chatKnowledgeQuery = '';
       chatMessages = conversation.messages;
       void hydrateConversationMedia(conversation.messages);
       selectedImages = [];
@@ -1535,14 +1537,21 @@
   async function updateChatProjectContext(nextProjectId: string) {
     const next = nextProjectId.trim();
     const previous = chatProjectId;
+    const previousKnowledgeEnabled = chatKnowledgeEnabled;
+    const previousKnowledgeQuery = chatKnowledgeQuery;
     chatProjectId = next;
-    if (!next) chatKnowledgeEnabled = false;
+    if (next !== previous) {
+      chatKnowledgeEnabled = false;
+      chatKnowledgeQuery = '';
+    }
     if (!activeConversationId) return;
     try {
       await setConversationProjectContext(next, activeConversationId);
       showNotice(next ? 'Conversation Project context saved.' : 'Conversation Project context cleared.');
     } catch (error) {
       chatProjectId = previous;
+      chatKnowledgeEnabled = previousKnowledgeEnabled;
+      chatKnowledgeQuery = previousKnowledgeQuery;
       showNotice(error instanceof Error ? error.message : 'Could not save the conversation Project context.');
     }
   }
