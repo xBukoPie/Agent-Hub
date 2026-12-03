@@ -9,6 +9,7 @@ on:
       - main
     paths:
       - .github/workflows/windows-package-check.yml
+      - .gitignore
 
 permissions:
   contents: read
