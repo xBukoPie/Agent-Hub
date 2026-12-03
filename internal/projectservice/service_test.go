@@ -32,6 +32,9 @@ func TestProjectAssociationsRequireExistingSourcesAndPreserveThem(t *testing.T) 
 	if err := service.AddConversationToProject(project.ID, "missing-conversation"); err == nil { t.Fatal("expected unknown conversation to be rejected") }
 	if err := service.AddMediaAssetToProject(project.ID, "missing-asset"); err == nil { t.Fatal("expected unknown media asset to be rejected") }
 	if err := service.AddConversationToProject(project.ID, conversation.ID); err != nil { t.Fatal(err) }
+	selectedContext, err := service.GetConversationProjectContext(conversation.ID)
+	if err != nil { t.Fatal(err) }
+	if selectedContext != project.ID { t.Fatalf("linking a conversation did not select its Project context: %q", selectedContext) }
 	if err := service.AddMediaAssetToProject(project.ID, asset.ID); err != nil { t.Fatal(err) }
 
 	associations, err := service.GetProjectAssociations(project.ID)
