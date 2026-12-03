@@ -200,7 +200,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 ### Phase 6 — Knowledge
 1. [x] Implement the local Vault registry with path validation, verification status, and metadata-only unregistration.
 2. [ ] Add a user-facing Vault registration and management flow.
-3. [ ] Browse Markdown files without modifying them.
+3. [x] Add backend scoped Markdown browsing and bounded read-only note access.
 4. Implement note reading and editing as a separately permissioned feature; retrieval remains read-only initially.
 5. Implement explicit indexing and incremental refresh.
 6. Implement scoped local search and bounded retrieval with source citations.
