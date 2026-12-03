@@ -135,3 +135,31 @@ func TestRemoveDeletedSourceReferencesAcrossProjects(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if selected != "" { t.Fatalf("deleted conversation retained active context %q", selected) }
 }
+
+func TestRemoveExecutionReferencesAcrossProjects(t *testing.T) {
+	store := openTestStore(t)
+	first, err := store.Create("First", "")
+	if err != nil { t.Fatal(err) }
+	second, err := store.Create("Second", "")
+	if err != nil { t.Fatal(err) }
+	for _, project := range []Project{first, second} {
+		if err := store.AddAgentTask(project.ID, "task-gone"); err != nil { t.Fatal(err) }
+		if err := store.AddSwarmRun(project.ID, "run-gone"); err != nil { t.Fatal(err) }
+	}
+
+	removedTasks, err := store.RemoveAgentTaskReferences("task-gone")
+	if err != nil { t.Fatal(err) }
+	if removedTasks != 2 { t.Fatalf("removed Agent Task links = %d, want 2", removedTasks) }
+	removedRuns, err := store.RemoveSwarmRunReferences("run-gone")
+	if err != nil { t.Fatal(err) }
+	if removedRuns != 2 { t.Fatalf("removed Swarm Run links = %d, want 2", removedRuns) }
+
+	for _, project := range []Project{first, second} {
+		associations, err := store.ExecutionAssociations(project.ID)
+		if err != nil { t.Fatal(err) }
+		if len(associations.AgentTaskIDs) != 0 || len(associations.SwarmRunIDs) != 0 {
+			t.Fatalf("stale execution references remain for Project %q: %#v", project.ID, associations)
+		}
+	}
+}
+
