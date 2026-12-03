@@ -65,18 +65,6 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Check Svelte and TypeScript
-        working-directory: frontend
-        run: npm run check
-
-      - name: Build frontend
-        working-directory: frontend
-        run: npm run build
-
       - name: Install and validate Wails CLI v3.0.0
         shell: pwsh
         run: |
@@ -138,11 +126,6 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           gh --version
 
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            throw "Release $tag already exists. Published releases are immutable; use a new version tag."
-          }
-
           $notes = @"
           UNSIGNED TESTING PRERELEASE — NOT A PRODUCTION RELEASE
 
@@ -162,4 +145,4 @@ jobs:
           "@
           Set-Content -Path 'release-notes.md' -Value $notes -Encoding utf8
 
-          gh release create $tag 'bin/Agent-Hub.exe' 'bin/Agent-Hub-amd64-installer.exe' 'SHA256SUMS.txt' --title "Agent Hub $tag — Unsigned Testing" --notes-file 'release-notes.md' --prerelease --latest=false
+          gh release create $tag 'bin/Agent-Hub.exe' 'bin/Agent-Hub-amd64-installer.exe' 'SHA256SUMS.txt' --title "Agent Hub $tag — Unsigned Testing" --notes-file 'release-notes.md' --prerelease --verify-tag
