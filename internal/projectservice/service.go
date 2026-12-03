@@ -1,0 +1,95 @@
+package projectservice
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
+	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
+	"github.com/xBukoPie/Agent-Hub/internal/projectstore"
+)
+
+type Service struct {
+	store *projectstore.Store
+	conversations *conversationstore.Store
+	mediaAssets *mediaasset.Store
+}
+
+func New(store *projectstore.Store, conversations *conversationstore.Store, mediaAssets *mediaasset.Store) *Service {
+	return &Service{store: store, conversations: conversations, mediaAssets: mediaAssets}
+}
+
+func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+	if s == nil || s.store == nil || s.conversations == nil || s.mediaAssets == nil {
+		return errors.New("project service dependencies are unavailable")
+	}
+	return nil
+}
+
+func (s *Service) ServiceShutdown() error {
+	if s == nil || s.store == nil { return nil }
+	return s.store.Close()
+}
+
+func (s *Service) ListProjects(includeArchived bool) ([]projectstore.Project, error) {
+	return s.store.List(includeArchived)
+}
+
+func (s *Service) GetProject(id string) (projectstore.Project, error) {
+	return s.store.Get(id)
+}
+
+func (s *Service) CreateProject(name, description string) (projectstore.Project, error) {
+	return s.store.Create(name, description)
+}
+
+func (s *Service) UpdateProject(id, name, description string) (projectstore.Project, error) {
+	return s.store.Update(id, name, description)
+}
+
+func (s *Service) ArchiveProject(id string) (projectstore.Project, error) {
+	return s.store.Archive(id)
+}
+
+func (s *Service) RestoreProject(id string) (projectstore.Project, error) {
+	return s.store.Restore(id)
+}
+
+func (s *Service) DeleteProject(id string) error {
+	return s.store.Delete(id)
+}
+
+func (s *Service) GetProjectAssociations(projectID string) (projectstore.Associations, error) {
+	return s.store.Associations(strings.TrimSpace(projectID))
+}
+
+func (s *Service) AddConversationToProject(projectID, conversationID string) error {
+	project, err := s.store.Get(projectID)
+	if err != nil { return err }
+	if project.ArchivedAt != nil { return errors.New("restore the project before adding a conversation") }
+	if _, err := s.conversations.Get(conversationID); err != nil { return errors.New("conversation does not exist") }
+	return s.store.AddConversation(projectID, conversationID)
+}
+
+func (s *Service) RemoveConversationFromProject(projectID, conversationID string) error {
+	return s.store.RemoveConversation(projectID, conversationID)
+}
+
+func (s *Service) AddMediaAssetToProject(projectID, assetID string) error {
+	project, err := s.store.Get(projectID)
+	if err != nil { return err }
+	if project.ArchivedAt != nil { return errors.New("restore the project before adding a media asset") }
+	assets, err := s.mediaAssets.List()
+	if err != nil { return err }
+	found := false
+	for _, asset := range assets { if asset.ID == strings.TrimSpace(assetID) { found = true; break } }
+	if !found { return errors.New("media asset does not exist") }
+	return s.store.AddMediaAsset(projectID, assetID)
+}
+
+func (s *Service) RemoveMediaAssetFromProject(projectID, assetID string) error {
+	return s.store.RemoveMediaAsset(projectID, assetID)
+}
