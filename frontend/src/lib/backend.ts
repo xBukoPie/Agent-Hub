@@ -853,6 +853,7 @@ export type SwarmTask = {
   agentId: string;
   prompt: string;
   dependsOn: string[];
+  contextFrom?: string[];
 };
 
 export type SwarmDefinition = {

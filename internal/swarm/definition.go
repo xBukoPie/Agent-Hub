@@ -40,6 +40,7 @@ type Task struct {
 	AgentID string `json:"agentId"`
 	Prompt string `json:"prompt"`
 	DependsOn []string `json:"dependsOn,omitempty"`
+	ContextFrom []string `json:"contextFrom,omitempty"`
 }
 
 func (d Definition) Validate() error {
@@ -88,9 +89,18 @@ func (d Definition) Validate() error {
 		if _, ok := members[task.AgentID]; !ok {
 			return fmt.Errorf("%w: task %q is assigned to an agent outside this team", ErrInvalidDefinition, task.ID)
 		}
+		if len(task.ContextFrom) > MaxTasks-1 {
+			return fmt.Errorf("%w: task %q exceeds the context-source limit", ErrInvalidDefinition, task.ID)
+		}
 		totalBytes += len(task.ID) + len(task.Title) + len(task.AgentID) + len(task.Prompt)
 		for _, dependency := range task.DependsOn {
 			totalBytes += len(dependency)
+		}
+		for _, sourceID := range task.ContextFrom {
+			if strings.TrimSpace(sourceID) != sourceID {
+				return fmt.Errorf("%w: task %q has an invalid context source ID", ErrInvalidDefinition, task.ID)
+			}
+			totalBytes += len(sourceID)
 		}
 		if totalBytes > MaxTotalDefinitionBytes {
 			return fmt.Errorf("%w: definition exceeds %d bytes", ErrInvalidDefinition, MaxTotalDefinitionBytes)
@@ -116,7 +126,8 @@ func TopologicalOrder(d Definition) ([]Task, error) {
 	dependents := make(map[string][]string, len(d.Tasks))
 	for _, task := range d.Tasks {
 		seen := make(map[string]struct{}, len(task.DependsOn))
-		for _, dependency := range task.DependsOn {
+		prerequisites := append(append([]string(nil), task.DependsOn...), task.ContextFrom...)
+		for _, dependency := range prerequisites {
 			dependency = strings.TrimSpace(dependency)
 			if dependency == task.ID {
 				return nil, fmt.Errorf("%w: task %q cannot depend on itself", ErrInvalidDefinition, task.ID)

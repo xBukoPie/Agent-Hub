@@ -569,3 +569,51 @@ func TestSwarmPresentsConcurrentProviderApprovalsOneAtATime(t *testing.T) {
 		t.Fatalf("expected one initial call and one approved retry per child, got %d", len(runner.callSnapshot()))
 	}
 }
+
+
+func TestDefinitionContextSourcesAreExecutionPrerequisites(t *testing.T) {
+	definition := validDefinition()
+	definition.Tasks[0].DependsOn = nil
+	definition.Tasks[0].ContextFrom = []string{"draft"}
+	if err := definition.Validate(); err != nil {
+		t.Fatalf("context source should be valid: %v", err)
+	}
+	order, err := TopologicalOrder(definition)
+	if err != nil { t.Fatal(err) }
+	positions := map[string]int{}
+	for i, task := range order { positions[task.ID] = i }
+	if positions["draft"] >= positions["review"] {
+		t.Fatalf("context source must precede recipient: %#v", positions)
+	}
+	definition.Tasks[1].ContextFrom = []string{"review"}
+	if err := definition.Validate(); err == nil {
+		t.Fatal("context-source cycle should be rejected")
+	}
+}
+
+func TestSwarmSharesOnlyExplicitlySelectedContextSources(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("shared-context", []Task{
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Produce A."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Produce B."},
+		{ID:"c", Title:"C", AgentID:"worker", Prompt:"Use A as context.", ContextFrom:[]string{"a"}},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	waitForRunStatus(t, service, run.ID, "completed")
+	calls := runner.callSnapshot()
+	var taskC string
+	for _, call := range calls {
+		if strings.HasSuffix(call.TaskID, "-c") { taskC = call.Task }
+	}
+	if taskC == "" { t.Fatal("task C did not execute") }
+	if !strings.Contains(taskC, "output-a") {
+		t.Fatal("task C did not receive its explicitly shared context from task A")
+	}
+	if strings.Contains(taskC, "output-b") {
+		t.Fatal("task C received context from task B even though it was not selected")
+	}
+}

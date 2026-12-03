@@ -151,7 +151,7 @@
         name: result.plan.name,
         description: result.plan.description || planningGoal.trim(),
         memberIds: [...planningMemberIds],
-        tasks: result.plan.tasks.map((task) => ({ ...task, dependsOn: [...(task.dependsOn ?? [])] }))
+        tasks: result.plan.tasks.map((task) => ({ ...task, dependsOn: [...(task.dependsOn ?? [])], contextFrom: [...(task.contextFrom ?? [])] }))
       };
       editing = false;
       showPlanner = false;
@@ -165,7 +165,7 @@
   }
 
   function startNewDefinition() {
-    draft = { ...emptyDefinition(), id: makeId('swarm'), tasks: [{ id: makeId('task'), title: 'First task', agentId: '', prompt: '', dependsOn: [] }] };
+    draft = { ...emptyDefinition(), id: makeId('swarm'), tasks: [{ id: makeId('task'), title: 'First task', agentId: '', prompt: '', dependsOn: [], contextFrom: [] }] };
     editing = false;
     showEditor = true;
     error = '';
@@ -187,12 +187,12 @@
 
   function addTask() {
     if (draft.tasks.length >= 12) return;
-    draft.tasks = [...draft.tasks, { id: makeId('task'), title: '', agentId: draft.memberIds[0] ?? '', prompt: '', dependsOn: [] }];
+    draft.tasks = [...draft.tasks, { id: makeId('task'), title: '', agentId: draft.memberIds[0] ?? '', prompt: '', dependsOn: [], contextFrom: [] }];
   }
 
   function removeTask(taskId: string) {
     draft.tasks = draft.tasks.filter((task) => task.id !== taskId)
-      .map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== taskId) }));
+      .map((task) => ({ ...task, dependsOn: task.dependsOn.filter((id) => id !== taskId), contextFrom: (task.contextFrom ?? []).filter((id) => id !== taskId) }));
   }
 
   function updateTask(taskId: string, patch: Partial<SwarmTask>) {
@@ -200,7 +200,18 @@
   }
 
   function toggleDependency(task: SwarmTask, dependencyId: string, checked: boolean) {
-    updateTask(task.id, { dependsOn: checked ? [...task.dependsOn, dependencyId] : task.dependsOn.filter((id) => id !== dependencyId) });
+    updateTask(task.id, {
+      dependsOn: checked ? [...task.dependsOn, dependencyId] : task.dependsOn.filter((id) => id !== dependencyId),
+      contextFrom: checked ? (task.contextFrom ?? []).filter((id) => id !== dependencyId) : task.contextFrom
+    });
+  }
+
+  function toggleContextSource(task: SwarmTask, sourceId: string, checked: boolean) {
+    updateTask(task.id, {
+      contextFrom: checked
+        ? [...(task.contextFrom ?? []), sourceId]
+        : (task.contextFrom ?? []).filter((id) => id !== sourceId)
+    });
   }
 
   async function saveDefinition() {
@@ -400,7 +411,7 @@
                       {@const NodeIcon = statusIcon(node?.status ?? 'pending')}
                       <div class="swarm-task-row">
                         <span class="swarm-task-status {node?.status ?? 'pending'}"><NodeIcon size={14}/></span>
-                        <span><strong>{task.title}</strong><small>{profileName(task.agentId)}{task.dependsOn.length ? ' · depends on ' + task.dependsOn.join(', ') : ''}</small></span>
+                        <span><strong>{task.title}</strong><small>{profileName(task.agentId)}{task.dependsOn.length ? ' · depends on ' + task.dependsOn.join(', ') : ''}{task.contextFrom?.length ? ' · context from ' + task.contextFrom.join(', ') : ''}</small></span>
                         <em>{statusLabel(node?.status ?? 'pending')}</em>
                       </div>
                       {#if childTaskId}
@@ -453,8 +464,8 @@
       <section class="swarm-panel swarm-definition-preview">
         <header><div><span class="swarm-eyebrow">TEAM OVERVIEW</span><h2>{selectedDefinition.name}</h2><p>{selectedDefinition.description || 'No description provided.'}</p></div><span class="swarm-live-indicator">{selectedDefinition.memberIds.length} / 6 agents · {selectedDefinition.tasks.length} / 12 tasks</span></header>
         <div class="swarm-member-chips">{#each selectedDefinition.memberIds as id}<span><Bot size={13}/>{profileName(id)}</span>{/each}</div>
-        <div class="swarm-preview-tasks">{#each selectedDefinition.tasks as task, index}<article><span>{String(index + 1).padStart(2, '0')}</span><div><strong>{task.title}</strong><small>{profileName(task.agentId)}{task.dependsOn.length ? ' · After ' + task.dependsOn.join(', ') : ' · No dependencies'}</small></div></article>{/each}</div>
-        <p class="swarm-boundary-note"><ShieldCheck size={15}/> Tasks execute one at a time. Each child uses its saved agent profile and existing provider, tool-permission, usage, and approval policies. Dependency outputs are passed only to directly dependent tasks as untrusted reference data.</p>
+        <div class="swarm-preview-tasks">{#each selectedDefinition.tasks as task, index}<article><span>{String(index + 1).padStart(2, '0')}</span><div><strong>{task.title}</strong><small>{profileName(task.agentId)}{task.dependsOn.length ? ' · After ' + task.dependsOn.join(', ') : ' · No dependencies'}{task.contextFrom?.length ? ' · Shared context: ' + task.contextFrom.join(', ') : ''}</small></div></article>{/each}</div>
+        <p class="swarm-boundary-note"><ShieldCheck size={15}/> Tasks use a maximum of two concurrent workers. Each child uses its saved agent profile and existing provider, tool-permission, usage, and approval policies. Direct dependency outputs and explicitly selected read-only context are passed as untrusted reference data.</p>
       </section>
     {/if}
   {/if}
@@ -541,10 +552,16 @@
                   <label><input type="checkbox" checked={task.dependsOn.includes(candidate.id)} onchange={(event) => toggleDependency(task, candidate.id, event.currentTarget.checked)}/>{candidate.title || 'Untitled task'}</label>
                 {/each}
                 {#if draft.tasks.length === 1}<small>No other tasks to depend on yet.</small>{/if}
-              </div></div>
+              </div><small>Required prerequisites. This task waits for each selected task to complete.</small></div>
+              <div class="swarm-field"><span>SHARE CONTEXT FROM</span><div class="swarm-dependency-picker">
+                {#each draft.tasks.filter((candidate) => candidate.id !== task.id && !task.dependsOn.includes(candidate.id)) as candidate}
+                  <label><input type="checkbox" checked={(task.contextFrom ?? []).includes(candidate.id)} onchange={(event) => toggleContextSource(task, candidate.id, event.currentTarget.checked)}/>{candidate.title || 'Untitled task'}</label>
+                {/each}
+                {#if draft.tasks.length === 1}<small>No other tasks available to share context.</small>{/if}
+              </div><small>Optional read-only outputs. The source must finish first, but it does not become a formal dependency.</small></div>
             </article>
           {/each}
-          <p class="swarm-boundary-note"><ShieldCheck size={15}/> Dependencies must form an acyclic graph. The backend validates team membership, task IDs, dependency references, and size limits before saving.</p>
+          <p class="swarm-boundary-note"><ShieldCheck size={15}/> Dependencies and shared-context sources must form an acyclic execution graph. Shared context is read-only, size-limited, and never transfers permissions. The backend validates team membership, task IDs, source references, and size limits before saving.</p>
           {#if error}<div class="swarm-alert" role="alert">{error}</div>{/if}
         </div>
         <footer><button class="swarm-button secondary" onclick={() => showEditor = false}>Discard</button><button class="swarm-button primary" disabled={saving || !draft.name.trim() || draft.memberIds.length === 0 || draft.tasks.length === 0 || draft.tasks.some((task) => !task.agentId || !task.title.trim() || !task.prompt.trim())} onclick={() => void saveDefinition()}>{saving ? 'Saving…' : 'Save swarm'}</button></footer>
