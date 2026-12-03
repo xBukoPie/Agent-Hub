@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"embed"
 	"os"
 	"path/filepath"
@@ -129,6 +130,27 @@ func main() {
 		os.Exit(1)
 	}
 	knowledgeService := knowledge.NewService(knowledgeStore, projectStore, vaultStore)
+
+	projectService.SetDeleteGuard(func(projectID string) error {
+		associated, err := knowledgeStore.HasProjectAssociations(projectID)
+		if err != nil {
+			return err
+		}
+		if associated {
+			return errors.New("remove the Project's Vault associations before permanently deleting it")
+		}
+		return nil
+	})
+	vaultService.SetUnregisterGuard(func(vaultID string) error {
+		associated, err := knowledgeStore.HasVaultAssociations(vaultID)
+		if err != nil {
+			return err
+		}
+		if associated {
+			return errors.New("remove the Vault from all Projects before unregistering it")
+		}
+		return nil
+	})
 	var app *application.App
 	profileStore := agentruntime.NewProfileStore(agentruntime.DefaultProfileStorePath(settingsPath))
 	agentProfileService := agentruntime.NewProfileService(profileStore)
