@@ -505,9 +505,10 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		}
 	}
 
+	gateHeld := false
 	select {
 	case s.executionGate <- struct{}{}:
-		gateHeld := true
+		gateHeld = true
 		defer func() {
 			if gateHeld {
 				<-s.executionGate
@@ -828,9 +829,10 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 		result.Message = "The selected provider adapter does not support native tool calling."
 		return result
 	}
+	gateHeld := false
 	select {
 	case s.executionGate <- struct{}{}:
-		gateHeld := true
+		gateHeld = true
 		defer func() {
 			if gateHeld {
 				<-s.executionGate
