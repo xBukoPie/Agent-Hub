@@ -54,12 +54,15 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS vaults (
 		id TEXT PRIMARY KEY,
 		name TEXT NOT NULL,
-		root_path TEXT NOT NULL COLLATE NOCASE UNIQUE,
+		root_path TEXT NOT NULL UNIQUE,
+		root_path_key TEXT NOT NULL,
 		status TEXT NOT NULL CHECK(status IN ('available','missing','inaccessible','needs_revalidation')),
 		created_at TEXT NOT NULL,
 		last_verified_at TEXT NULL
 	)`); err != nil { return fail(fmt.Errorf("initialize vault database: %w", err)) }
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_vaults_name ON vaults(name COLLATE NOCASE)"); err != nil { return fail(fmt.Errorf("index vault names: %w", err)) }
+	if err := ensureRootPathKey(db); err != nil { return fail(err) }
+	if _, err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_vaults_root_path_key ON vaults(root_path_key)"); err != nil { return fail(fmt.Errorf("index canonical Vault paths: %w", err)) }
 	if err := os.Chmod(path, 0o600); err != nil { return fail(fmt.Errorf("restrict vault database permissions: %w", err)) }
 	return &Store{db: db}, nil
 }
@@ -81,8 +84,8 @@ func (s *Store) Register(name, rootPath string) (Vault, error) {
 	if err != nil { return Vault{}, err }
 	now := time.Now().UTC()
 	stamp := now.Format(time.RFC3339Nano)
-	_, err = s.db.Exec(`INSERT INTO vaults(id,name,root_path,status,created_at,last_verified_at) VALUES(?,?,?,?,?,?)`,
-		id, name, canonical, StatusAvailable, stamp, stamp)
+	_, err = s.db.Exec(`INSERT INTO vaults(id,name,root_path,root_path_key,status,created_at,last_verified_at) VALUES(?,?,?,?,?,?,?)`,
+		id, name, canonical, rootPathKey(canonical), StatusAvailable, stamp, stamp)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") { return Vault{}, ErrDuplicateRoot }
 		return Vault{}, fmt.Errorf("register vault: %w", err)
@@ -142,6 +145,47 @@ func (s *Store) Unregister(id string) error {
 	if err != nil { return err }
 	if count == 0 { return ErrNotFound }
 	return nil
+}
+
+
+func ensureRootPathKey(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA table_info(vaults)")
+	if err != nil { return fmt.Errorf("inspect Vault registry schema: %w", err) }
+	hasKey := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, dataType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil { _ = rows.Close(); return fmt.Errorf("read Vault registry schema: %w", err) }
+		if name == "root_path_key" { hasKey = true }
+	}
+	if err := rows.Err(); err != nil { _ = rows.Close(); return err }
+	if err := rows.Close(); err != nil { return err }
+	if !hasKey {
+		if _, err := db.Exec("ALTER TABLE vaults ADD COLUMN root_path_key TEXT NOT NULL DEFAULT ''"); err != nil { return fmt.Errorf("add canonical Vault path key: %w", err) }
+	}
+	items, err := db.Query("SELECT id,root_path FROM vaults")
+	if err != nil { return fmt.Errorf("read Vault paths for migration: %w", err) }
+	type entry struct { id, path string }
+	var entries []entry
+	for items.Next() {
+		var item entry
+		if err := items.Scan(&item.id, &item.path); err != nil { _ = items.Close(); return err }
+		entries = append(entries, item)
+	}
+	if err := items.Err(); err != nil { _ = items.Close(); return err }
+	if err := items.Close(); err != nil { return err }
+	for _, item := range entries {
+		if _, err := db.Exec("UPDATE vaults SET root_path_key=? WHERE id=?", rootPathKey(item.path), item.id); err != nil {
+			return fmt.Errorf("migrate canonical Vault path: %w", err)
+		}
+	}
+	return nil
+}
+
+func rootPathKey(path string) string {
+	if runtime.GOOS == "windows" { return strings.ToLower(filepath.Clean(path)) }
+	return filepath.Clean(path)
 }
 
 func canonicalDirectory(path string) (string, error) {
