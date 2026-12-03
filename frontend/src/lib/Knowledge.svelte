@@ -341,7 +341,7 @@
           <article class:chosen={selectedVaultId === vault.id} class="vault-card">
             <div class="vault-card-top"><span class="vault-icon"><BookOpen size={17} /></span><span class:status-good={vault.status === 'available'} class:status-warn={vault.status !== 'available'} class="vault-status">{statusLabel(vault.status)}</span></div>
             <strong>{vault.name}</strong><small class="vault-path" title={vault.rootPath}>{vault.rootPath}</small>
-            <div class="vault-card-actions"><button class="subtle-button" disabled={busy} onclick={() => void verifySelectedVault(vault.id)}>Verify</button><button class="subtle-button" disabled={busy} onclick={() => selectedVaultId = vault.id}>Select</button><button class="icon-button danger-icon" aria-label={'Unregister ' + vault.name} disabled={busy} onclick={() => confirmUnregisterId = vault.id}><Trash2 size={14} /></button></div>
+            <div class="vault-card-actions"><button class="subtle-button" disabled={busy} onclick={() => void verifySelectedVault(vault.id)}>Verify</button><button class="subtle-button" disabled={busy} onclick={() => associations.some((item) => item.vaultId === vault.id) ? void selectAssociatedVault(vault.id) : attachVaultId = vault.id}>Use for Project</button><button class="icon-button danger-icon" aria-label={'Unregister ' + vault.name} disabled={busy} onclick={() => confirmUnregisterId = vault.id}><Trash2 size={14} /></button></div>
             {#if confirmUnregisterId === vault.id}<div class="inline-confirm"><span>Remove registry entry only?</span><button class="subtle-button" disabled={busy} onclick={() => confirmUnregisterId = ''}>Cancel</button><button class="subtle-button danger-text" disabled={busy} onclick={() => void removeSelectedVault(vault.id)}>Unregister</button></div>{/if}
           </article>
         {/each}
@@ -354,7 +354,7 @@
         <div class="knowledge-empty"><strong>No active Projects</strong><p>Create or restore a Project before assigning Vault access.</p></div>
       {:else}
         <div class="knowledge-toolbar">
-          <label class="knowledge-field">PROJECT<select bind:value={selectedProjectId} onchange={() => void handleProjectChange()}>{#each projects as project}<option value={project.id}>{project.name}</option>{/each}</select></label>
+          <label class="knowledge-field">PROJECT<select bind:value={selectedProjectId} onchange={() => void handleProjectChange()}>{#each projects as project}<option value={project.id}>{project.name}{project.archivedAt ? ' · Archived' : ''}</option>{/each}</select></label>
           <label class="knowledge-field">ADD VAULT<select bind:value={attachVaultId}><option value="">Choose registered Vault</option>{#each availableVaults as vault}<option value={vault.id}>{vault.name}</option>{/each}</select></label>
           <button class="primary-action" disabled={busy || !attachVaultId || !!selectedProject?.archivedAt} onclick={() => void attachVault()}><Plus size={14} /> Link Vault</button>
         </div>
