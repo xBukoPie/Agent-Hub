@@ -254,7 +254,7 @@
       selectedRunId = run.id;
       expandedRunId = run.id;
       await refreshRuns();
-      notice = 'Swarm run started. Tasks execute sequentially.';
+      notice = 'Swarm run started. Independent tasks may run in parallel, with a global limit of two active tasks.';
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not start this swarm.';
     } finally {
@@ -346,7 +346,7 @@
 
 <section class="swarm-workspace">
   <div class="swarm-page-heading">
-    <div><span class="swarm-eyebrow">COLLABORATIVE EXECUTION</span><h1>Swarm workspace</h1><p>Build reusable teams from saved agents, define task dependencies, and monitor controlled sequential runs.</p></div>
+    <div><span class="swarm-eyebrow">COLLABORATIVE EXECUTION</span><h1>Swarm workspace</h1><p>Build reusable teams from saved agents, define task dependencies, and monitor bounded parallel runs.</p></div>
     <div class="swarm-heading-actions">
       <button class="swarm-button secondary" disabled={loading || profiles.length === 0} onclick={openPlanner}><Sparkles size={15}/> Generate with AI</button>
       <button class="swarm-button secondary" disabled={loading} onclick={() => void refreshAll()}><RefreshCw size={15}/> Refresh</button>
@@ -421,6 +421,18 @@
                             <div><span>{taskDetails[childTaskId].providerId || 'Auto route'} / {taskDetails[childTaskId].modelId || 'Selected model'}</span><span>{taskDetails[childTaskId].inputTokens} input · {taskDetails[childTaskId].outputTokens} output tokens</span></div>
                             <strong>Task prompt</strong><pre>{taskDetails[childTaskId].task}</pre>
                             <strong>Output</strong><pre>{taskDetails[childTaskId].output || taskDetails[childTaskId].partialOutput || taskDetails[childTaskId].message || 'No output recorded.'}</pre>
+                            {#if taskDetails[childTaskId].events?.length}
+                              <strong>Task lifecycle</strong>
+                              <div class="swarm-history-events">
+                                {#each taskDetails[childTaskId].events.slice().reverse() as event}
+                                  <div class="swarm-history-event">
+                                    <span class="swarm-history-event-status">{statusLabel(event.status)}</span>
+                                    <time>{new Date(event.occurredAt).toLocaleString()}</time>
+                                    <p>{event.message}</p>
+                                  </div>
+                                {/each}
+                              </div>
+                            {/if}
                             {#if taskDetails[childTaskId].toolExecutions?.length}
                               <strong>Tool execution trace</strong>
                               {#each taskDetails[childTaskId].toolExecutions as tool}<div class="swarm-history-tool"><span>{tool.toolId}</span><em>{tool.status}</em>{#if tool.durationMillis !== undefined}<small>{tool.durationMillis} ms</small>{/if}</div>{/each}
@@ -615,6 +627,12 @@
   .swarm-child-history>strong{font-size:9px;color:#c8d6c8}
   .swarm-child-history pre{max-height:220px;overflow:auto;margin:0;padding:8px;border-radius:6px;background:#080d0a;color:#cbd8ce;font-size:9px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
   .swarm-history-tool{display:flex;gap:10px;align-items:center;padding:5px 0;border-top:1px solid #263229;font-size:9px;color:#b5c4b6}
+  .swarm-history-events{display:flex;flex-direction:column;gap:0;margin:0 0 4px;padding-left:9px;border-left:1px solid #344239}
+  .swarm-history-event{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:7px 0 7px 10px;font-size:9px}
+  .swarm-history-event:before{content:"";position:absolute;left:-13px;top:11px;width:6px;height:6px;border:1px solid #829a79;border-radius:50%;background:#172019}
+  .swarm-history-event-status{color:#b5c4b6;text-transform:capitalize}
+  .swarm-history-event time{color:#78867c;font-size:8px}
+  .swarm-history-event p{grid-column:1/-1;margin:0;color:#89968d;line-height:1.45}
   .swarm-history-tool span{flex:1}.swarm-history-tool em{font-style:normal;color:#9fc18b}.swarm-history-tool small{color:#849188}
   .swarm-task-message,.swarm-run-message{margin:0 0 7px 33px;color:#e4b2a9;font-size:9px;line-height:1.5}
   .swarm-approval-card{margin:10px 0;padding:12px;border:1px solid #655238;border-radius:8px;background:#241f17;display:flex;flex-direction:column;gap:8px}.swarm-approval-card strong{font-size:11px}.swarm-approval-card p{margin:0;color:#c5bda9;font-size:10px;line-height:1.5}.swarm-approval-card small{font-size:9px;color:#bcae8f}.swarm-approval-card pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;margin:0;padding:9px;border-radius:6px;background:#14130f;color:#ded6c3;font-size:9px}
