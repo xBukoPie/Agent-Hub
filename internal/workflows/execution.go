@@ -183,7 +183,7 @@ func (s *ExecutionService) execute(runID string,approveProvider bool,ctx context
 		if ctx.Err()!=nil{return}
 		if err:=s.applyStepResult(runID,step.ID,result,runErr);err!=nil{s.failRun(runID,step.ID,err.Error());return}
 		approveProvider=false
-		if result.Status=="approval_required"||result.Status=="blocked"||result.Status=="cancelled"||result.Status!="generated"{return}
+		if runErr!=nil||result.Status!="generated"{return}
 	}
 }
 
@@ -245,7 +245,7 @@ func (s *ExecutionService) recoverInterrupted()error{
 	items,err:=s.runs.List(MaxStoredRuns);if err!=nil{return err}
 	for _,snapshot:=range items{
 		if snapshot.Status!="running"&&snapshot.Status!="queued"&&snapshot.Status!="approval_required"{continue}
-		_ = s.mutateRun(snapshot.ID,func(run *Run){now:=time.Now().UTC();for i:=range run.Nodes{if run.Nodes[i].Status=="running"||run.Nodes[i].Status=="approval_required"||run.Nodes[i].Status=="pending"{run.Nodes[i].Status="interrupted";run.Nodes[i].Message="Application closed before this workflow step completed.";run.Nodes[i].FinishedAt=&now}};setRunFinished(run,"interrupted","Workflow interrupted by application shutdown or restart. No step was automatically retried.",now)})
+		if err:=s.mutateRun(snapshot.ID,func(run *Run){now:=time.Now().UTC();for i:=range run.Nodes{if run.Nodes[i].Status=="running"||run.Nodes[i].Status=="approval_required"||run.Nodes[i].Status=="pending"{run.Nodes[i].Status="interrupted";run.Nodes[i].Message="Application closed before this workflow step completed.";run.Nodes[i].FinishedAt=&now}};setRunFinished(run,"interrupted","Workflow interrupted by application shutdown or restart. No step was automatically retried.",now)});err!=nil{return fmt.Errorf("recover interrupted workflow %q: %w",snapshot.ID,err)}
 	}
 	return nil
 }

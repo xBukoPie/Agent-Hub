@@ -71,6 +71,19 @@ func(h *dynamicExecutionHistory)Get(id string)(agentruntime.TaskHistoryRecord,er
 	if v,ok:=h.records[id];ok{return v,nil};return agentruntime.TaskHistoryRecord{},errors.New("task history missing")
 }
 
+func TestWorkflowExecutionFailsWhenPriorOutputsExceedLimit(t *testing.T){
+	definition:=validDefinition()
+	large:=strings.Repeat("x",MaxWorkflowReferenceOutputBytes+1)
+	tasks:=&executionTasks{outputs:map[string]string{"researcher":large,"writer":"unused"}}
+	history:=&dynamicExecutionHistory{records:executionHistory{},tasks:tasks}
+	service,_:=newExecutionTestService(t,definition,tasks,history)
+	run,err:=service.StartWorkflowRun(definition.ID);if err!=nil{t.Fatal(err)}
+	got:=awaitRun(t,service,run.ID)
+	if got.Status!="failed"||got.Nodes[1].Status!="failed"{t.Fatalf("oversized prior output was not rejected: %#v",got)}
+	tasks.mu.Lock();defer tasks.mu.Unlock()
+	if len(tasks.calls)!=1{t.Fatalf("second step should not run with oversized context; calls=%d",len(tasks.calls))}
+}
+
 func TestWorkflowExecutionPausesForProviderConsentAndContinuesOnlyAfterApproval(t *testing.T){
 	definition:=validDefinition();tasks:=&executionTasks{approval:true,outputs:map[string]string{}}
 	service,runs:=newExecutionTestService(t,definition,tasks,executionHistory{})
