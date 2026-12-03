@@ -273,6 +273,8 @@ func main() {
 		},
 	})
 
+	vaultService.SetApplication(app)
+
 	toolAuthorizationService.SetEventEmitter(func(name string, data any) {
 		if app != nil {
 			app.Event.Emit(name, data)
