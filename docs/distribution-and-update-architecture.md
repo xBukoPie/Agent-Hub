@@ -2,7 +2,7 @@
 
 ## Status
 
-Architecture decision approved on 2026-12-03. The Windows packaging foundation is now implemented as a smoke-build path; local installation validation, public releases, and updating are not yet complete.
+Architecture decision approved on 2026-12-03. Windows packaging, signed-release verification, the in-app update service, and the independent update helper are implemented. Production key provisioning, a signed stable release, and local Windows installation/rollback validation remain release gates.
 
 ## Repository and release model
 
@@ -31,7 +31,7 @@ The current Windows CI workflows do not upload Actions artifacts, so no retentio
 - The scaffold and NSIS task follow the pinned Wails v3.0.0 source conventions. The package output is `bin/Agent-Hub-amd64-installer.exe`; the Windows x64 executable is `bin/Agent-Hub.exe`.
 - The `windows-package-check.yml` workflow builds the per-user installer when manually dispatched or when the packaging workflow / `.gitignore` changes. Ordinary application source pushes continue to run verification only. It does not upload Actions artifacts or create a GitHub Release.
 - Hosted Windows packaging validation passed on 2026-12-03 at commit `7b46b53013654874a02f423a52caa46935bd72c7`; the run produced a 20,709,888-byte `Agent-Hub.exe` and a 9,784,927-byte NSIS installer.
-- The `windows-testing-release.yml` workflow now runs only for explicitly pushed `vMAJOR.MINOR.PATCH` tags. It validates the tag against all three application version sources, builds the Windows x64 executable and per-user installer, generates SHA-256 checksums, and publishes the files as an unsigned GitHub prerelease. It does not upload Actions artifacts or publish a stable/latest release.
+- The `windows-testing-release.yml` workflow now runs only for explicitly pushed `vMAJOR.MINOR.PATCH` tags. It validates the tag against all three application version sources, builds the Windows x64 executable, independent update helper, and per-user installer, generates SHA-256 checksums, and publishes the files as an unsigned GitHub prerelease. It does not upload Actions artifacts or publish a stable/latest release.
 - No testing or production GitHub Release has been published by this workflow implementation. The current package is unsigned; checksum files do not authenticate the publisher.
 
 
@@ -45,7 +45,7 @@ The initial Windows x64 packaging path is implemented with the Wails v3.0.0 Task
 - Wails generates the WebView2 bootstrapper. The installer checks for the runtime and invokes the bootstrapper only when the runtime is not detected.
 - Uninstall removes the installed executable, uninstaller, shortcuts, and uninstall registry entry. It does not recursively remove AppData or WebView2 profile data, and it does not touch Vaults, Projects, credentials, or configuration.
 - The package currently has no validated high-resolution application icon and is unsigned. It is a smoke package, not a public release candidate.
-- The manually triggered Windows package workflow runs Go tests, frontend checks/build, and the Wails NSIS package task. It does not upload installer artifacts or publish releases.
+- The Windows package workflow runs Go tests, frontend checks/build, the Wails NSIS package task, and a hosted silent-install smoke check that verifies both the app and helper are installed. It does not upload installer artifacts or publish releases.
 - The build task avoids `go mod tidy` and binding regeneration during packaging. It uses the existing checked-in dependency lockfiles and generated frontend bindings.
 
 Hosted package generation and output checks are validated. Local installation, upgrade, rollback, and uninstall behavior still require manual verification. The smoke package remains unsigned and has no validated high-resolution application icon.
@@ -57,7 +57,7 @@ Hosted package generation and output checks are validated. Local installation, u
 3. **Independent update helper** — runs after the main application exits, validates the downloaded package, performs replacement/install work, and starts Agent Hub again only after success.
 4. **Initial installer** — a standalone NSIS Windows installer for first installation and reinstall; repair/upgrade behavior still needs local verification.
 
-The updater and installer must remain separate from the running application process. The initial Windows installer technology is NSIS, integrated through the pinned Wails v3.0.0 packaging tasks. The independent updater helper remains a separate, unimplemented component.
+The updater and installer remain separate from the running application process. The initial Windows installer technology is NSIS, integrated through the pinned Wails v3.0.0 packaging tasks. The installer now bundles a separate `Agent-Hub-update.exe` helper. The in-app service performs user-initiated stable-release checks, verifies the signed manifest, downloads the signed installer, and starts a staged helper copy. The helper waits for the app to exit, independently verifies the manifest and installer digest, backs up the per-user installation, runs NSIS silently, launches the updated app, and waits for a frontend startup acknowledgement before deleting the rollback copy. A failed install or missing startup acknowledgement (120-second window) restores and relaunches the previous installation.
 
 ## Update lifecycle
 
@@ -80,7 +80,7 @@ No update may silently install, execute an unverified package, or delete the pre
 - If production signing credentials are unavailable, builds may be published as explicitly unsigned testing releases, but the updater must not present them as trusted production updates.
 - Never treat a successful HTTPS download or a matching checksum hosted beside the package as a substitute for publisher signature verification.
 
-The selected release-signing design is 2-of-3 Ed25519 threshold verification. Two distinct active keys must sign the exact canonical release-manifest bytes. Trust-store updates are themselves threshold-signed, require a strictly increasing epoch, preserve revocation history, and cannot rebind an existing key ID to different public-key material. The verification foundation, offline release tooling, and standalone GitHub release retrieval layer are implemented. The tooling can generate encrypted Ed25519 keys, create canonical manifests from final build assets, add detached signatures independently, and verify the completed 2-of-3 signature set. The retrieval layer checks release metadata against the signed manifest, restricts HTTPS hosts and redirects, rejects unsigned payloads, and verifies streamed downloads before returning temporary files. Tests cover threshold enforcement, tampering, duplicate key material, revoked signers, trust rotation, asset integrity, key encryption, manifest generation, release metadata validation, and redirect restrictions. Production public keys have not yet been generated or embedded, and the current release workflow remains unsigned. See docs/release-signing-and-key-management.md for key custody and operational requirements.
+The selected release-signing design is 2-of-3 Ed25519 threshold verification. Two distinct active keys must sign the exact canonical release-manifest bytes. Trust-store updates are themselves threshold-signed, require a strictly increasing epoch, preserve revocation history, and cannot rebind an existing key ID to different public-key material. The verification foundation, offline release tooling, standalone release retrieval, in-app update service, and independent Windows update helper are implemented. The helper independently verifies the 2-of-3 signatures and installer digest, backs up the per-user installation, performs a silent NSIS handoff, and uses a frontend startup acknowledgement to decide whether to retain or restore the prior version. A signed-release publishing script validates the exact embedded public trust root, tag/version consistency, asset sizes and hashes, and signature threshold before publishing. Production public keys have not yet been provisioned; the embedded bootstrap trust file intentionally contains no keys, so update checks fail closed. The current tag-driven testing workflow remains unsigned and is never offered by the stable updater. See docs/release-signing-and-key-management.md for key custody and operational requirements.
 
 ## Resource and failure behavior
 
@@ -94,11 +94,11 @@ The selected release-signing design is 2-of-3 Ed25519 threshold verification. Tw
 ## Implementation sequence
 
 1. Complete the Wails 3 Windows build audit and establish the packaging scaffold — implementation added; package workflow validation pending.
-2. Select the initial Windows installer — NSIS with per-user default scope is implemented. Independent-helper signing and rollback mechanics remain to be designed.
+2. Select the initial Windows installer — NSIS with per-user default scope is implemented. The helper is bundled separately and verifies the signed installer before a rollback-protected handoff.
 3. Add reproducible Windows packaging and local install/repair/uninstall verification — packaging tasks and manual workflow are implemented; local install/upgrade/rollback/uninstall tests remain pending.
 4. Add a tag-driven testing-release workflow that publishes unsigned prerelease packages to this repository's GitHub Releases — implemented; no tag has been pushed and no release has been published.
-5. Add trusted release metadata and publisher signature verification — 2-of-3 Ed25519 verification, offline key generation/signing, canonical manifest tooling, and standalone GitHub release retrieval/download verification implemented; production key provisioning, release workflow signing, and updater integration remain outstanding.
-6. Add the independent update helper and test interrupted, failed, and rollback scenarios — not implemented.
-7. Review runtime footprint, startup time, package size, and Windows compatibility.
+5. Add trusted release metadata and publisher signature verification — 2-of-3 Ed25519 verification, offline key generation/signing, canonical manifest tooling, standalone release retrieval/download verification, updater integration, and signed-release publishing script implemented; production key provisioning remains outstanding.
+6. Add the independent update helper and test interrupted, failed, and rollback scenarios — helper implementation and CI compilation are added; local Windows install/upgrade/failure/rollback/startup-acknowledgement testing remains outstanding.
+7. Review runtime footprint, startup time, package size, and Windows compatibility — hosted package validation is available; representative-device performance and local compatibility review remain outstanding.
 
 Until each step is implemented and tested, the corresponding capability must be described as planned rather than available.

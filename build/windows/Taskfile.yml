@@ -14,6 +14,7 @@ tasks:
     cmds:
       - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.ROOT_DIR}}\{{.BIN_DIR}}' | Out-Null"
       - go build {{.BUILD_FLAGS}} -o "{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe" .
+      - go build {{.BUILD_FLAGS}} -o "{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}-update.exe" ./cmd/updatehelper
     vars:
       DEV: '{{.DEV | default "false"}}'
       BUILD_FLAGS: '{{if eq .DEV "true"}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui"{{end}}'

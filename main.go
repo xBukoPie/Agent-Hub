@@ -33,6 +33,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/skillservice"
 	"github.com/xBukoPie/Agent-Hub/internal/swarm"
 	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
+	"github.com/xBukoPie/Agent-Hub/internal/updater"
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 	"github.com/xBukoPie/Agent-Hub/internal/vaultservice"
 	"github.com/xBukoPie/Agent-Hub/internal/vaultstore"
@@ -62,6 +63,7 @@ func main() {
 
 	settingsStore := config.NewStore(settingsPath)
 	applicationService := appservice.New(settingsStore, logger)
+	updateService := updater.New(logger)
 
 	skillsRoot, err := skillservice.DefaultStorePath()
 	if err != nil {
@@ -370,6 +372,7 @@ func main() {
 			application.NewService(workflowExecutionService),
 			application.NewService(workflowSchedulerService),
 			application.NewService(swarmService),
+			application.NewService(updateService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -377,6 +380,7 @@ func main() {
 	})
 
 	vaultService.SetApplication(app)
+	updateService.SetApplication(app)
 
 	toolAuthorizationService.SetEventEmitter(func(name string, data any) {
 		if app != nil {

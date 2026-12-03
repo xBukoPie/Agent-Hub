@@ -136,12 +136,10 @@ jobs:
           - SHA-256 checksums: SHA256SUMS.txt
 
           Security status:
-          - The binaries are not digitally signed.
+          - This is an unsigned testing prerelease and is not offered by the stable in-app updater.
           - SHA-256 checksums detect accidental corruption but do not authenticate the publisher.
-          - Do not treat this release as a trusted production update.
-          - The in-app updater and independent update helper are not implemented.
-
-          Local installation, upgrade, rollback, and uninstall behavior still require validation.
+          - Production update checks remain disabled until the three independent public signing keys are provisioned.
+          - The in-app updater and independent helper are implemented, but local installation, upgrade, rollback, and uninstall behavior still require validation.
           "@
           Set-Content -Path 'release-notes.md' -Value $notes -Encoding utf8
 

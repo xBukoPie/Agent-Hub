@@ -1837,3 +1837,13 @@ html, body, #app {
 .knowledge-project-select{display:flex;align-items:center;gap:7px;min-width:0}
 .knowledge-project-select>span{color:#89968d;font-size:9px;letter-spacing:.08em;white-space:nowrap}
 .knowledge-project-select select{min-width:150px;max-width:240px}
+
+
+/* Secure application update status and byte-level progress. */
+.update-progress-track{height:7px;overflow:hidden;border:1px solid var(--line,#303b35);border-radius:999px;background:#0c120f}
+.update-progress-fill{height:100%;border-radius:inherit;background:#a6c98c;transition:width .16s ease}
+.settings-section .project-error{color:#e6a69b}
+.settings-section [role=status]{color:var(--muted,#9aa79d)}
+.update-release-notes{margin:10px 0;padding:9px 11px;border:1px solid var(--line,#303b35);border-radius:8px;background:#111916;color:var(--muted,#9aa79d);font-size:11px;line-height:1.6}
+.update-release-notes summary{cursor:pointer;color:#d8e3d9;font-weight:600}
+.update-release-notes p{white-space:pre-wrap;margin:8px 0 0}

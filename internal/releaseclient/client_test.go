@@ -217,3 +217,22 @@ func TestDownloadAssetRejectsModifiedVerifiedManifest(t *testing.T) {
 		t.Fatal("expected modified manifest rejection")
 	}
 }
+
+func TestDownloadAssetWithProgressReportsFinalByteCount(t *testing.T) {
+	keyring, manifest, signatures, payload, _ := makeTestRelease(t, "testing", "1.2.3")
+	server, _ := serveRelease(t, "testing", "1.2.3", manifest, signatures, payload, nil)
+	defer server.Close()
+	client := newTestClient(t, server, keyring)
+	release, err := client.FetchRelease(context.Background(), "testing", "v1.2.3")
+	if err != nil { t.Fatal(err) }
+	var lastDownloaded, lastTotal int64
+	filePath, err := client.DownloadAssetWithProgress(context.Background(), release, "Agent-Hub-installer.exe", func(downloaded, total int64) {
+		if downloaded < lastDownloaded { t.Fatal("progress moved backwards") }
+		lastDownloaded, lastTotal = downloaded, total
+	})
+	if err != nil { t.Fatal(err) }
+	defer os.Remove(filePath)
+	if lastDownloaded != int64(len(payload)) || lastTotal != int64(len(payload)) {
+		t.Fatalf("unexpected final progress %d/%d", lastDownloaded, lastTotal)
+	}
+}

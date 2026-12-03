@@ -14,7 +14,7 @@
   import Integrations from './lib/Integrations.svelte';
   import Knowledge from './lib/Knowledge.svelte';
   import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, getProjectExecutionAssociations, addConversationToProject, removeConversationFromProject, setConversationProjectContext, getConversationProjectContext, addMediaAssetToProject, removeMediaAssetFromProject, addAgentTaskToProject, removeAgentTaskFromProject, addSwarmRunToProject, removeSwarmRunFromProject, type Project, type ProjectAssociations, type ProjectExecutionAssociations } from './lib/backend';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition, getUpdateStatus, checkForUpdates, downloadAndInstallUpdate, confirmUpdateStartup, type UpdateStatus } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'workflows' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -111,6 +111,10 @@
   let compactMode = false;
   let showHints = true;
   let reduceMotion = false;
+  let updateStatus: UpdateStatus = { currentVersion: '0.1.0', channel: 'stable', state: 'idle', message: 'Update checks run only when requested.', canInstall: false };
+  let updateChecking = false;
+  let updateInstalling = false;
+  let updateProgress = { downloaded: 0, total: 0, bytesPerSecond: 0, etaSeconds: 0 };
   let isPageLoading = false;
   let loadingTimer: ReturnType<typeof setTimeout> | undefined;
   let backendAvailable = false;
@@ -1241,6 +1245,8 @@
     let unsubscribe = () => {};
     let unsubscribeAgent = () => {};
     let unsubscribeIntegrations = () => {};
+    let unsubscribeUpdateStatus = () => {};
+    let unsubscribeUpdateProgress = () => {};
     try {
       unsubscribe = Events.On('chat:stream', (event) => {
         const payload = event.data as { requestId?: string; chunk?: string };
@@ -1273,6 +1279,13 @@
       unsubscribeIntegrations = Events.On('integrations:mcp:updated', () => {
         if (activePage === 'agents' && toolPermissionAgentId) void loadToolPermissions();
       });
+      unsubscribeUpdateStatus = Events.On('updater:status', (event) => {
+        updateStatus = event.data as UpdateStatus;
+      });
+      unsubscribeUpdateProgress = Events.On('updater:progress', (event) => {
+        const payload = event.data as { downloaded?: number; total?: number };
+        updateProgress = { downloaded: payload.downloaded ?? 0, total: payload.total ?? 0, bytesPerSecond: payload.bytesPerSecond ?? 0, etaSeconds: payload.etaSeconds ?? 0 };
+      });
       unsubscribeAgent = Events.On('agent:task:stream', (event) => {
         const payload = event.data as { taskId?: string; chunk?: string };
         if (!payload.taskId || payload.taskId !== activeAgentTaskId || !payload.chunk) return;
@@ -1282,8 +1295,50 @@
       // Browser preview has no desktop event bridge; the normal backend check handles that mode.
     }
     void loadBackendState();
-    return () => { unsubscribe(); unsubscribeAgent(); unsubscribeIntegrations(); for (const source of Object.values(mediaSources)) URL.revokeObjectURL(source); };
+    void confirmUpdateStartup().catch(() => {});
+    void getUpdateStatus().then((status) => updateStatus = status).catch(() => {});
+    return () => { unsubscribe(); unsubscribeAgent(); unsubscribeIntegrations(); unsubscribeUpdateStatus(); unsubscribeUpdateProgress(); for (const source of Object.values(mediaSources)) URL.revokeObjectURL(source); };
   });
+
+  async function checkApplicationUpdates() {
+    if (!backendAvailable || updateChecking || updateInstalling) return;
+    updateChecking = true;
+    updateProgress = { downloaded: 0, total: 0, bytesPerSecond: 0, etaSeconds: 0 };
+    try {
+      updateStatus = await checkForUpdates();
+    } catch (error) {
+      updateStatus = { ...updateStatus, state: 'error', canInstall: false, message: error instanceof Error ? error.message : 'Update check failed.' };
+    } finally {
+      updateChecking = false;
+    }
+  }
+
+  async function installApplicationUpdate() {
+    if (!updateStatus.canInstall || updateInstalling) return;
+    const confirmed = window.confirm('Download the verified Agent Hub update and close the application to install it? Your Projects, Vaults, conversations, and credentials will be preserved.');
+    if (!confirmed) return;
+    updateInstalling = true;
+    updateProgress = { downloaded: 0, total: updateStatus.packageSize ?? 0 };
+    try {
+      updateStatus = await downloadAndInstallUpdate();
+    } catch (error) {
+      updateStatus = { ...updateStatus, state: 'error', canInstall: false, message: error instanceof Error ? error.message : 'Could not start the update helper.' };
+    } finally {
+      updateInstalling = false;
+    }
+  }
+
+  function formatBytes(value: number): string {
+    if (!value || value < 0) return '—';
+    if (value < 1024 * 1024) return (value / 1024).toFixed(0) + ' KB';
+    return (value / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function formatUpdateETA(seconds: number): string {
+    if (!seconds || seconds < 0) return 'Calculating time remaining…';
+    if (seconds < 60) return seconds + ' sec remaining';
+    return Math.floor(seconds / 60) + ' min ' + Math.floor(seconds % 60) + ' sec remaining';
+  }
 
   function showNotice(message: string) {
     notice = message;
@@ -2955,6 +3010,7 @@
               <button onclick={() => document.getElementById('routing-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><Sparkles size={16} /> Model routing</button>
               <button onclick={() => document.getElementById('execution-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><ShieldCheck size={16} /> Execution</button>
               <button onclick={() => { navigate('activity'); void loadUsageOverview(usageWindow); }}><Activity size={16} /> Usage</button>
+              <button onclick={() => document.getElementById('update-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><ArrowUpRight size={16} /> Updates</button>
               <button onclick={() => document.getElementById('application-settings')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}><Settings size={16} /> Application</button>
             </div>
             <div class="settings-content">
@@ -2984,7 +3040,31 @@
                 {#if executionPolicy.mode === 'manual'}<p class="policy-note">Manual mode currently blocks the automatic provider-test path. Full manual task orchestration will be connected with the task execution runtime.</p>{/if}
               </div>
               <div class="settings-section"><span class="panel-kicker">USAGE PROTECTION</span><h2>Usage ledger</h2><p>Usage is stored locally in an append-only ledger. Viewing usage does not send model requests.</p><div class="settings-meta"><span>Selected period</span><strong>{executionPolicy.budgetWindow}</strong></div><div class="settings-meta"><span>Requests recorded</span><strong>{usageOverview?.totals.requests.toLocaleString() ?? '—'}</strong></div><div class="settings-meta"><span>Tokens recorded</span><strong>{usageOverview ? (usageOverview.totals.inputTokens + usageOverview.totals.outputTokens).toLocaleString() : '—'}</strong></div><button class="subtle-button" onclick={() => { navigate('activity'); void loadUsageOverview(usageWindow); }}>Open usage dashboard <ArrowRight size={14} /></button></div>
-              <div class="settings-section" id="application-settings"><span class="panel-kicker">APPLICATION</span><div class="settings-meta"><span>Desktop framework</span><strong>Wails 3</strong></div><div class="settings-meta"><span>Frontend</span><strong>Svelte + TypeScript</strong></div><div class="settings-meta"><span>Current milestone</span><strong>Policy and usage foundation</strong></div></div>
+              <div class="settings-section" id="update-settings">
+                <span class="panel-kicker">SECURE DISTRIBUTION</span><h2>Application updates</h2>
+                <p>Agent Hub checks the stable GitHub Release only when requested. Publisher signatures are verified before an installer can be downloaded or handed to the independent Windows update helper.</p>
+                <div class="settings-meta"><span>Installed version</span><strong>{updateStatus.currentVersion}</strong></div>
+                <div class="settings-meta"><span>Release channel</span><strong>Stable</strong></div>
+                {#if updateStatus.latestVersion}<div class="settings-meta"><span>Latest verified version</span><strong>{updateStatus.latestVersion}</strong></div>{/if}
+                {#if updateStatus.packageSize}<div class="settings-meta"><span>Installer size</span><strong>{formatBytes(updateStatus.packageSize)}</strong></div>{/if}
+                {#if updateStatus.releaseNotes}<details class="update-release-notes"><summary>Release notes</summary><p>{updateStatus.releaseNotes}</p></details>{/if}
+                <p class:project-error={updateStatus.state === 'error'} role={updateStatus.state === 'error' ? 'alert' : 'status'}>{updateStatus.message}</p>
+                {#if updateStatus.state === 'downloading' || updateInstalling}
+                  <div class="update-progress-track" aria-label="Installer download progress"><div class="update-progress-fill" style={'width:' + (updateProgress.total > 0 ? Math.min(100, updateProgress.downloaded / updateProgress.total * 100) : 0) + '%'}></div></div>
+                  <small>{formatBytes(updateProgress.downloaded)} / {formatBytes(updateProgress.total)} · {updateProgress.bytesPerSecond > 0 ? formatBytes(updateProgress.bytesPerSecond) + '/s' : 'Calculating speed…'} · {formatUpdateETA(updateProgress.etaSeconds)}</small>
+                {/if}
+                <div class="policy-actions">
+                  <span>{updateStatus.state === 'up-to-date' ? 'No update is required.' : 'Updates are never installed silently.'}</span>
+                  <div class="project-detail-actions">
+                    <button class="subtle-button" disabled={!backendAvailable || updateChecking || updateInstalling} onclick={() => void checkApplicationUpdates()}>{updateChecking ? 'Checking…' : 'Check for updates'}</button>
+                    {#if updateStatus.canInstall}
+                      <button class="primary-action" disabled={updateInstalling} onclick={() => void installApplicationUpdate()}>{updateInstalling ? 'Preparing…' : 'Download and install'}</button>
+                    {/if}
+                  </div>
+                </div>
+                <p class="usage-footnote">Updates remain disabled until the three production public signing keys are provisioned and embedded in the application. Unsigned testing releases are not offered here.</p>
+              </div>
+              <div class="settings-section" id="application-settings"><span class="panel-kicker">APPLICATION</span><div class="settings-meta"><span>Desktop framework</span><strong>Wails 3</strong></div><div class="settings-meta"><span>Frontend</span><strong>Svelte + TypeScript</strong></div><div class="settings-meta"><span>Current milestone</span><strong>Phase 9 · Secure distribution</strong></div></div>
             </div>
           </div>
         </section>

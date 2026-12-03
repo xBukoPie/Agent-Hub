@@ -37,3 +37,14 @@ The client never executes an installer. A future updater must pass only a return
 ## Tests
 
 The package tests use an in-process HTTP test server and generated test-only Ed25519 keys. They cover valid signed retrieval, tag/channel/draft rejection, unsigned extra assets, digest verification, and redirect host restrictions.
+
+
+## Desktop updater integration
+
+The Wails updater service exposes the installed version and update status to the Settings page. Checks are user-initiated and stable-channel only. If the embedded trust root is unprovisioned, the service reports an explicit error and does not contact the release endpoint. An available signed release enables a separate explicit download/install action and reports byte progress, estimated transfer rate, and estimated remaining time when measurable.
+
+The service stages a copy of the bundled helper and the verified installer in a temporary handoff directory, writes a one-time request, starts the helper, and then quits the main application. The helper waits for the parent process to exit, independently verifies the signed manifest and installer digest using the same embedded trust root, and backs up the per-user installation to a sibling directory on the same volume. It runs the NSIS installer silently, launches the new application, and waits up to 120 seconds for the frontend to acknowledge startup over a loopback-only listener using a random one-time token. Failure restores the backup and attempts to relaunch the previous version.
+
+The helper currently supports the default per-user installation path under `%LOCALAPPDATA%\\Programs`. Machine-wide installations and custom paths outside that per-user directory are rejected rather than attempting an unprivileged or ambiguous update.
+
+The signed stable publishing procedure is in `scripts/publish-signed-release.ps1`. It requires a matching embedded trust root and a valid 2-of-3 signature set, verifies the manifest's payload sizes and SHA-256 hashes, and publishes immutable release assets to the canonical repository.

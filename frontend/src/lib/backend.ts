@@ -1531,3 +1531,33 @@ export type CLIAgentInfo = {
 export async function discoverCLIAgents(): Promise<CLIAgentInfo[]> {
   return await Call.ByName(`${integrationService}.DiscoverCLIAgents`) as CLIAgentInfo[];
 }
+
+export type UpdateStatus = {
+  currentVersion: string;
+  channel: 'stable' | 'testing';
+  state: 'idle' | 'checking' | 'up-to-date' | 'update-available' | 'downloading' | 'handing-off' | 'error';
+  message: string;
+  latestVersion?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  packageSize?: number;
+  canInstall: boolean;
+};
+
+const updaterService = 'github.com/xBukoPie/Agent-Hub/internal/updater.Service';
+
+export async function getUpdateStatus(): Promise<UpdateStatus> {
+  return await Call.ByName(`${updaterService}.GetStatus`) as UpdateStatus;
+}
+
+export async function checkForUpdates(): Promise<UpdateStatus> {
+  return await Call.ByName(`${updaterService}.CheckForUpdates`) as UpdateStatus;
+}
+
+export async function downloadAndInstallUpdate(): Promise<UpdateStatus> {
+  return await Call.ByName(`${updaterService}.DownloadAndInstallUpdate`) as UpdateStatus;
+}
+
+export async function confirmUpdateStartup(): Promise<void> {
+  await Call.ByName(`${updaterService}.ConfirmStartup`);
+}

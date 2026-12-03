@@ -29,6 +29,21 @@ jobs:
       - name: Run Go tests
         run: go test ./...
 
+      - name: Validate signed-release publishing script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path 'scripts/publish-signed-release.ps1').Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw 'Signed-release publishing script contains PowerShell syntax errors.'
+          }
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

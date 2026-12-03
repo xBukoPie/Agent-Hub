@@ -10,6 +10,10 @@ on:
     paths:
       - .github/workflows/windows-package-check.yml
       - .gitignore
+      - Taskfile.yml
+      - build/Taskfile.yml
+      - build/windows/**
+      - cmd/updatehelper/**
 
 permissions:
   contents: read
@@ -78,6 +82,7 @@ jobs:
         run: |
           $outputs = @(
             'bin/Agent-Hub.exe',
+            'bin/Agent-Hub-update.exe',
             'bin/Agent-Hub-amd64-installer.exe'
           )
           foreach ($path in $outputs) {
@@ -88,6 +93,23 @@ jobs:
               throw "Package output is empty: $path"
             }
             Write-Host "$path - $((Get-Item $path).Length) bytes"
+          }
+
+      - name: Smoke install and verify bundled executables
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'Agent Hub Package Smoke'
+          $installer = (Resolve-Path 'bin/Agent-Hub-amd64-installer.exe').Path
+          $process = Start-Process -FilePath $installer -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "NSIS smoke installation failed with exit code $($process.ExitCode)."
+          }
+          foreach ($name in @('Agent-Hub.exe', 'Agent-Hub-update.exe')) {
+            $installed = Join-Path $installDir $name
+            if (-not (Test-Path -LiteralPath $installed -PathType Leaf) -or (Get-Item -LiteralPath $installed).Length -le 0) {
+              throw "Installed package is missing a valid $name."
+            }
+            Write-Host "Installed $name - $((Get-Item -LiteralPath $installed).Length) bytes"
           }
 
       - name: Verify packaging changed only generated build metadata

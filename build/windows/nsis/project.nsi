@@ -57,6 +57,7 @@ Section "Agent Hub" SEC_MAIN
 
     SetOutPath "$INSTDIR"
     !insertmacro wails.files
+    File /oname=Agent-Hub-update.exe "..\..\..\bin\Agent-Hub-update.exe"
 
     CreateDirectory "$SMPROGRAMS\Agent Hub"
     CreateShortcut "$SMPROGRAMS\Agent Hub\Agent Hub.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
@@ -84,6 +85,7 @@ Section "uninstall"
     # AppData, WebView2 profile data, Vaults, Projects, credentials, or other
     # user-owned files. Leave the install directory if it contains other files.
     !insertmacro wails.deleteUninstaller
+    Delete "$INSTDIR\Agent-Hub-update.exe"
     Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
     RMDir "$INSTDIR"
 SectionEnd

@@ -50,6 +50,7 @@ type ReleaseMetadata struct {
 	ID int64 `json:"id"`
 	TagName string `json:"tag_name"`
 	Draft bool `json:"draft"`
+	Body string `json:"body"`
 	Prerelease bool `json:"prerelease"`
 	PublishedAt string `json:"published_at"`
 	Assets []ReleaseAsset `json:"assets"`
@@ -59,6 +60,8 @@ type VerifiedRelease struct {
 	Metadata ReleaseMetadata
 	Manifest releasesecurity.Manifest
 	Signers []string
+	ManifestBytes []byte
+	SignatureBytes []byte
 
 	assetURLs map[string]string
 	verifiedManifestHash [32]byte
@@ -263,6 +266,8 @@ func (c *Client) verifyMetadata(ctx context.Context, metadata ReleaseMetadata, c
 		Metadata: metadata,
 		Manifest: manifest,
 		Signers: signers,
+		ManifestBytes: append([]byte(nil), manifestBytes...),
+		SignatureBytes: append([]byte(nil), signatureBytes...),
 		assetURLs: assetURLs,
 		verifiedManifestHash: sha256.Sum256(manifestBytes),
 	}, nil
@@ -271,6 +276,11 @@ func (c *Client) verifyMetadata(ctx context.Context, metadata ReleaseMetadata, c
 // DownloadAsset writes a manifest-authenticated asset to a temporary file.
 // The returned file is complete and verified; the caller owns its cleanup.
 func (c *Client) DownloadAsset(ctx context.Context, release VerifiedRelease, name string) (string, error) {
+	return c.DownloadAssetWithProgress(ctx, release, name, nil)
+}
+
+// DownloadAssetWithProgress downloads a verified asset and reports monotonic byte progress.
+func (c *Client) DownloadAssetWithProgress(ctx context.Context, release VerifiedRelease, name string, progress func(downloaded, total int64)) (string, error) {
 	downloadCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	manifestBytes, err := releasesecurity.MarshalCanonical(release.Manifest)
@@ -315,7 +325,7 @@ func (c *Client) DownloadAsset(ctx context.Context, release VerifiedRelease, nam
 	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download release asset returned HTTP %d", response.StatusCode)
 	}
-	written, err := io.Copy(file, io.LimitReader(response.Body, asset.Size+1))
+	written, err := copyWithProgress(file, io.LimitReader(response.Body, asset.Size+1), asset.Size, progress)
 	if err != nil { return "", fmt.Errorf("write temporary release asset: %w", err) }
 	if written != asset.Size {
 		return "", fmt.Errorf("release asset size mismatch: expected %d bytes, received %d", asset.Size, written)
@@ -412,4 +422,22 @@ func isLoopbackHTTP(target *url.URL) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func copyWithProgress(dst io.Writer, src io.Reader, total int64, progress func(downloaded, total int64)) (int64, error) {
+	buffer := make([]byte, 128*1024)
+	var written int64
+	for {
+		count, readErr := src.Read(buffer)
+		if count > 0 {
+			n, writeErr := dst.Write(buffer[:count])
+			written += int64(n)
+			if progress != nil { progress(written, total) }
+			if writeErr != nil { return written, writeErr }
+			if n != count { return written, io.ErrShortWrite }
+			if written > total { return written, errors.New("download exceeded the signed asset size") }
+		}
+		if readErr == io.EOF { return written, nil }
+		if readErr != nil { return written, readErr }
+	}
 }
