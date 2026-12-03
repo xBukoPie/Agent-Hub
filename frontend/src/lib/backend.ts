@@ -902,6 +902,20 @@ export type SwarmRun = {
   finishedAt?: string;
 };
 
+export type SwarmRunRetentionSettings = {
+  enabled: boolean;
+  keepRecent: number;
+};
+
+export type SwarmRunHistoryInfo = {
+  storedRuns: number;
+  limit: number;
+  warningThreshold: number;
+  criticalThreshold: number;
+  warningLevel: '' | 'warning' | 'critical';
+  retention: SwarmRunRetentionSettings;
+};
+
 export type PendingToolApproval = {
   toolId: string;
   toolName: string;
@@ -960,6 +974,22 @@ export async function getSwarmRun(runId: string): Promise<SwarmRun> {
 
 export async function listSwarmRuns(limit = 50): Promise<SwarmRun[]> {
   return await Call.ByName(`${swarmService}.ListSwarmRuns`, limit) as SwarmRun[];
+}
+
+export async function deleteSwarmRun(runId: string): Promise<void> {
+  await Call.ByName(`${swarmService}.DeleteSwarmRun`, runId);
+}
+
+export async function getRunRetentionSettings(): Promise<SwarmRunRetentionSettings> {
+  return await Call.ByName(`${swarmService}.GetRunRetentionSettings`) as SwarmRunRetentionSettings;
+}
+
+export async function updateRunRetentionSettings(settings: SwarmRunRetentionSettings): Promise<SwarmRunRetentionSettings> {
+  return await Call.ByName(`${swarmService}.UpdateRunRetentionSettings`, settings) as SwarmRunRetentionSettings;
+}
+
+export async function getRunHistoryInfo(): Promise<SwarmRunHistoryInfo> {
+  return await Call.ByName(`${swarmService}.GetRunHistoryInfo`) as SwarmRunHistoryInfo;
 }
 
 export async function getSwarmPendingToolApproval(runId: string): Promise<{ pending: boolean; approval?: PendingToolApproval }> {
