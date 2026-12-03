@@ -158,8 +158,11 @@ func TestProjectVaultAssociationServiceEnforcesPersistedScopes(t *testing.T) {
 	if _, err := projectDB.Archive(project.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.RemoveVaultFromProject(project.ID, vault.ID); !errors.Is(err, ErrProjectArchived) {
-		t.Fatalf("archived Project association change error = %v, want ErrProjectArchived", err)
+	if err := service.RemoveVaultFromProject(project.ID, vault.ID); err != nil {
+		t.Fatalf("detaching a Vault from an archived Project should be allowed: %v", err)
+	}
+	if linked, err := associationDB.HasVaultAssociations(vault.ID); err != nil || linked {
+		t.Fatalf("Vault association should be removed: linked=%v err=%v", linked, err)
 	}
 }
 
