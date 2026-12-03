@@ -11,7 +11,7 @@
 
 ## Current implementation boundary
 
-The project has moved beyond the initial UI prototype. Chat, provider/model operations, saved agent profiles, bounded agent tasks, tool authorization, usage accounting, and bounded parallel Swarm orchestration are connected to backend services.
+The project has moved beyond the initial UI prototype. Chat, provider/model operations, saved agent profiles, bounded agent tasks, tool authorization, usage accounting, bounded parallel Swarm orchestration, and explicit read-only cross-agent task-output sharing are connected to backend services.
 
 Continue implementing only explicitly scoped capabilities. Projects and Knowledge remain incomplete; do not imply MCP/CLI execution, cloud synchronization, or knowledge indexing is available until those features are implemented and tested.
 

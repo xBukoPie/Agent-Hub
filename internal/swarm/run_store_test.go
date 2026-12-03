@@ -595,6 +595,11 @@ func TestSwarmSharesOnlyExplicitlySelectedContextSources(t *testing.T) {
 	history := newTestTaskHistory()
 	runner := newTestTaskRunner(history)
 	service := newTestSwarmService(t, runner, history)
+	t.Cleanup(func() {
+		if err := service.ServiceShutdown(); err != nil {
+			t.Errorf("shutdown swarm service: %v", err)
+		}
+	})
 	definition := testDefinition("shared-context", []Task{
 		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Produce A."},
 		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Produce B."},
