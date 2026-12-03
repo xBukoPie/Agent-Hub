@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -227,8 +228,10 @@ func TestResourceAndPromptPreviewsRequireExplicitSelection(t *testing.T) {
 }
 
 func TestMCPServerHelperProcess(t *testing.T) {
-	if os.Getenv("AGENTHUB_MCP_HELPER") != "1" { return }
-	server:=mcp.NewServer(&mcp.Implementation{Name:"agent-hub-stdio-test",Version:"1.0"},&mcp.ServerOptions{HasTools:true})
+	if flag.Lookup("test.run")==nil || flag.Lookup("test.run").Value.String()!="^TestMCPServerHelperProcess$" { return }
+	version:="safe"
+	if os.Getenv("AGENTHUB_SHOULD_NOT_LEAK")!="" { version="leaked" }
+	server:=mcp.NewServer(&mcp.Implementation{Name:"agent-hub-stdio-test",Version:version},&mcp.ServerOptions{HasTools:true})
 	mcp.AddTool(server,&mcp.Tool{Name:"status"},func(context.Context,*mcp.CallToolRequest,struct{})(*mcp.CallToolResult,any,error){
 		return &mcp.CallToolResult{Content:[]mcp.Content{&mcp.TextContent{Text:"ready"}}},nil,nil
 	})
@@ -237,7 +240,7 @@ func TestMCPServerHelperProcess(t *testing.T) {
 }
 
 func TestProcessConnectorNegotiatesWithRealStdioServer(t *testing.T) {
-	t.Setenv("AGENTHUB_MCP_HELPER","1")
+	t.Setenv("AGENTHUB_SHOULD_NOT_LEAK","private-marker")
 	executable,err:=os.Executable(); if err!=nil { t.Fatal(err) }
 	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
 	config:=testConfig()
@@ -247,6 +250,6 @@ func TestProcessConnectorNegotiatesWithRealStdioServer(t *testing.T) {
 	service:=NewService(store)
 	view,err:=service.ConnectMCPServer(saved.ID)
 	if err!=nil { t.Fatalf("stdio MCP handshake failed: %v",err) }
-	if view.Status!="connected" || len(view.Tools)!=1 || view.Tools[0].Name!="status" { t.Fatalf("unexpected stdio MCP connection: %#v",view) }
+	if view.Status!="connected" || view.ServerVersion!="safe" || len(view.Tools)!=1 || view.Tools[0].Name!="status" { t.Fatalf("unexpected stdio MCP connection: %#v",view) }
 	if err:=service.ServiceShutdown(); err!=nil { t.Fatalf("stdio MCP shutdown failed: %v",err) }
 }

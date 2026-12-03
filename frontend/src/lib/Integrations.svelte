@@ -197,7 +197,7 @@
       <label>Arguments <small>Enter one argument per line. Each line is passed as a separate argument; no shell is used.</small><textarea bind:value={draft.argsText} rows="4" placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;C:\Users\You\Documents"></textarea></label>
       <label>Working directory <small>Optional absolute directory used as the process working directory.</small><input bind:value={draft.workingDirectory} maxlength="512" placeholder="C:\Projects\my-mcp-server" /></label>
       <label class="integration-enabled"><input type="checkbox" bind:checked={draft.enabled} /> Enable this server for manual connection</label>
-      <p class="integration-footnote">Environment variables and credentials are not configurable in this first slice. Do not place API keys or other secrets in command arguments.</p>
+      <p class="integration-footnote">MCP child processes receive a limited allowlist of operating-system environment variables; Agent Hub secrets are not inherited. Credential references are not configurable yet. Do not place API keys or other secrets in command arguments.</p>
       <div class="integration-form-actions"><button type="button" class="subtle-button" onclick={() => formOpen = false}>Cancel</button><button class="primary-action" type="submit" disabled={busyId === 'save'}>{busyId === 'save' ? 'Saving…' : 'Save configuration'}</button></div>
     </form>
   {/if}

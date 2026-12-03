@@ -58,6 +58,7 @@ func (processConnector) Connect(ctx context.Context, config MCPServerConfig) (se
 		if !info.IsDir() { return nil, errors.New("working directory is not a directory") }
 	}
 	cmd := exec.Command(config.Command, config.Args...)
+	cmd.Env = safeProcessEnvironment()
 	if config.WorkingDirectory != "" { cmd.Dir = filepath.Clean(config.WorkingDirectory) }
 	cmd.Stderr = &boundedBuffer{}
 	transport := &mcp.CommandTransport{Command:cmd, TerminateDuration:3*time.Second}
@@ -96,6 +97,24 @@ func (s *managedSession) Close() error {
 	var err error
 	s.once.Do(func(){ err=s.ClientSession.Close(); s.cancel() })
 	return err
+}
+
+
+func safeProcessEnvironment() []string {
+	allowed:=map[string]struct{}{
+		"PATH":{}, "PATHEXT":{}, "SYSTEMROOT":{}, "WINDIR":{}, "TEMP":{}, "TMP":{},
+		"USERPROFILE":{}, "HOMEDRIVE":{}, "HOMEPATH":{}, "APPDATA":{}, "LOCALAPPDATA":{},
+		"PROGRAMDATA":{}, "PROGRAMFILES":{}, "PROGRAMFILES(X86)":{}, "PROGRAMW6432":{},
+		"HOME":{}, "TMPDIR":{}, "XDG_CONFIG_HOME":{}, "XDG_DATA_HOME":{}, "XDG_CACHE_HOME":{},
+		"LANG":{}, "LC_ALL":{}, "LC_CTYPE":{}, "TZ":{},
+	}
+	env:=make([]string,0,len(allowed))
+	for _,entry:=range os.Environ() {
+		key,_,ok:=strings.Cut(entry,"=")
+		if !ok { continue }
+		if _,ok:=allowed[strings.ToUpper(key)]; ok { env=append(env,entry) }
+	}
+	return env
 }
 
 type boundedBuffer struct { mu sync.Mutex; data []byte }

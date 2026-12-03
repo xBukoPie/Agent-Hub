@@ -93,7 +93,7 @@ The Integrations workspace supports local MCP servers over stdio using the offic
 - **Resources and prompts:** Users can explicitly preview advertised text resources and prompt results. Previews are bounded and labeled as untrusted. They are not automatically inserted into Chat, Agent, or Swarm context. Binary resource previews are not supported.
 - **CLI discovery:** A user-triggered PATH lookup checks for Claude Code, OpenAI Codex CLI, Gemini CLI, and OpenCode. It does not execute the programs, inspect versions, authenticate, or run tasks. CLI execution adapters are not implemented.
 - **External applications:** Applications that expose an MCP server can be connected through the same MCP workspace and security boundary. Applications without an MCP interface require a dedicated scoped adapter; generic desktop automation is not claimed.
-- **Credentials:** The first MCP configuration format does not support arbitrary environment values or credential references. Do not place secrets in command arguments.
+- **Credentials:** MCP child processes receive a small allowlist of operating-system environment variables; unknown parent environment variables and Agent Hub provider secrets are not inherited. Credential references are not yet supported. Do not place secrets in command arguments.
 
 See [Integration Architecture](docs/integration-architecture.md) for implementation boundaries, security behavior, and limitations.
 

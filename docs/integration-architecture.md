@@ -49,7 +49,7 @@ A saved server definition should contain only non-secret configuration:
 - Optional working directory only when explicitly supplied.
 - A schema version for future migration.
 
-Do not persist arbitrary environment-variable values in the configuration file. Secret environment values require a separate credential-reference design and must never be returned to the frontend or written to logs.
+MCP child processes receive only an allowlist of operating-system environment variables needed for process startup and common runtime paths. Unknown parent environment variables, including Agent Hub provider secrets, are not inherited. Arbitrary environment-variable values and credential references are not yet supported. Do not place secrets in command arguments.
 
 Validation must reject empty executable names, oversized names/arguments, NUL bytes, excessive argument counts, invalid IDs, and unsupported transport kinds. Never concatenate executable and arguments into a shell command. Start the configured executable directly with an argument vector; do not invoke a shell as an intermediary.
 
