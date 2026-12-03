@@ -5,7 +5,7 @@
 - **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
 - **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice has passed user verification.
 - **Platform:** Windows-first, local-first, modular monolith.
-- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. A local Vault registry is implemented through backend services. Vault browsing, scoped access, indexing, retrieval, and Project-aware chat context are not implemented.
+- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. A local Vault registry and backend Knowledge service are implemented. The Knowledge service supports scoped Markdown browsing/reading and persistent Project-to-Vault associations with per-association path allowlists. User-facing Vault management, indexing, search, AI retrieval, and Project-aware chat context are not implemented.
 
 ## Goals
 
@@ -67,7 +67,7 @@ The first implementation should be read-only for AI retrieval. Editing source no
 
 Use local SQLite for structured application data, consistent with existing conversation and task-history stores.
 
-The initial implementation may use separate databases for Projects and Knowledge metadata, or a single database if a clear migration and ownership boundary is maintained. The choice must be finalized during the storage implementation after inspecting existing database lifecycle patterns. Do not add a new database engine.
+Projects, Vault registrations, and Knowledge associations use separate local SQLite databases (`projects.db`, `vaults.db`, and `knowledge.db`). Knowledge association rows reference Project and Vault IDs without cross-database foreign keys; the Knowledge service validates both records through their owning stores before creating or changing associations. Do not add a new database engine.
 
 ### Project records
 
@@ -157,7 +157,13 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - Permanent deletion is allowed only after archiving. Deleting a Project cascades only its association rows; it does not delete source conversations, media assets, or files.
 - The Projects workspace supports creating, editing, archiving, restoring, inspecting, and linking/unlinking existing conversations and media assets.
 - Conversation and media references are validated when they are linked. The separate stores do not share a database transaction; source deletion and stale-reference cleanup remain follow-up lifecycle work.
-- Project-to-Vault associations and Project-aware chat execution are intentionally deferred until the Vault registry and explicit context-selection flow exist.
+- Project-to-Vault associations are stored in `knowledge.db` as normalized Project/Vault rows with separate relative-path scope rows. A Vault may be associated with multiple Projects, and each association maintains its own allowlist.
+- New associations begin with an empty scope list. Empty scopes grant no access; `.` must be explicitly selected to grant the Vault root.
+- Scope updates normalize separators, reject absolute/traversal paths, remove duplicates, and replace the scope list transactionally. Clearing all scopes is supported and denies access.
+- The Knowledge Wails service validates that Projects exist and are not archived, and that Vaults exist and are currently marked available, before association changes. Archived Projects cannot change their Vault associations.
+- Backend browsing and reading resolve scopes from persisted associations rather than accepting caller-supplied scopes. Every read rechecks the association and current Vault availability.
+- Removing an association removes only its metadata and scope rows; it does not unregister the Vault or modify its files. Cross-database stale-reference cleanup and guarding Vault unregistration while referenced remain lifecycle follow-ups.
+- Project-aware chat execution remains deferred.
 
 ## Current Vault registry implementation
 
@@ -166,7 +172,10 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - Registration rejects missing paths and non-directories, resolves symbolic links to their canonical target, and rejects duplicate canonical roots.
 - Verification distinguishes available, missing, inaccessible, and needs-revalidation states. A changed symbolic-link/junction target is not silently accepted.
 - Unregistration deletes only the registry row; it never removes or edits the selected directory or its contents.
-- The backend service is registered with Wails. A user-facing Knowledge UI, directory picker, file browsing, Project scopes, indexing, and retrieval are not part of this checkpoint.
+- The Vault service is registered with Wails. The Knowledge service is also registered with Wails and owns `knowledge.db` association metadata.
+- The backend Knowledge layer provides scoped Markdown listing and bounded read-only note access. Listing returns metadata only; note reads are limited to 2 MiB and only Markdown files are accepted.
+- File access rejects empty allowlists, path traversal, absolute paths, and resolved symlinks/junctions outside the registered Vault root. Directory aliases are not traversed.
+- The Knowledge workspace UI and directory picker are not implemented. Indexing, local search, and AI retrieval are also not implemented.
 
 ## Proposed implementation sequence
 
