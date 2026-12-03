@@ -873,7 +873,7 @@ func TestRunStoreAutomaticRetentionProtectsCoordinatorsStillDraining(t *testing.
 		if err := store.Create(retentionTestRun(i, "completed", base.Add(time.Duration(i)*time.Second))); err != nil { t.Fatal(err) }
 	}
 	newRun := retentionTestRun(maxStoredRuns, "running", time.Now().UTC())
-	if err := store.CreateProtecting(newRun, map[string]struct{}{protected.ID:{}}); err != nil { t.Fatal(err) }
+	if err := store.CreateProtecting(newRun, map[string]struct{}{protected.ID: struct{}{}}); err != nil { t.Fatal(err) }
 	if _, err := store.Get(protected.ID); err != nil {
 		t.Fatalf("automatic retention removed a terminal-status run whose coordinator is still draining: %v", err)
 	}
