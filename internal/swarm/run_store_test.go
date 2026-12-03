@@ -482,3 +482,80 @@ func TestCancelSwarmRunCancelsEveryActiveChild(t *testing.T) {
 	close(runner.releaseAll)
 	if err := service.ServiceShutdown(); err != nil { t.Fatal(err) }
 }
+
+
+func TestSwarmPresentsConcurrentProviderApprovalsOneAtATime(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.sequences["a"] = []agentruntime.TaskResult{
+		{Status:"approval_required", Message:"consent required", ProviderID:"provider", ModelID:"model"},
+		{Status:"generated", Output:"approved A", ProviderID:"provider", ModelID:"model"},
+	}
+	runner.sequences["b"] = []agentruntime.TaskResult{
+		{Status:"approval_required", Message:"consent required", ProviderID:"provider", ModelID:"model"},
+		{Status:"generated", Output:"approved B", ProviderID:"provider", ModelID:"model"},
+	}
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("two-approvals", []Task{
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Task A."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Task B."},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+
+	deadline := time.Now().Add(3 * time.Second)
+	var paused Run
+	for time.Now().Before(deadline) {
+		paused, err = service.GetSwarmRun(run.ID)
+		if err == nil && paused.Status == "approval_required" &&
+			findRunNode(&paused, "a").Status == "approval_required" &&
+			findRunNode(&paused, "b").Status == "approval_required" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if paused.Status != "approval_required" ||
+		findRunNode(&paused, "a").Status != "approval_required" ||
+		findRunNode(&paused, "b").Status != "approval_required" {
+		t.Fatalf("both concurrent approvals did not pause: %#v", paused)
+	}
+	firstApproval := paused.CurrentNodeID
+	if firstApproval == "" { t.Fatal("first approval node was not selected") }
+
+	continueApproved := func() {
+		t.Helper()
+		until := time.Now().Add(3 * time.Second)
+		for time.Now().Before(until) {
+			_, continueErr := service.ContinueSwarmRun(run.ID, true)
+			if continueErr == nil { return }
+			if !errors.Is(continueErr, ErrRunAlreadyActive) {
+				t.Fatalf("continue swarm run: %v", continueErr)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("swarm run remained active and could not accept approval continuation")
+	}
+	continueApproved()
+
+	var secondApproval Run
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		secondApproval, err = service.GetSwarmRun(run.ID)
+		if err == nil && secondApproval.Status == "approval_required" &&
+			secondApproval.CurrentNodeID != "" && secondApproval.CurrentNodeID != firstApproval &&
+			findRunNode(&secondApproval, firstApproval).Status == "completed" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if secondApproval.Status != "approval_required" ||
+		secondApproval.CurrentNodeID == "" || secondApproval.CurrentNodeID == firstApproval {
+		t.Fatalf("second approval was not presented after the first completed: %#v", secondApproval)
+	}
+	continueApproved()
+	waitForRunStatus(t, service, run.ID, "completed")
+	if len(runner.callSnapshot()) != 4 {
+		t.Fatalf("expected one initial call and one approved retry per child, got %d", len(runner.callSnapshot()))
+	}
+}

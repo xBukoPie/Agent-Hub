@@ -18,11 +18,11 @@ When no tools are granted, or the selected provider adapter lacks native tool ca
 
 The separate Swarm service supports reusable teams built from 1–6 existing agent profiles and validated task graphs containing up to 12 tasks. Definitions are persisted locally. Every task is assigned to a selected team member, and dependencies must reference valid task IDs without cycles.
 
-A run executes tasks sequentially in deterministic topological order. A child task is started through the profile-backed task service, so its provider/model policy, usage accounting, skills, explicit tool grants, exact-call approvals, audit trail, and cancellation behavior remain unchanged. Only outputs from declared direct dependencies are passed to a downstream task, and those outputs are explicitly marked as untrusted data. A failed, blocked, cancelled, or approval-required child prevents downstream tasks from starting. Completed child tasks are not replayed when a paused run is continued.
+A run schedules ready tasks in deterministic topological order with a hard global limit of two active child tasks. Independent tasks may overlap; a task cannot start until every declared direct dependency has completed successfully. Each child still runs through the profile-backed task service, preserving its provider/model policy, usage accounting, skills, explicit tool grants, exact-call approvals, audit trail, and cancellation behavior. Provider usage estimates are atomically reserved before network execution; the provider execution gate is released after that reservation so independent requests can overlap without racing request/token/cost ceilings. Only outputs from declared direct dependencies are passed downstream, and those outputs are explicitly marked as untrusted data. A failed or blocked child stops further scheduling and cancels active siblings. User cancellation and application shutdown cancel all active children. Approval requests are presented one at a time; already-running siblings may finish, and additional approval-waiting nodes remain persisted until the current approval is resolved. Completed child tasks are not replayed when a paused run is continued.
 
 The coordinator planner can use one selected team member's explicitly configured provider and model to propose a task graph from a user goal. The backend validates the returned JSON, task assignments, identifiers, dependency references, and graph structure. A generated proposal is not saved or executed automatically: the user must inspect and edit it in the task editor, save the definition, and separately start a run. Provider pricing, usage limits, and explicit consent remain enforced by the provider service. The planner does not grant tools or invent agent capabilities.
 
-Active runs are persisted separately from child task history. Unfinished runs are marked interrupted on application restart and are not automatically resumed. Parallel scheduling, shared writable memory between agents, and restart-safe provider continuation are not implemented.
+Active runs are persisted separately from child task history. Unfinished runs are marked interrupted on application restart and are not automatically resumed. Shared writable memory between agents and restart-safe provider continuation are not implemented. The two-task concurrency cap is currently fixed rather than user-configurable.
 
 ## Current limitations
 
@@ -40,6 +40,5 @@ Active runs are persisted separately from child task history. Unfinished runs ar
 ## Next increments
 
 1. Add more narrowly scoped tool adapters only after their schemas, risk levels, permissions, accounting, and cancellation behavior are tested.
-2. Add bounded parallel swarm scheduling only after concurrency limits, cancellation, approval handling, usage reservation, and recovery semantics are specified and tested.
-3. Consider isolated, read-only cross-agent context sharing before any shared writable workspace; dependency outputs must remain untrusted.
-4. Consider encrypted, restart-safe continuation state only if a safe key-management design is available; raw approval tokens must never be persisted.
+2. Consider isolated, read-only cross-agent context sharing before any shared writable workspace; dependency outputs must remain untrusted.
+3. Consider encrypted, restart-safe continuation state only if a safe key-management design is available; raw approval tokens must never be persisted.
