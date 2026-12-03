@@ -80,7 +80,9 @@ func (s *Store) addExecutionAssociation(table, projectID, targetID string) error
 	project, err := s.Get(projectID)
 	if err != nil { return err }
 	if project.ArchivedAt != nil { return errors.New("restore the project before adding execution associations") }
-	_, err = s.db.Exec(fmt.Sprintf("INSERT INTO %s(project_id,%s,created_at) VALUES(?,?,?) ON CONFLICT(project_id,%s) DO NOTHING", table, map[string]string{"project_agent_tasks":"task_id","project_swarm_runs":"run_id"}[table], map[string]string{"project_agent_tasks":"task_id","project_swarm_runs":"run_id"}[table]), projectID, targetID, time.Now().UTC().Format(time.RFC3339Nano))
+	column := executionAssociationColumn(table)
+	if column == "" { return errors.New("unsupported execution association") }
+	_, err = s.db.Exec(fmt.Sprintf("INSERT INTO %s(project_id,%s,created_at) VALUES(?,?,?) ON CONFLICT(project_id,%s) DO NOTHING", table, column, column), projectID, targetID, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil { return fmt.Errorf("add Project execution association: %w", err) }
 	return nil
 }
@@ -97,4 +99,15 @@ func (s *Store) removeExecutionAssociation(table, projectID, targetID string) er
 	_, err = s.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE project_id=? AND %s=?", table, column), projectID, targetID)
 	if err != nil { return fmt.Errorf("remove Project execution association: %w", err) }
 	return nil
+}
+
+func executionAssociationColumn(table string) string {
+	switch table {
+	case "project_agent_tasks":
+		return "task_id"
+	case "project_swarm_runs":
+		return "run_id"
+	default:
+		return ""
+	}
 }
