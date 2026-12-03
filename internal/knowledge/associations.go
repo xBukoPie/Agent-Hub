@@ -70,6 +70,45 @@ func OpenAssociationStore(path string) (*AssociationStore, error) {
 			FOREIGN KEY(project_id, vault_id) REFERENCES project_vaults(project_id, vault_id) ON DELETE CASCADE
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_project_vaults_vault ON project_vaults(vault_id, project_id)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_index_files (
+			project_id TEXT NOT NULL,
+			vault_id TEXT NOT NULL,
+			relative_path TEXT NOT NULL,
+			content_hash TEXT NOT NULL,
+			file_size INTEGER NOT NULL,
+			modified_at TEXT NOT NULL,
+			schema_version INTEGER NOT NULL,
+			status TEXT NOT NULL,
+			last_indexed_at TEXT NOT NULL,
+			PRIMARY KEY(project_id, vault_id, relative_path),
+			FOREIGN KEY(project_id, vault_id) REFERENCES project_vaults(project_id, vault_id) ON DELETE CASCADE
+		)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_index_chunks (
+			project_id TEXT NOT NULL,
+			vault_id TEXT NOT NULL,
+			relative_path TEXT NOT NULL,
+			chunk_index INTEGER NOT NULL,
+			heading TEXT NOT NULL DEFAULT '',
+			start_line INTEGER NOT NULL,
+			end_line INTEGER NOT NULL,
+			content TEXT NOT NULL,
+			PRIMARY KEY(project_id, vault_id, relative_path, chunk_index),
+			FOREIGN KEY(project_id, vault_id, relative_path) REFERENCES knowledge_index_files(project_id, vault_id, relative_path) ON DELETE CASCADE
+		)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_index_runs (
+			project_id TEXT NOT NULL,
+			vault_id TEXT NOT NULL,
+			last_refreshed_at TEXT NOT NULL,
+			indexed_files INTEGER NOT NULL,
+			indexed_bytes INTEGER NOT NULL,
+			last_added INTEGER NOT NULL,
+			last_updated INTEGER NOT NULL,
+			last_unchanged INTEGER NOT NULL,
+			last_removed INTEGER NOT NULL,
+			schema_version INTEGER NOT NULL,
+			PRIMARY KEY(project_id, vault_id),
+			FOREIGN KEY(project_id, vault_id) REFERENCES project_vaults(project_id, vault_id) ON DELETE CASCADE
+		)`,
 	}
 	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
 		return fail(fmt.Errorf("enable Knowledge foreign keys: %w", err))
@@ -211,6 +250,14 @@ func (s *AssociationStore) SetScopes(projectID, vaultID string, scopes []string)
 	if _, err := tx.Exec(`UPDATE project_vaults SET updated_at=? WHERE project_id=? AND vault_id=?`,
 		now.Format(time.RFC3339Nano), projectID, vaultID); err != nil {
 		return ProjectVaultAssociation{}, err
+	}
+	// Scope changes invalidate this association's derived index so removed paths
+	// cannot remain in local indexed text after permission changes.
+	if _, err := tx.Exec("DELETE FROM knowledge_index_files WHERE project_id=? AND vault_id=?", projectID, vaultID); err != nil {
+		return ProjectVaultAssociation{}, fmt.Errorf("invalidate scoped Knowledge index: %w", err)
+	}
+	if _, err := tx.Exec("DELETE FROM knowledge_index_runs WHERE project_id=? AND vault_id=?", projectID, vaultID); err != nil {
+		return ProjectVaultAssociation{}, fmt.Errorf("invalidate Knowledge index status: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return ProjectVaultAssociation{}, err
