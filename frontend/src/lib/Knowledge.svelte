@@ -18,6 +18,11 @@
   let projects: Project[] = [];
   let vaults: Vault[] = [];
   let associations: ProjectVaultAssociation[] = [];
+  let selectedProject: Project | undefined;
+  let selectedVault: Vault | undefined;
+  let selectedAssociation: ProjectVaultAssociation | undefined;
+  let treeSegments: string[] = [];
+  let availableVaults: Vault[] = [];
   let selectedProjectId = '';
   let attachVaultId = '';
   let selectedVaultId = '';
@@ -228,6 +233,14 @@
     }
   }
 
+  function scopeIsInherited(path: string): boolean {
+    return draftScopes.some((scope) => scope === '.' || (scope !== path && path.startsWith(scope + '/')));
+  }
+
+  function scopeIsSelected(path: string): boolean {
+    return draftScopes.some((scope) => scope === '.' || scope === path || path.startsWith(scope + '/'));
+  }
+
   function toggleScope(path: string, checked: boolean) {
     if (checked) {
       if (path === '.') draftScopes = ['.'];
@@ -367,7 +380,7 @@
                     <div class="tree-list">
                       {#each treeEntries as entry (entry.relativePath)}
                         <div class="tree-entry">
-                          <input type="checkbox" aria-label={'Allow ' + entry.relativePath} checked={draftScopes.includes('.') || draftScopes.includes(entry.relativePath)} disabled={draftScopes.includes('.') || !!selectedProject?.archivedAt} onchange={(event) => toggleScope(entry.relativePath, event.currentTarget.checked)} />
+                          <input type="checkbox" aria-label={'Allow ' + entry.relativePath} checked={scopeIsSelected(entry.relativePath)} disabled={scopeIsInherited(entry.relativePath) || !!selectedProject?.archivedAt} onchange={(event) => toggleScope(entry.relativePath, event.currentTarget.checked)} />
                           {#if entry.kind === 'directory'}
                             <Folder size={15} />
                             <button class="tree-entry-name" onclick={() => void loadTree(entry.relativePath)}>{entry.name}</button>
