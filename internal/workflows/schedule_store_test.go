@@ -34,6 +34,9 @@ func TestScheduleStorePersistsSchedulesAndDefaultsToAppOpen(t *testing.T) {
 	if err != nil || got.WorkflowID != schedule.WorkflowID {
 		t.Fatalf("Get() = %#v, %v", got, err)
 	}
+	if got.Weekdays == nil {
+		t.Fatal("daily schedule weekdays should serialize as an empty array")
+	}
 	if found, err := store.HasWorkflowSchedules(schedule.WorkflowID); err != nil || !found {
 		t.Fatalf("schedule reference was not found: found=%v err=%v", found, err)
 	}

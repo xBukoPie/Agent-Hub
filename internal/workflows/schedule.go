@@ -25,7 +25,7 @@ type WorkflowSchedule struct {
 	Enabled     bool       `json:"enabled"`
 	Frequency   string     `json:"frequency"`
 	LocalTime   string     `json:"localTime"`
-	Weekdays    []int      `json:"weekdays,omitempty"`
+	Weekdays    []int      `json:"weekdays"`
 	TimeZone    string     `json:"timeZone"`
 	NextRunAt   time.Time  `json:"nextRunAt"`
 	LastRunAt   *time.Time `json:"lastRunAt,omitempty"`
@@ -131,6 +131,9 @@ func earliestWallClockOccurrence(candidate time.Time, location *time.Location, y
 
 func cloneSchedule(schedule WorkflowSchedule) WorkflowSchedule {
 	schedule.Weekdays = append([]int(nil), schedule.Weekdays...)
+	if schedule.Weekdays == nil {
+		schedule.Weekdays = []int{}
+	}
 	if schedule.LastRunAt != nil {
 		value := *schedule.LastRunAt
 		schedule.LastRunAt = &value

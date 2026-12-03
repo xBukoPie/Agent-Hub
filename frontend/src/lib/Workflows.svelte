@@ -111,7 +111,7 @@
       enabled: schedule.enabled,
       frequency: schedule.frequency,
       localTime: schedule.localTime,
-      weekdays: [...schedule.weekdays],
+      weekdays: [...(schedule.weekdays ?? [])],
       timeZone: schedule.timeZone
     };
     scheduleFormOpen = true;
@@ -180,7 +180,7 @@
 
   function formatScheduleRecurrence(schedule: WorkflowSchedule) {
     if (schedule.frequency === 'daily') return 'Daily';
-    return 'Weekly · ' + weekdayOptions.filter(day => schedule.weekdays.includes(day.value)).map(day => day.label).join(', ');
+    return 'Weekly · ' + weekdayOptions.filter(day => (schedule.weekdays ?? []).includes(day.value)).map(day => day.label).join(', ');
   }
 
   async function saveRuntimeMode() {

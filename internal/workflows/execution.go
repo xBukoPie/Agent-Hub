@@ -85,7 +85,20 @@ func (s *ExecutionService) StartWorkflowRun(workflowID string)(Run,error){
 	run:=Run{ID:id,WorkflowID:definition.ID,WorkflowName:definition.Name,Steps:append([]Step(nil),definition.Steps...),Status:"queued",Message:"Workflow queued for manual execution.",CreatedAt:now,UpdatedAt:now,Nodes:make([]RunStep,len(definition.Steps))}
 	for i,step:=range definition.Steps{run.Nodes[i]=RunStep{StepID:step.ID,Title:step.Title,AgentID:step.AgentID,Status:"pending"}}
 	if err:=s.runs.Save(run);err!=nil{return Run{},err}
-	if err:=s.launch(run.ID,false);err!=nil{return Run{},err}
+	if err:=s.launch(run.ID,false);err!=nil{
+		_ = s.mutateRun(run.ID,func(current *Run){
+			now:=time.Now().UTC()
+			for i:=range current.Nodes{
+				if current.Nodes[i].Status=="pending"{
+					current.Nodes[i].Status="blocked"
+					current.Nodes[i].Message=err.Error()
+					current.Nodes[i].FinishedAt=&now
+				}
+			}
+			setRunFinished(current,"blocked",err.Error(),now)
+		})
+		return Run{},err
+	}
 	return s.runs.Get(run.ID)
 }
 

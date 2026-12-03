@@ -128,3 +128,19 @@ func TestSchedulerRecordsDispatchErrorsAndDoesNotRetryOccurrence(t *testing.T) {
 		t.Fatalf("dispatch failure was not recorded: %#v", got)
 	}
 }
+
+func TestSchedulerMarksInterruptedDispatchOnRestart(t *testing.T) {
+	now := time.Date(2026, 12, 3, 8, 32, 0, 0, time.UTC)
+	schedule := validSchedule()
+	schedule.NextRunAt = now.Add(time.Hour)
+	schedule.LastOutcome = "starting"
+	runner := &schedulerRunnerFake{}
+	service, store := newSchedulerTestService(t, schedule, runner)
+	if err := service.advanceMissedSchedules(now); err != nil { t.Fatal(err) }
+	got, err := store.Get(schedule.ID)
+	if err != nil { t.Fatal(err) }
+	if got.LastOutcome != "interrupted" || got.LastMessage == "" {
+		t.Fatalf("interrupted dispatch was not reconciled: %#v", got)
+	}
+	if runner.starts != 0 { t.Fatalf("restart unexpectedly launched a workflow: %d", runner.starts) }
+}

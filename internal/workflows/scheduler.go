@@ -187,7 +187,18 @@ func (s *SchedulerService) advanceMissedSchedules(now time.Time) error {
 		return err
 	}
 	for _, schedule := range items {
+		changed := false
+		if schedule.LastOutcome == "starting" {
+			schedule.LastOutcome = "interrupted"
+			schedule.LastMessage = "Agent Hub stopped while dispatching this scheduled workflow. No automatic retry was started."
+			changed = true
+		}
 		if !schedule.Enabled || schedule.NextRunAt.After(now) {
+			if changed {
+				if err := s.store.Save(schedule); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		next, err := NextOccurrence(now, schedule)
@@ -197,8 +208,10 @@ func (s *SchedulerService) advanceMissedSchedules(now time.Time) error {
 			schedule.LastMessage = err.Error()
 		} else {
 			schedule.NextRunAt = next
-			schedule.LastOutcome = "missed"
-			schedule.LastMessage = "Missed occurrence skipped while Agent Hub was not running. No catch-up run was started."
+			if !changed {
+				schedule.LastOutcome = "missed"
+				schedule.LastMessage = "Missed occurrence skipped while Agent Hub was not running. No catch-up run was started."
+			}
 		}
 		if err := s.store.Save(schedule); err != nil {
 			return err
@@ -234,8 +247,6 @@ func (s *SchedulerService) processDue(now time.Time) error {
 			continue
 		}
 		schedule.NextRunAt = next
-		lastRun := now.UTC()
-		schedule.LastRunAt = &lastRun
 		schedule.LastOutcome = "starting"
 		schedule.LastMessage = ""
 		// Persist the next occurrence before dispatch to prevent duplicate runs after a crash.
@@ -266,6 +277,8 @@ func (s *SchedulerService) processDue(now time.Time) error {
 				schedule.LastOutcome = "failed_to_start"
 				schedule.LastMessage = runErr.Error()
 			} else {
+				lastRun := now.UTC()
+				schedule.LastRunAt = &lastRun
 				schedule.LastOutcome = "started"
 				schedule.LastRunID = run.ID
 				schedule.LastMessage = "Scheduled workflow run started."

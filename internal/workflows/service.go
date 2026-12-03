@@ -81,7 +81,7 @@ func (s *Service) DeleteWorkflow(id string) error {
 			return fmt.Errorf("check workflow schedules before deletion: %w", err)
 		}
 		if hasSchedules {
-			return errors.New("delete or disable this workflow's schedules before deleting the workflow")
+			return errors.New("delete this workflow's schedules before deleting the workflow")
 		}
 	}
 	return s.store.Delete(id)
