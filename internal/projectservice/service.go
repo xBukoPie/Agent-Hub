@@ -21,6 +21,8 @@ type Service struct {
 	lifecycleMu *sync.Mutex
 	taskReferenceExists executionReferenceValidator
 	runReferenceExists executionReferenceValidator
+	taskReferenceCheck executionReferenceChecker
+	runReferenceCheck executionReferenceChecker
 }
 
 func New(store *projectstore.Store, conversations *conversationstore.Store, mediaAssets *mediaasset.Store) *Service {

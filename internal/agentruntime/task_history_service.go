@@ -3,18 +3,28 @@ package agentruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // TaskHistoryService exposes local task-history reads and explicit deletion.
 // Reading history never contacts providers or starts model inference.
+type ProjectTaskReferenceCleaner interface {
+	RemoveAgentTaskReferences(string) (int, error)
+}
+
 type TaskHistoryService struct {
 	store *TaskHistoryStore
+	projectReferences ProjectTaskReferenceCleaner
 }
 
 func NewTaskHistoryService(store *TaskHistoryStore) *TaskHistoryService {
 	return &TaskHistoryService{store: store}
+}
+
+func (s *TaskHistoryService) SetProjectReferenceCleaner(cleaner ProjectTaskReferenceCleaner) {
+	s.projectReferences = cleaner
 }
 
 func (s *TaskHistoryService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
@@ -42,6 +52,12 @@ func (s *TaskHistoryService) DeleteTaskHistory(taskID string) error {
 	if s == nil || s.store == nil {
 		return errors.New("agent task history storage is unavailable")
 	}
-	return s.store.Delete(taskID)
+	if err := s.store.Delete(taskID); err != nil { return err }
+	if s.projectReferences != nil {
+		if _, err := s.projectReferences.RemoveAgentTaskReferences(taskID); err != nil {
+			return fmt.Errorf("Agent Task history was deleted, but Project reference cleanup failed: %w", err)
+		}
+	}
+	return nil
 }
 

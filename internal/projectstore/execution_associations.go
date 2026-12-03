@@ -101,6 +101,30 @@ func (s *Store) removeExecutionAssociation(table, projectID, targetID string) er
 	return nil
 }
 
+// RemoveAgentTaskReferences removes a deleted task's links from every Project.
+func (s *Store) RemoveAgentTaskReferences(taskID string) (int, error) {
+	return s.removeExecutionReferences("project_agent_tasks", "task_id", taskID)
+}
+
+// RemoveSwarmRunReferences removes a deleted run's links from every Project.
+func (s *Store) RemoveSwarmRunReferences(runID string) (int, error) {
+	return s.removeExecutionReferences("project_swarm_runs", "run_id", runID)
+}
+
+func (s *Store) removeExecutionReferences(table, column, targetID string) (int, error) {
+	if err := s.ensureExecutionAssociationTables(); err != nil { return 0, err }
+	targetID = strings.TrimSpace(targetID)
+	if targetID == "" { return 0, errors.New("execution record ID is required") }
+	if (table != "project_agent_tasks" && table != "project_swarm_runs") || (column != "task_id" && column != "run_id") {
+		return 0, errors.New("unsupported execution association")
+	}
+	result, err := s.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE %s=?", table, column), targetID)
+	if err != nil { return 0, fmt.Errorf("remove deleted execution record Project links: %w", err) }
+	count, err := result.RowsAffected()
+	if err != nil { return 0, fmt.Errorf("count removed execution record Project links: %w", err) }
+	return int(count), nil
+}
+
 func executionAssociationColumn(table string) string {
 	switch table {
 	case "project_agent_tasks":

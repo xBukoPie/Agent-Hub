@@ -175,6 +175,7 @@ func main() {
 		os.Exit(1)
 	}
 	taskHistoryService := agentruntime.NewTaskHistoryService(taskHistoryStore)
+	taskHistoryService.SetProjectReferenceCleaner(projectService)
 	swarmDefinitionStore, err := swarm.Open(filepath.Join(filepath.Dir(settingsPath), "swarms.json"))
 	if err != nil {
 		logger.Error("could not open swarm definitions", "error", err)
@@ -250,10 +251,29 @@ func main() {
 		}
 	})
 	swarmService := swarm.NewService(swarmDefinitionStore, swarmRunStore, profileStore, agentProfileTaskService, taskHistoryStore, swarmPlanGenerator)
+	swarmService.SetProjectReferenceCleaner(projectService)
 	projectService.SetExecutionReferenceValidators(
 		func(taskID string) error { _, err := taskHistoryStore.Get(taskID); return err },
 		func(runID string) error { _, err := swarmRunStore.Get(runID); return err },
 	)
+	projectService.SetExecutionReferenceCheckers(
+		func(taskID string) (bool, error) {
+			_, err := taskHistoryStore.Get(taskID)
+			if errors.Is(err, agentruntime.ErrTaskHistoryNotFound) { return false, nil }
+			return err == nil, err
+		},
+		func(runID string) (bool, error) {
+			_, err := swarmRunStore.Get(runID)
+			if errors.Is(err, swarm.ErrRunNotFound) { return false, nil }
+			return err == nil, err
+		},
+	)
+	removedTaskLinks, removedRunLinks, executionReconcileErr := projectService.ReconcileDanglingExecutionReferences()
+	if executionReconcileErr != nil {
+		logger.Error("could not reconcile stale Project execution references", "error", executionReconcileErr)
+	} else if removedTaskLinks > 0 || removedRunLinks > 0 {
+		logger.Info("reconciled stale Project execution references", "agent_tasks", removedTaskLinks, "swarm_runs", removedRunLinks)
+	}
 
 	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
 		if app != nil {

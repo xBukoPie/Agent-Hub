@@ -47,9 +47,14 @@ type contextProfileTaskRunner interface {
 }
 
 // Service owns the Wails-facing swarm definition and run lifecycle APIs.
+type ProjectRunReferenceCleaner interface {
+	RemoveSwarmRunReferences(string) (int, error)
+}
+
 type Service struct {
 	definitions *Store
 	runs *RunStore
+	projectReferences ProjectRunReferenceCleaner
 	profiles ProfileRepository
 	tasks ProfileTaskRunner
 	history TaskHistoryReader
@@ -63,6 +68,10 @@ type Service struct {
 	parallelSlots chan struct{}
 	closed bool
 	wg sync.WaitGroup
+}
+
+func (s *Service) SetProjectReferenceCleaner(cleaner ProjectRunReferenceCleaner) {
+	s.projectReferences = cleaner
 }
 
 func NewService(definitions *Store, runs *RunStore, profiles ProfileRepository, tasks ProfileTaskRunner, history TaskHistoryReader, planners ...PlanGenerator) *Service {
@@ -449,7 +458,13 @@ func (s *Service) DeleteSwarmRun(runID string) error {
 	active := s.running[runID]
 	s.mu.Unlock()
 	if active { return errors.New("cannot delete a swarm run while its coordinator is active") }
-	return s.runs.Delete(runID)
+	if err := s.runs.Delete(runID); err != nil { return err }
+	if s.projectReferences != nil {
+		if _, err := s.projectReferences.RemoveSwarmRunReferences(runID); err != nil {
+			return fmt.Errorf("Swarm Run history was deleted, but Project reference cleanup failed: %w", err)
+		}
+	}
+	return nil
 }
 
 func (s *Service) UpdateRunRetentionSettings(settings RunRetentionSettings) (RunRetentionSettings, error) {
