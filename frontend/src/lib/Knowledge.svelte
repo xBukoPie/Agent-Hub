@@ -87,6 +87,7 @@
     markdownFiles = [];
     selectedNotePath = '';
     noteContent = '';
+    indexStatus = null;
     if (selectedProjectId) await loadAssociations();
   }
 
@@ -181,6 +182,7 @@
       const association = await associateVaultWithProject(selectedProjectId, attachVaultId);
       associations = [...associations, association];
       selectedVaultId = association.vaultId;
+      indexStatus = null;
       attachVaultId = '';
       draftScopes = [];
       await Promise.all([loadTree('.'), loadMarkdown(), loadIndexStatus()]);
@@ -215,6 +217,7 @@
 
   async function selectAssociatedVault(id: string) {
     selectedVaultId = id;
+    indexStatus = null;
     const association = associations.find((item) => item.vaultId === id);
     draftScopes = [...(association?.scopes ?? [])];
     treePath = '.';
