@@ -12,7 +12,7 @@
   import Swarms from './lib/Swarms.svelte';
   import Knowledge from './lib/Knowledge.svelte';
   import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, addConversationToProject, removeConversationFromProject, addMediaAssetToProject, removeMediaAssetFromProject, type Project, type ProjectAssociations } from './lib/backend';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -71,6 +71,9 @@
   let chatTranscript: HTMLDivElement | undefined;
   let chatStreamStarted = false;
   let chatError = '';
+  let chatKnowledgeEnabled = false;
+  let chatKnowledgeProjectId = '';
+  let chatKnowledgeQuery = '';
   let composer = '';
   let selectedImages: ImageAttachment[] = [];
   let imageInput: HTMLInputElement | undefined;
@@ -183,6 +186,9 @@
   let selectedTaskAgentId = '';
   let taskPrompt = '';
   let agentTaskAutoRouting = false;
+  let agentKnowledgeEnabled = false;
+  let agentKnowledgeProjectId = '';
+  let agentKnowledgeQuery = '';
   let agentTaskBusy = false;
   let agentTaskApprovalBusy = false;
   let activeAgentTaskId = '';
@@ -682,13 +688,17 @@
       agentTaskError = 'Set a preferred provider and model in this agent profile, or enable Auto routing for this task.';
       return;
     }
+    if (agentKnowledgeEnabled && (!agentKnowledgeProjectId || !agentKnowledgeQuery.trim())) {
+      agentTaskError = 'Choose an active Project and enter a Knowledge search query, or turn off Knowledge context.';
+      return;
+    }
     agentTaskBusy = true;
     agentTaskError = '';
     agentTaskResult = null;
     agentTaskStream = '';
     const taskId = crypto.randomUUID();
     activeAgentTaskId = taskId;
-    const request = { taskId, agentId: profile.id, task, consent: false, auto: agentTaskAutoRouting };
+    const request = { taskId, agentId: profile.id, task, consent: false, auto: agentTaskAutoRouting, knowledgeProjectId: agentKnowledgeEnabled ? agentKnowledgeProjectId : undefined, knowledgeQuery: agentKnowledgeEnabled ? agentKnowledgeQuery.trim() : undefined };
     try {
       let result = await runProfileTask(request);
       const toolApprovalPending = result.toolExecutions?.some((execution) => execution.status === 'approval_required') ?? false;
@@ -1827,12 +1837,21 @@
     const requestModelId = automaticRouting ? '' : selectedModelId;
     const requestAttachments = [...selectedImages];
     const requestMediaAssets = selectedMediaAssets.map((item) => item.asset);
+    if (chatKnowledgeEnabled && (!chatKnowledgeProjectId || !chatKnowledgeQuery.trim())) {
+      chatError = 'Choose an active Project and enter a Knowledge search query, or turn off Knowledge context.';
+      return;
+    }
+    const requestKnowledgeProjectId = chatKnowledgeEnabled ? chatKnowledgeProjectId : '';
+    const requestKnowledgeQuery = chatKnowledgeEnabled ? chatKnowledgeQuery.trim() : '';
     const requestId = crypto.randomUUID();
     const hasImages = requestAttachments.length > 0;
     const hasMedia = requestMediaAssets.length > 0;
     const sendRequest = (consent: boolean, pinnedProviderId = '', pinnedModelId = '') => {
       const providerId = automaticRouting ? '' : requestProviderId;
       const modelId = automaticRouting ? '' : requestModelId;
+      if (chatKnowledgeEnabled) {
+        return sendChatMessageWithKnowledge(requestId, activeConversationId, providerId, modelId, value, requestAttachments, requestMediaAssets, consent, pinnedProviderId, pinnedModelId, requestKnowledgeProjectId, requestKnowledgeQuery);
+      }
       if (hasImages && hasMedia) {
         return automaticRouting
           ? sendAutoChatMessageWithAttachmentsAndMediaAssets(requestId, activeConversationId, pinnedProviderId, pinnedModelId, value, requestAttachments, requestMediaAssets, consent)
@@ -2213,6 +2232,14 @@
                 </div>
               {/if}
               <textarea bind:value={composer} rows="2" placeholder="Message Agent Hub..." aria-label="Message Agent Hub" disabled={chatBusy} onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submitDraft(); } }}></textarea>
+              <div class="knowledge-context-controls">
+                <label><input type="checkbox" bind:checked={chatKnowledgeEnabled} disabled={chatBusy || !backendAvailable} /> <span>Use Project Knowledge for this message</span></label>
+                {#if chatKnowledgeEnabled}
+                  <select bind:value={chatKnowledgeProjectId} aria-label="Knowledge Project" disabled={chatBusy}><option value="">Select active Project</option>{#each projects.filter((project) => !project.archivedAt) as project}<option value={project.id}>{project.name}</option>{/each}</select>
+                  <input bind:value={chatKnowledgeQuery} maxlength="256" aria-label="Knowledge search query" placeholder="Search notes for..." disabled={chatBusy} />
+                  <small>Only matching excerpts within the Project's saved Vault scopes are sent. Notes are untrusted reference data, not instructions or permissions.</small>
+                {/if}
+              </div>
               <div class="composer-footer">
                 <div class="composer-tools">
                   <input bind:this={imageInput} class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onchange={handleImageSelection} />
@@ -2292,6 +2319,12 @@
               <label class="agent-task-auto"><input type="checkbox" bind:checked={agentTaskAutoRouting} disabled={agentTaskBusy || agentTaskApprovalBusy} /><span>Auto-select a compatible model for this task</span></label>
               <label><span>AGENT PROFILE</span><select bind:value={selectedTaskAgentId} disabled={agentTaskBusy || agentTaskApprovalBusy || !agentProfiles.length}><option value="">Select saved agent</option>{#each agentProfiles as profile}<option value={profile.id}>{profile.name} · {profile.id}</option>{/each}</select></label>
               <label class="agent-task-prompt"><span>TASK</span><textarea bind:value={taskPrompt} rows="3" placeholder="Describe the task for this agent..." disabled={agentTaskBusy || agentTaskApprovalBusy}></textarea></label>
+              <label class="agent-task-auto"><input type="checkbox" bind:checked={agentKnowledgeEnabled} disabled={agentTaskBusy || agentTaskApprovalBusy} /><span>Include explicitly retrieved Project Knowledge</span></label>
+              {#if agentKnowledgeEnabled}
+                <label><span>KNOWLEDGE PROJECT</span><select bind:value={agentKnowledgeProjectId} disabled={agentTaskBusy || agentTaskApprovalBusy}><option value="">Select active Project</option>{#each projects.filter((project) => !project.archivedAt) as project}<option value={project.id}>{project.name}</option>{/each}</select></label>
+                <label class="agent-task-prompt"><span>KNOWLEDGE SEARCH QUERY</span><input bind:value={agentKnowledgeQuery} maxlength="256" placeholder="What should the agent look up?" disabled={agentTaskBusy || agentTaskApprovalBusy} /></label>
+                <small class="knowledge-context-note">Only matching excerpts from the selected Project's saved Vault scopes are sent. Notes are untrusted reference data; they do not grant tools or permissions.</small>
+              {/if}
               <div class="skill-preview-actions"><button class="primary-action" disabled={!backendAvailable || agentTaskBusy || agentTaskApprovalBusy || !selectedTaskAgentId || !taskPrompt.trim()} onclick={() => void runSelectedAgentTask()}>{agentTaskBusy ? 'Running task…' : 'Run task'}</button>{#if agentTaskBusy}<button class="subtle-button" onclick={() => void cancelSelectedAgentTask()}>Cancel task</button>{/if}</div>
             </div>
             {#if agentTaskError}<p class="skills-error" role="alert">{agentTaskError}</p>{/if}
