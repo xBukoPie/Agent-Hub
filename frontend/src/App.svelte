@@ -2241,7 +2241,9 @@
             <button class="subtle-button" disabled={!backendAvailable || projectsLoading} onclick={() => { showArchivedProjects = !showArchivedProjects; void loadProjects(); }}>{showArchivedProjects ? 'Show active projects' : 'Show archived projects'}</button>
           </div>
           {#if projectsError}<p class="project-error" role="alert">{projectsError}</p>{/if}
-          {#if projectsLoading}
+          {#if !backendAvailable}
+            <div class="project-empty-state"><strong>Desktop backend required</strong><p>Projects are stored locally by the desktop application. The browser preview cannot read or modify them.</p></div>
+          {:else if projectsLoading}
             <div class="project-empty-state"><strong>Loading projects…</strong><p>Reading local project records.</p></div>
           {:else if projects.length === 0}
             <div class="project-empty-state"><span><FolderKanban size={22} /></span><strong>{showArchivedProjects ? 'No archived projects' : 'No projects yet'}</strong><p>{showArchivedProjects ? 'Archived projects will appear here.' : 'Create a project to organize related conversations and media.'}</p>{#if !showArchivedProjects}<button class="primary-action" disabled={!backendAvailable} onclick={() => openProjectForm()}><Plus size={15} /> Create your first project</button>{/if}</div>
