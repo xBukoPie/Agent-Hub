@@ -814,10 +814,19 @@ func TestRunStoreDeleteRejectsNonTerminalAndDeletesTerminal(t *testing.T) {
 }
 
 
+type testProjectRunCleaner struct { removed []string }
+
+func (c *testProjectRunCleaner) RemoveSwarmRunReferences(runID string) (int, error) {
+	c.removed = append(c.removed, runID)
+	return 1, nil
+}
+
 func TestDeleteSwarmRunPreservesChildTaskHistoryAndRejectsActiveExecution(t *testing.T) {
 	history := newTestTaskHistory()
 	runner := newTestTaskRunner(history)
 	service := newTestSwarmService(t, runner, history)
+	cleaner := &testProjectRunCleaner{}
+	service.SetProjectReferenceCleaner(cleaner)
 	now := time.Now().UTC()
 	run := retentionTestRun(42, "completed", now)
 	run.Nodes[0].ChildTaskID = "child-retention-record"
@@ -836,6 +845,9 @@ func TestDeleteSwarmRunPreservesChildTaskHistoryAndRejectsActiveExecution(t *tes
 	delete(service.running, run.ID)
 	service.mu.Unlock()
 	if err := service.DeleteSwarmRun(run.ID); err != nil { t.Fatal(err) }
+	if len(cleaner.removed) != 1 || cleaner.removed[0] != run.ID {
+		t.Fatalf("Project run cleanup calls = %#v, want deleted run ID", cleaner.removed)
+	}
 	if _, err := service.GetSwarmRun(run.ID); !errors.Is(err, ErrRunNotFound) {
 		t.Fatalf("deleted parent run lookup error = %v", err)
 	}
