@@ -367,6 +367,11 @@ func TestSwarmRunRejectsOversizedDependencyHandoff(t *testing.T) {
 		Status:"generated", Output:strings.Repeat("x", MaxDependencyOutputBytes+1),
 	}}
 	service := newTestSwarmService(t, runner, history)
+	t.Cleanup(func() {
+		if err := service.ServiceShutdown(); err != nil {
+			t.Errorf("shutdown swarm service: %v", err)
+		}
+	})
 	definition := testDefinition("large-output", []Task{
 		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Produce output."},
 		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Use prerequisite.", DependsOn:[]string{"a"}},
