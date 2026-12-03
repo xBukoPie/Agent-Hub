@@ -1,0 +1,165 @@
+name: Windows Testing Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-testing-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish unsigned Windows testing prerelease
+    runs-on: windows-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
+            throw "Release tag must use vMAJOR.MINOR.PATCH; received '$tag'."
+          }
+          $tagVersion = $Matches.version
+
+          $package = Get-Content 'frontend/package.json' -Raw | ConvertFrom-Json
+          if ($package.version -ne $tagVersion) {
+            throw "Tag version $tagVersion does not match frontend/package.json version $($package.version)."
+          }
+
+          $config = Get-Content 'build/config.yml' -Raw
+          $configMatch = [regex]::Match($config, '(?m)^  version:\s*[''"]?(\d+\.\d+\.\d+)[''"]?\s*$')
+          if (-not $configMatch.Success -or $configMatch.Groups[1].Value -ne $tagVersion) {
+            throw "Tag version $tagVersion does not match build/config.yml product version."
+          }
+
+          $windowsInfo = Get-Content 'build/windows/info.json' -Raw | ConvertFrom-Json
+          if ($windowsInfo.fixed.file_version -ne $tagVersion) {
+            throw "Tag version $tagVersion does not match build/windows/info.json file version."
+          }
+
+          Write-Host "Validated release version: $tagVersion"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run Go tests
+        run: go test ./...
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Check Svelte and TypeScript
+        working-directory: frontend
+        run: npm run check
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Install and validate Wails CLI v3.0.0
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+          $goBin = Join-Path (go env GOPATH) 'bin'
+          Add-Content -Path $env:GITHUB_PATH -Value $goBin
+          $wailsPath = Join-Path $goBin 'wails3.exe'
+          $moduleInfo = go version -m $wailsPath
+          Write-Host $moduleInfo
+          $moduleInfoText = $moduleInfo -join "`n"
+          if ($moduleInfoText -notmatch 'github\.com/wailsapp/wails/v3\s+v3\.0\.0(?:\s|$)') {
+            throw 'The installed Wails CLI module version is not v3.0.0.'
+          }
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+          $nsisPath = Join-Path $programFilesX86 'NSIS'
+          if (Test-Path (Join-Path $nsisPath 'makensis.exe')) {
+            Add-Content -Path $env:GITHUB_PATH -Value $nsisPath
+            $env:PATH = "$nsisPath;$env:PATH"
+          }
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            throw 'NSIS installation completed, but makensis.exe was not found.'
+          }
+
+      - name: Build per-user Windows installer
+        run: wails3 package GOOS=windows INSTALL_SCOPE=user
+
+      - name: Verify packages and generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $outputs = @(
+            'bin/Agent-Hub.exe',
+            'bin/Agent-Hub-amd64-installer.exe'
+          )
+          $checksumLines = @()
+          foreach ($path in $outputs) {
+            if (-not (Test-Path $path)) {
+              throw "Expected package output is missing: $path"
+            }
+            if ((Get-Item $path).Length -le 0) {
+              throw "Package output is empty: $path"
+            }
+            $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            $name = [IO.Path]::GetFileName($path)
+            $checksumLines += "$hash  $name"
+            Write-Host "$path - $((Get-Item $path).Length) bytes - SHA256 $hash"
+          }
+          Set-Content -Path 'SHA256SUMS.txt' -Value $checksumLines -Encoding ascii
+
+      - name: Publish GitHub testing prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh --version
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            throw "Release $tag already exists. Published releases are immutable; use a new version tag."
+          }
+
+          $notes = @"
+          UNSIGNED TESTING PRERELEASE — NOT A PRODUCTION RELEASE
+
+          This package is provided for controlled installation testing only.
+
+          - Windows x64 executable: Agent-Hub.exe
+          - Per-user NSIS installer: Agent-Hub-amd64-installer.exe
+          - SHA-256 checksums: SHA256SUMS.txt
+
+          Security status:
+          - The binaries are not digitally signed.
+          - SHA-256 checksums detect accidental corruption but do not authenticate the publisher.
+          - Do not treat this release as a trusted production update.
+          - The in-app updater and independent update helper are not implemented.
+
+          Local installation, upgrade, rollback, and uninstall behavior still require validation.
+          "@
+          Set-Content -Path 'release-notes.md' -Value $notes -Encoding utf8
+
+          gh release create $tag 'bin/Agent-Hub.exe' 'bin/Agent-Hub-amd64-installer.exe' 'SHA256SUMS.txt' --title "Agent Hub $tag — Unsigned Testing" --notes-file 'release-notes.md' --prerelease --latest=false
