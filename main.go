@@ -250,6 +250,10 @@ func main() {
 		}
 	})
 	swarmService := swarm.NewService(swarmDefinitionStore, swarmRunStore, profileStore, agentProfileTaskService, taskHistoryStore, swarmPlanGenerator)
+	projectService.SetExecutionReferenceValidators(
+		func(taskID string) error { _, err := taskHistoryStore.Get(taskID); return err },
+		func(runID string) error { _, err := swarmRunStore.Get(runID); return err },
+	)
 
 	chatService := chatservice.New(conversationStore, providerService, func(name string, data any) {
 		if app != nil {
