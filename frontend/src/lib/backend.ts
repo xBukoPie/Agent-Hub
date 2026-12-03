@@ -980,10 +980,6 @@ export async function deleteSwarmRun(runId: string): Promise<void> {
   await Call.ByName(`${swarmService}.DeleteSwarmRun`, runId);
 }
 
-export async function getRunRetentionSettings(): Promise<SwarmRunRetentionSettings> {
-  return await Call.ByName(`${swarmService}.GetRunRetentionSettings`) as SwarmRunRetentionSettings;
-}
-
 export async function updateRunRetentionSettings(settings: SwarmRunRetentionSettings): Promise<SwarmRunRetentionSettings> {
   return await Call.ByName(`${swarmService}.UpdateRunRetentionSettings`, settings) as SwarmRunRetentionSettings;
 }
