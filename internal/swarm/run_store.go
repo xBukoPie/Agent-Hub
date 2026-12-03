@@ -98,6 +98,13 @@ func OpenRunStore(path string) (*RunStore, error) {
 }
 
 func (s *RunStore) Create(run Run) error {
+	return s.CreateProtecting(run, nil)
+}
+
+// CreateProtecting excludes coordinator IDs that are still executing from
+// automatic cleanup, including runs whose visible status is already terminal
+// while active children are being cancelled and drained.
+func (s *RunStore) CreateProtecting(run Run, protectedIDs map[string]struct{}) error {
 	if s == nil || strings.TrimSpace(s.path) == "" {
 		return errors.New("swarm run store is unavailable")
 	}
@@ -119,9 +126,9 @@ func (s *RunStore) Create(run Run) error {
 		if !doc.Retention.Enabled {
 			return fmt.Errorf("swarm run history has reached its %d-run limit; delete terminal runs or enable automatic retention", maxStoredRuns)
 		}
-		doc.Runs = pruneTerminalRunsForCapacity(doc.Runs, doc.Retention.KeepRecent)
+		doc.Runs = pruneTerminalRunsForCapacity(doc.Runs, doc.Retention.KeepRecent, protectedIDs)
 		if len(doc.Runs) >= maxStoredRuns {
-			return fmt.Errorf("swarm run history is full and no terminal runs are available for automatic cleanup; delete a terminal run manually")
+			return fmt.Errorf("swarm run history is full and no inactive terminal runs are available for automatic cleanup; delete a terminal run manually")
 		}
 	}
 	doc.Runs = append(doc.Runs, cloneRun(run))
@@ -290,17 +297,24 @@ func validateRunRetentionSettings(settings RunRetentionSettings) error {
 	return nil
 }
 
-func pruneTerminalRunsForCapacity(runs []Run, keepRecent int) []Run {
+func pruneTerminalRunsForCapacity(runs []Run, keepRecent int, protectedIDs map[string]struct{}) []Run {
 	terminal := make([]Run, 0, len(runs))
-	for _, run := range runs { if terminalRunStatus(run.Status) { terminal = append(terminal, run) } }
-	sort.Slice(terminal, func(i, j int) bool {
-		if terminal[i].CreatedAt.Equal(terminal[j].CreatedAt) { return terminal[i].ID < terminal[j].ID }
-		return terminal[i].CreatedAt.Before(terminal[j].CreatedAt)
+	eligible := make([]Run, 0, len(runs))
+	for _, run := range runs {
+		if !terminalRunStatus(run.Status) { continue }
+		terminal = append(terminal, run)
+		if _, protected := protectedIDs[run.ID]; !protected { eligible = append(eligible, run) }
+	}
+	sort.Slice(eligible, func(i, j int) bool {
+		if eligible[i].CreatedAt.Equal(eligible[j].CreatedAt) { return eligible[i].ID < eligible[j].ID }
+		return eligible[i].CreatedAt.Before(eligible[j].CreatedAt)
 	})
 	remove := make(map[string]struct{})
-	for i := 0; i < len(terminal)-keepRecent; i++ { remove[terminal[i].ID] = struct{}{} }
+	removeForRetention := len(terminal)-keepRecent
+	if removeForRetention > len(eligible) { removeForRetention = len(eligible) }
+	for i := 0; i < removeForRetention; i++ { remove[eligible[i].ID] = struct{}{} }
 	remaining := len(runs)-len(remove)
-	for _, run := range terminal {
+	for _, run := range eligible {
 		if remaining < maxStoredRuns { break }
 		if _, alreadyRemoved := remove[run.ID]; alreadyRemoved { continue }
 		remove[run.ID] = struct{}{}
