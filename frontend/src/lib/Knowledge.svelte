@@ -5,7 +5,8 @@
     associateVaultWithProject, getProjectVaultAssociations, listProjectMarkdown, listProjects,
     listVaults, listVaultTree, readProjectMarkdown, registerVault, removeVaultFromProject,
     selectVaultDirectory, setProjectVaultScopes, unregisterVault, verifyVault,
-    type MarkdownFile, type Project, type ProjectVaultAssociation, type Vault, type VaultTreeEntry
+    getProjectVaultIndexStatus, indexProjectVault,
+    type KnowledgeIndexStatus, type MarkdownFile, type Project, type ProjectVaultAssociation, type Vault, type VaultTreeEntry
   } from './backend';
 
   export let backendAvailable = false;
@@ -35,6 +36,8 @@
   let selectedNotePath = '';
   let noteContent = '';
   let noteLoading = false;
+  let indexStatus: KnowledgeIndexStatus | null = null;
+  let indexLoading = false;
   let newVaultPath = '';
   let newVaultName = '';
   let showRegisterForm = false;
@@ -96,10 +99,11 @@
       if (selectedVaultId) {
         const association = associations.find((item) => item.vaultId === selectedVaultId);
         draftScopes = [...(association?.scopes ?? [])];
-        await Promise.all([loadTree('.'), loadMarkdown()]);
+        await Promise.all([loadTree('.'), loadMarkdown(), loadIndexStatus()]);
       } else {
         treeEntries = [];
         markdownFiles = [];
+        indexStatus = null;
       }
     } catch (cause) {
       error = messageOf(cause);
@@ -198,8 +202,8 @@
       if (selectedVaultId === id) {
         selectedVaultId = associations[0]?.vaultId ?? '';
         draftScopes = [...(associations.find((item) => item.vaultId === selectedVaultId)?.scopes ?? [])];
-        if (selectedVaultId) await Promise.all([loadTree('.'), loadMarkdown()]);
-        else { treeEntries = []; markdownFiles = []; noteContent = ''; }
+        if (selectedVaultId) await Promise.all([loadTree('.'), loadMarkdown(), loadIndexStatus()]);
+        else { treeEntries = []; markdownFiles = []; noteContent = ''; indexStatus = null; }
       }
       notice = 'Vault detached. The registered Vault and its files were not changed.';
     } catch (cause) {
@@ -216,7 +220,40 @@
     treePath = '.';
     selectedNotePath = '';
     noteContent = '';
-    await Promise.all([loadTree('.'), loadMarkdown()]);
+    await Promise.all([loadTree('.'), loadMarkdown(), loadIndexStatus()]);
+  }
+
+  async function loadIndexStatus() {
+    if (!selectedProjectId || !selectedVaultId) {
+      indexStatus = null;
+      return;
+    }
+    indexLoading = true;
+    try {
+      indexStatus = await getProjectVaultIndexStatus(selectedProjectId, selectedVaultId);
+    } catch (cause) {
+      error = messageOf(cause);
+      indexStatus = null;
+    } finally {
+      indexLoading = false;
+    }
+  }
+
+  async function refreshIndex() {
+    if (!selectedProjectId || !selectedVaultId || !selectedAssociation?.scopes.length) return;
+    busy = true;
+    indexLoading = true;
+    error = '';
+    try {
+      const result = await indexProjectVault(selectedProjectId, selectedVaultId);
+      indexStatus = await getProjectVaultIndexStatus(selectedProjectId, selectedVaultId);
+      notice = `Index refreshed: ${result.added} added, ${result.updated} updated, ${result.unchanged} unchanged, ${result.removed} removed.`;
+    } catch (cause) {
+      error = messageOf(cause);
+    } finally {
+      busy = false;
+      indexLoading = false;
+    }
   }
 
   async function loadTree(path: string) {
@@ -257,8 +294,8 @@
     try {
       const updated = await setProjectVaultScopes(selectedProjectId, selectedVaultId, draftScopes);
       associations = associations.map((item) => item.vaultId === selectedVaultId ? updated : item);
-      await loadMarkdown();
-      notice = draftScopes.length ? 'Project access scopes saved.' : 'All access to this Vault is blocked for the selected Project.';
+      await Promise.all([loadMarkdown(), loadIndexStatus()]);
+      notice = draftScopes.length ? 'Project access scopes saved. The previous index was cleared and must be rebuilt.' : 'All access to this Vault is blocked for the selected Project.';
     } catch (cause) {
       error = messageOf(cause);
     } finally {
@@ -405,6 +442,18 @@
                 </div>
                 <div class="markdown-browser">
                   <div class="scope-heading"><div><span class="panel-kicker">SCOPED FILE BROWSER</span><h3>Permitted Markdown</h3><p>Only files inside the saved allowlist are listed.</p></div><button class="icon-button" aria-label="Refresh Markdown list" disabled={markdownLoading} onclick={() => void loadMarkdown()}><RefreshCw size={14} /></button></div>
+
+                  <div class="index-toolbar">
+                    <div>
+                      {#if indexLoading}<small>Checking or refreshing local index…</small>
+                      {:else if indexStatus?.lastRefreshedAt}<small>{indexStatus.indexedFiles} indexed notes · {formatBytes(indexStatus.indexedBytes)} · Last refresh {new Date(indexStatus.lastRefreshedAt).toLocaleString()}</small>
+                      {:else}<small>Not indexed yet. Indexing runs only when requested.</small>{/if}
+                    </div>
+                    <button class="subtle-button" disabled={busy || indexLoading || !selectedAssociation?.scopes.length || !!selectedProject?.archivedAt} onclick={() => void refreshIndex()}>{indexStatus?.lastRefreshedAt ? 'Refresh index' : 'Build index'}</button>
+                  </div>
+                  {#if indexStatus?.lastRefreshedAt && !indexLoading}
+                    <p class="index-last-result">Last refresh: +{indexStatus.lastAdded} added · {indexStatus.lastUpdated} updated · {indexStatus.lastUnchanged} unchanged · {indexStatus.lastRemoved} removed</p>
+                  {/if}
                   {#if markdownLoading}<div class="tree-empty">Loading permitted notes…</div>{:else if markdownFiles.length === 0}<div class="tree-empty"><FileText size={20} /><strong>No accessible notes</strong><span>Save one or more scopes to grant this Project read access.</span></div>{:else}
                     <div class="markdown-file-list">{#each markdownFiles as file (file.relativePath)}<button class:current={selectedNotePath === file.relativePath} class="markdown-file" onclick={() => void openNote(file)}><FileText size={14} /><span>{file.relativePath}</span><small>{formatBytes(file.size)}</small></button>{/each}</div>
                   {/if}
@@ -417,7 +466,7 @@
       {/if}
     </div>
 
-    <div class="knowledge-footnote"><ShieldCheck size={15} /><span>Browsing and reading are checked against the saved Project allowlist by the backend. Notes are displayed as plain text; no indexing, embeddings, or AI retrieval runs in this milestone.</span></div>
+    <div class="knowledge-footnote"><ShieldCheck size={15} /><span>Indexing is manual, local, and limited to saved Project scopes. The index is rebuildable derived data; source Markdown files are never modified or sent to an AI provider by this action.</span></div>
   {/if}
 </section>
 
@@ -500,6 +549,10 @@
   .scope-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:9px; }
   .scope-chips span { padding:4px 6px; border:1px solid #354437; border-radius:5px; color:#b7c99f; background:#18221b; font:8px var(--mono); }
   .scope-denied { display:flex; align-items:center; gap:6px; margin:9px 0 0; color:#d4b78c; font-size:9px; }
+  .index-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; padding:8px; border:1px solid #2c3a31; border-radius:7px; background:#151e19; }
+  .index-toolbar small { color:#91a092; font-size:8px; line-height:1.5; }
+  .index-toolbar .subtle-button { flex:0 0 auto; height:28px; font-size:8px; }
+  .index-last-result { margin:7px 0 0; color:#809080; font-size:8px; line-height:1.5; }
   .markdown-file-list { max-height:240px; overflow:auto; margin-top:10px; }
   .markdown-file { display:flex; align-items:center; gap:7px; width:100%; min-height:32px; padding:6px 7px; border:0; border-radius:5px; color:#b7c4b8; background:transparent; text-align:left; cursor:pointer; }
   .markdown-file:hover, .markdown-file.current { background:#202c24; color:#e0eadb; }
