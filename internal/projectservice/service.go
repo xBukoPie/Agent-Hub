@@ -95,17 +95,40 @@ func (s *Service) GetProjectAssociations(projectID string) (projectstore.Associa
 }
 
 func (s *Service) AddConversationToProject(projectID, conversationID string) error {
-	project, err := s.store.Get(projectID)
-	if err != nil { return err }
-	if project.ArchivedAt != nil { return errors.New("restore the project before adding a conversation") }
-	exists, err := s.conversations.Exists(conversationID)
-	if err != nil { return err }
-	if !exists { return errors.New("conversation does not exist") }
-	return s.store.AddConversation(projectID, conversationID)
+	return s.SetConversationProjectContext(projectID, conversationID)
 }
 
 func (s *Service) RemoveConversationFromProject(projectID, conversationID string) error {
+	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }
 	return s.store.RemoveConversation(projectID, conversationID)
+}
+
+// SetConversationProjectContext selects one active Project for a conversation.
+// It also creates the Project's conversation association without removing any
+// other existing Project associations.
+func (s *Service) SetConversationProjectContext(projectID, conversationID string) error {
+	projectID = strings.TrimSpace(projectID)
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" { return errors.New("conversation ID is required") }
+	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }
+	exists, err := s.conversations.Exists(conversationID)
+	if err != nil { return err }
+	if !exists { return errors.New("conversation does not exist") }
+	if projectID != "" {
+		project, err := s.store.Get(projectID)
+		if err != nil { return err }
+		if project.ArchivedAt != nil { return errors.New("restore the project before selecting it as Chat context") }
+	}
+	return s.store.SetConversationProjectContext(projectID, conversationID)
+}
+
+func (s *Service) GetConversationProjectContext(conversationID string) (string, error) {
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" { return "", errors.New("conversation ID is required") }
+	exists, err := s.conversations.Exists(conversationID)
+	if err != nil { return "", err }
+	if !exists { return "", errors.New("conversation does not exist") }
+	return s.store.ConversationProjectContext(conversationID)
 }
 
 func (s *Service) AddMediaAssetToProject(projectID, assetID string) error {
