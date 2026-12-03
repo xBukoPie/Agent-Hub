@@ -1082,6 +1082,14 @@ export async function removeConversationFromProject(projectId: string, conversat
   await Call.ByName(`${projectService}.RemoveConversationFromProject`, projectId, conversationId);
 }
 
+export async function setConversationProjectContext(projectId: string, conversationId: string): Promise<void> {
+  await Call.ByName(`${projectService}.SetConversationProjectContext`, projectId, conversationId);
+}
+
+export async function getConversationProjectContext(conversationId: string): Promise<string> {
+  return await Call.ByName(`${projectService}.GetConversationProjectContext`, conversationId) as string;
+}
+
 export async function addMediaAssetToProject(projectId: string, assetId: string): Promise<void> {
   await Call.ByName(`${projectService}.AddMediaAssetToProject`, projectId, assetId);
 }
