@@ -148,7 +148,7 @@ func canonicalDirectory(path string) (string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" { return "", ErrInvalidRoot }
 	absolute, err := filepath.Abs(path)
-	if err != nil { return "", fmt.Errorf("%w: %v", ErrInvalidRoot, err) }
+	if err != nil { return "", fmt.Errorf("%w: %w", ErrInvalidRoot, err) }
 	canonical, err := filepath.EvalSymlinks(absolute)
 	if err != nil { return "", fmt.Errorf("%w: %v", ErrInvalidRoot, err) }
 	info, err := os.Stat(canonical)
