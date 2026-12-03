@@ -268,6 +268,14 @@
 
   async function loadMarkdown() {
     if (!selectedProjectId || !selectedVaultId) return;
+    const currentAssociation = associations.find((item) => item.vaultId === selectedVaultId);
+    if (!currentAssociation || currentAssociation.scopes.length === 0) {
+      markdownFiles = [];
+      selectedNotePath = '';
+      noteContent = '';
+      markdownLoading = false;
+      return;
+    }
     markdownLoading = true;
     try {
       markdownFiles = await listProjectMarkdown(selectedProjectId, selectedVaultId);
@@ -354,7 +362,7 @@
         <div class="knowledge-empty"><strong>No active Projects</strong><p>Create or restore a Project before assigning Vault access.</p></div>
       {:else}
         <div class="knowledge-toolbar">
-          <label class="knowledge-field">PROJECT<select bind:value={selectedProjectId} onchange={() => void handleProjectChange()}>{#each projects as project}<option value={project.id}>{project.name}{project.archivedAt ? ' · Archived' : ''}</option>{/each}</select></label>
+          <label class="knowledge-field">PROJECT<select value={selectedProjectId} onchange={(event) => { selectedProjectId = (event.currentTarget as HTMLSelectElement).value; void handleProjectChange(); }}>{#each projects as project}<option value={project.id}>{project.name}{project.archivedAt ? ' · Archived' : ''}</option>{/each}</select></label>
           <label class="knowledge-field">ADD VAULT<select bind:value={attachVaultId}><option value="">Choose registered Vault</option>{#each availableVaults as vault}<option value={vault.id}>{vault.name}</option>{/each}</select></label>
           <button class="primary-action" disabled={busy || !attachVaultId || !!selectedProject?.archivedAt} onclick={() => void attachVault()}><Plus size={14} /> Link Vault</button>
         </div>
