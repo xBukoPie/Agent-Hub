@@ -192,3 +192,27 @@ func TestRunTaskAutoSelectsTextModelAndPinsApprovalRetry(t *testing.T) {
 		t.Fatalf("unexpected approved task result: %#v calls=%d", second, calls)
 	}
 }
+
+
+func TestRunTaskContextHonorsCancellationBeforePreparingSkills(t *testing.T) {
+	skillSource := &fakeSkills{}
+	providerCalled := false
+	service := New(skillSource, func(context.Context, string, string, []modelgateway.Message, bool, func(string)) providerservice.ChatGenerationResult {
+		providerCalled = true
+		return providerservice.ChatGenerationResult{Status:"generated", Text:"unexpected"}
+	}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	result, err := service.RunTaskContext(ctx, validInput())
+	if err != nil { t.Fatal(err) }
+	if result.Status != "cancelled" {
+		t.Fatalf("task status = %q, want cancelled", result.Status)
+	}
+	if skillSource.calls != 0 {
+		t.Fatalf("skills were prepared after cancellation: %d calls", skillSource.calls)
+	}
+	if providerCalled {
+		t.Fatal("provider was called after cancellation")
+	}
+}
