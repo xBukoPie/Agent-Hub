@@ -82,7 +82,7 @@ func (s *ExecutionService) StartWorkflowRun(workflowID string)(Run,error){
 	for _,step:=range definition.Steps{if _,err:=s.profiles.Get(step.AgentID);err!=nil{return Run{},fmt.Errorf("workflow step %q references unavailable Agent profile %q: %w",step.ID,step.AgentID,err)}}
 	id,err:=newWorkflowRunID();if err!=nil{return Run{},err}
 	now:=time.Now().UTC()
-	run:=Run{ID:id,WorkflowID:definition.ID,WorkflowName:definition.Name,Steps:append([]Step(nil),definition.Steps...),Status:"queued",Message:"Workflow queued for manual execution.",CreatedAt:now,UpdatedAt:now,Nodes:make([]RunStep,len(definition.Steps))}
+	run:=Run{ID:id,WorkflowID:definition.ID,WorkflowName:definition.Name,Steps:append([]Step(nil),definition.Steps...),Status:"queued",Message:"Workflow queued for execution.",CreatedAt:now,UpdatedAt:now,Nodes:make([]RunStep,len(definition.Steps))}
 	for i,step:=range definition.Steps{run.Nodes[i]=RunStep{StepID:step.ID,Title:step.Title,AgentID:step.AgentID,Status:"pending"}}
 	if err:=s.runs.Save(run);err!=nil{return Run{},err}
 	if err:=s.launch(run.ID,false);err!=nil{
@@ -177,7 +177,6 @@ func (s *ExecutionService) launch(runID string,approveProvider bool)error{
 	s.mu.Lock();defer s.mu.Unlock()
 	if s.closed{return errors.New("workflow service is shutting down")}
 	if s.running[runID]{return errors.New("workflow run is already active")}
-	for activeID:=range s.running{if activeID!=runID{return errors.New("another workflow run is already active")}}
 	items,err:=s.runs.List(MaxStoredRuns);if err!=nil{return err}
 	for _,run:=range items{if run.ID!=runID&&activeWorkflowRunStatus(run.Status){return errors.New("another workflow run is active or waiting for approval")}}
 	ctx,cancel:=context.WithCancel(context.Background())

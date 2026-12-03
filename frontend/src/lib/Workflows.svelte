@@ -178,6 +178,14 @@
     }
   }
 
+  function formatScheduleNextRun(schedule: WorkflowSchedule) {
+    try {
+      return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: schedule.timeZone }).format(new Date(schedule.nextRunAt));
+    } catch {
+      return formatRunTime(schedule.nextRunAt);
+    }
+  }
+
   function formatScheduleRecurrence(schedule: WorkflowSchedule) {
     if (schedule.frequency === 'daily') return 'Daily';
     return 'Weekly · ' + weekdayOptions.filter(day => (schedule.weekdays ?? []).includes(day.value)).map(day => day.label).join(', ');
@@ -576,7 +584,7 @@
             <div class="workflow-schedule-main">
               <strong>{workflows.find(item => item.id === schedule.workflowId)?.name ?? schedule.workflowId}</strong>
               <span>{formatScheduleRecurrence(schedule)} at {schedule.localTime}</span>
-              <small>{schedule.timeZone} · Next: {formatRunTime(schedule.nextRunAt)}</small>
+              <small>{schedule.timeZone} · Next: {formatScheduleNextRun(schedule)}</small>
               {#if schedule.lastOutcome}<small>Last outcome: {schedule.lastOutcome.replaceAll('_', ' ')}</small>{/if}
               {#if schedule.lastMessage}<small>{schedule.lastMessage}</small>{/if}
             </div>

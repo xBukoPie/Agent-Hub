@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/xBukoPie/Agent-Hub/internal/agentruntime"
@@ -23,10 +24,17 @@ type Service struct {
 	store *Store
 	profiles ProfileRepository
 	schedules ScheduleReferenceChecker
+	lifecycleMu *sync.Mutex
 }
 
 func NewService(store *Store, profiles ProfileRepository) *Service {
 	return &Service{store: store, profiles: profiles}
+}
+
+func (s *Service) SetLifecycleMutex(mu *sync.Mutex) {
+	if s != nil {
+		s.lifecycleMu = mu
+	}
 }
 
 func (s *Service) SetScheduleReferenceChecker(checker ScheduleReferenceChecker) {
@@ -74,6 +82,10 @@ func (s *Service) SaveWorkflow(definition Definition) (Definition, error) {
 func (s *Service) DeleteWorkflow(id string) error {
 	if s == nil || s.store == nil {
 		return errors.New("workflow service is unavailable")
+	}
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
 	}
 	if s.schedules != nil {
 		hasSchedules, err := s.schedules.HasWorkflowSchedules(strings.TrimSpace(id))

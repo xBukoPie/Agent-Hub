@@ -267,6 +267,8 @@ func main() {
 		os.Exit(1)
 	}
 	workflowService := workflows.NewService(workflowStore, profileStore)
+	workflowLifecycleMu := &sync.Mutex{}
+	workflowService.SetLifecycleMutex(workflowLifecycleMu)
 	workflowService.SetScheduleReferenceChecker(workflowScheduleStore)
 	runtimeSettings, err := workflowScheduleStore.GetSettings()
 	if err != nil {
@@ -309,6 +311,10 @@ func main() {
 	swarmService := swarm.NewService(swarmDefinitionStore, swarmRunStore, profileStore, agentProfileTaskService, taskHistoryStore, swarmPlanGenerator)
 	workflowExecutionService := workflows.NewExecutionService(workflowStore, workflowRunStore, profileStore, agentProfileTaskService, taskHistoryStore)
 	workflowSchedulerService := workflows.NewSchedulerService(workflowScheduleStore, workflowStore, workflowExecutionService)
+	workflowSchedulerService.SetLifecycleMutex(workflowLifecycleMu)
+	workflowSchedulerService.SetErrorHandler(func(err error) {
+		logger.Error("workflow scheduler error", "error", err)
+	})
 	swarmService.SetProjectReferenceCleaner(projectService)
 	projectService.SetExecutionReferenceValidators(
 		func(taskID string) error { _, err := taskHistoryStore.Get(taskID); return err },

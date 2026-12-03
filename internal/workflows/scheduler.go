@@ -30,10 +30,26 @@ type SchedulerService struct {
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 	onModeChanged func(string)
+	onError func(error)
+	lifecycleMu *sync.Mutex
 }
 
 func NewSchedulerService(store *ScheduleStore, definitions *Store, runner ScheduledWorkflowRunner) *SchedulerService {
 	return &SchedulerService{store: store, definitions: definitions, runner: runner}
+}
+
+func (s *SchedulerService) SetLifecycleMutex(mu *sync.Mutex) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.lifecycleMu = mu
+	s.mu.Unlock()
+}
+
+func (s *SchedulerService) SetErrorHandler(callback func(error)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.onError = callback
+	s.mu.Unlock()
 }
 
 func (s *SchedulerService) SetRuntimeModeChanged(callback func(string)) {
@@ -45,7 +61,7 @@ func (s *SchedulerService) SetRuntimeModeChanged(callback func(string)) {
 	s.mu.Unlock()
 }
 
-func (s *SchedulerService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+func (s *SchedulerService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	if s == nil || s.store == nil || s.definitions == nil || s.runner == nil {
 		return errors.New("workflow scheduler dependencies are unavailable")
 	}
@@ -57,11 +73,12 @@ func (s *SchedulerService) ServiceStartup(_ context.Context, _ application.Servi
 		s.mu.Unlock()
 		return nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	if ctx == nil { ctx = context.Background() }
+	workerCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 	s.wg.Add(1)
 	s.mu.Unlock()
-	go s.loop(ctx)
+	go s.loop(workerCtx)
 	return nil
 }
 
@@ -89,7 +106,12 @@ func (s *SchedulerService) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			_ = s.processDue(now)
+			if err := s.processDue(now); err != nil {
+				s.mu.Lock()
+				handler := s.onError
+				s.mu.Unlock()
+				if handler != nil { handler(err) }
+			}
 		}
 	}
 }
@@ -104,6 +126,10 @@ func (s *SchedulerService) ListWorkflowSchedules() ([]WorkflowSchedule, error) {
 func (s *SchedulerService) SaveWorkflowSchedule(schedule WorkflowSchedule) (WorkflowSchedule, error) {
 	if s == nil || s.store == nil || s.definitions == nil {
 		return WorkflowSchedule{}, errors.New("workflow scheduler is unavailable")
+	}
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
 	}
 	if err := schedule.Validate(); err != nil {
 		return WorkflowSchedule{}, err
@@ -134,6 +160,10 @@ func (s *SchedulerService) SetWorkflowScheduleEnabled(id string, enabled bool) (
 	if s == nil || s.store == nil {
 		return WorkflowSchedule{}, errors.New("workflow scheduler is unavailable")
 	}
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
+	}
 	schedule, err := s.store.Get(id)
 	if err != nil {
 		return WorkflowSchedule{}, err
@@ -154,6 +184,10 @@ func (s *SchedulerService) SetWorkflowScheduleEnabled(id string, enabled bool) (
 func (s *SchedulerService) DeleteWorkflowSchedule(id string) error {
 	if s == nil || s.store == nil {
 		return errors.New("workflow scheduler is unavailable")
+	}
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
 	}
 	return s.store.Delete(id)
 }
@@ -182,6 +216,10 @@ func (s *SchedulerService) UpdateWorkflowAutomationSettings(settings WorkflowAut
 }
 
 func (s *SchedulerService) advanceMissedSchedules(now time.Time) error {
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
+	}
 	items, err := s.store.List()
 	if err != nil {
 		return err
@@ -226,6 +264,10 @@ func (s *SchedulerService) processDue(now time.Time) error {
 	}
 	s.processMu.Lock()
 	defer s.processMu.Unlock()
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
+	}
 	items, err := s.store.List()
 	if err != nil {
 		return err
