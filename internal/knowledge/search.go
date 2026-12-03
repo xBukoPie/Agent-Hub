@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-	"time"
 )
 
 var (
@@ -28,21 +27,21 @@ const (
 )
 
 type KnowledgeSearchResult struct {
-	ProjectID string \`json:"projectId"\`
-	VaultID string \`json:"vaultId"\`
-	VaultName string \`json:"vaultName"\`
-	RelativePath string \`json:"relativePath"\`
-	Heading string \`json:"heading"\`
-	StartLine int \`json:"startLine"\`
-	EndLine int \`json:"endLine"\`
-	Excerpt string \`json:"excerpt"\`
+	ProjectID string `json:"projectId"`
+	VaultID string `json:"vaultId"`
+	VaultName string `json:"vaultName"`
+	RelativePath string `json:"relativePath"`
+	Heading string `json:"heading"`
+	StartLine int `json:"startLine"`
+	EndLine int `json:"endLine"`
+	Excerpt string `json:"excerpt"`
 }
 
 type KnowledgeSearchResponse struct {
-	Query string \`json:"query"\`
-	Results []KnowledgeSearchResult \`json:"results"\`
-	StaleEntries int \`json:"staleEntries"\`
-	RefreshedAt time.Time \`json:"searchedAt"\`
+	Query string `json:"query"`
+	Results []KnowledgeSearchResult `json:"results"`
+	StaleEntries int `json:"staleEntries"`
+	SearchedAt time.Time `json:"searchedAt"`
 }
 
 type knowledgeSearchCandidate struct {
@@ -96,11 +95,11 @@ func (s *Service) SearchProjectKnowledge(projectID, query string, limit int) (Kn
 			continue
 		}
 		rows, err := s.associations.db.Query(
-			\`SELECT f.relative_path,f.content_hash,f.schema_version,c.heading,c.start_line,c.end_line,c.content
+			`SELECT f.relative_path,f.content_hash,f.schema_version,c.heading,c.start_line,c.end_line,c.content
 			 FROM knowledge_index_files f
 			 JOIN knowledge_index_chunks c
 			   ON c.project_id=f.project_id AND c.vault_id=f.vault_id AND c.relative_path=f.relative_path
-			 WHERE f.project_id=? AND f.vault_id=? AND f.status='indexed'\`,
+			 WHERE f.project_id=? AND f.vault_id=? AND f.status='indexed'`,
 			projectID, association.VaultID)
 		if err != nil {
 			return KnowledgeSearchResponse{}, fmt.Errorf("read local Knowledge index: %w", err)
@@ -153,7 +152,7 @@ func (s *Service) SearchProjectKnowledge(projectID, query string, limit int) (Kn
 		Query: strings.TrimSpace(query),
 		Results: make([]KnowledgeSearchResult, 0, limit),
 		StaleEntries: staleEntries,
-		RefreshedAt: time.Now().UTC(),
+		SearchedAt: time.Now().UTC(),
 	}
 	var excerptBytes int
 	for _, candidate := range candidates {
@@ -198,8 +197,8 @@ func (s *Service) SearchProjectKnowledge(projectID, query string, limit int) (Kn
 			VaultName: candidate.vaultName,
 			RelativePath: candidate.path,
 			Heading: candidate.heading,
-			StartLine: candidate.startLine,
-			EndLine: candidate.endLine,
+			StartLine: startLine,
+			EndLine: endLine,
 			Excerpt: excerpt,
 		})
 	}
@@ -250,40 +249,36 @@ func scoreSearchContent(content, heading string, terms []string) int {
 	return score
 }
 
-func makeSearchExcerpt(content string, terms []string) string {
+func makeSearchExcerpt(content string, terms []string) (string, int, int) {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	matchLine := -1
-	for i, line := range lines {
-		lower := strings.ToLower(line)
-		matches := true
+	bestStart, bestEnd, bestMatches := -1, -1, 0
+	for i := range lines {
+		start := i - 1
+		if start < 0 { start = 0 }
+		end := i + 2
+		if end > len(lines) { end = len(lines) }
+		window := strings.ToLower(strings.Join(lines[start:end], "\n"))
+		matches := 0
 		for _, term := range terms {
-			if !strings.Contains(lower, term) {
-				matches = false
-				break
-			}
+			if strings.Contains(window, term) { matches++ }
 		}
-		if matches {
-			matchLine = i
+		if matches == len(terms) {
+			bestStart, bestEnd = start, end
 			break
 		}
+		if matches > bestMatches {
+			bestStart, bestEnd, bestMatches = start, end, matches
+		}
 	}
-	if matchLine < 0 {
-		return ""
+	if bestStart < 0 || bestMatches == 0 {
+		return "", 0, 0
 	}
-	start := matchLine - 1
-	if start < 0 {
-		start = 0
-	}
-	end := matchLine + 2
-	if end > len(lines) {
-		end = len(lines)
-	}
-	excerpt := strings.TrimSpace(strings.Join(lines[start:end], "\n"))
+	excerpt := strings.TrimSpace(strings.Join(lines[bestStart:bestEnd], "\n"))
 	if utf8.RuneCountInString(excerpt) > MaxKnowledgeExcerptRunes {
 		runes := []rune(excerpt)
 		excerpt = "…" + string(runes[:MaxKnowledgeExcerptRunes-1])
 	}
-	return excerpt
+	return excerpt, bestStart + 1, bestEnd
 }
 
 func truncateUTF8(value string, maxBytes int) string {
