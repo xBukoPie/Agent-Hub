@@ -54,8 +54,9 @@ jobs:
           $nsisPath = Join-Path $programFilesX86 'NSIS'
           if (Test-Path (Join-Path $nsisPath 'makensis.exe')) {
             Add-Content -Path $env:GITHUB_PATH -Value $nsisPath
+            $env:PATH = "$nsisPath;$env:PATH"
           }
-          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue))
             throw 'NSIS installation completed, but makensis.exe was not found.'
           }
 

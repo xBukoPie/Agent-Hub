@@ -26,6 +26,8 @@ tasks:
     summary: Creates a Windows NSIS installer
     cmds:
       - task: create:nsis:installer
+        vars:
+          INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "user"}}'
     vars:
       INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "user"}}'
 
