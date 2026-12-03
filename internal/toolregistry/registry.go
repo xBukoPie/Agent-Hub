@@ -41,6 +41,7 @@ type registeredTool struct {
 	definition Definition
 	validate   func(json.RawMessage) error
 	execute    func(context.Context, json.RawMessage) (json.RawMessage, error)
+	dynamic    bool
 }
 
 type Registry struct {
@@ -127,6 +128,52 @@ func Register[I any, O any](
 		return fmt.Errorf("tool %q is already registered", definition.ID)
 	}
 	registry.tools[definition.ID] = entry
+	return nil
+
+}
+
+// RegisterDynamic registers an externally supplied tool behind a caller-provided
+// validator. Dynamic handlers still pass through the same execution service,
+// permission checks, budget reservations, approval gates, and audit trail.
+func RegisterDynamic(
+	registry *Registry,
+	definition Definition,
+	validate func(json.RawMessage) error,
+	handler func(context.Context, json.RawMessage) (json.RawMessage, error),
+) error {
+	if registry == nil { return errors.New("tool registry is unavailable") }
+	if validate == nil || handler == nil { return errors.New("dynamic tool validator and handler are required") }
+	if err := definition.Validate(); err != nil { return err }
+	entry := registeredTool{
+		definition: cloneDefinition(definition),
+		validate: validate,
+		dynamic: true,
+		execute: func(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
+			if err := validate(input); err != nil { return nil, fmt.Errorf("validate dynamic tool input: %w", err) }
+			output, err := handler(ctx, input)
+			if err != nil { return nil, err }
+			if len(output) == 0 || len(output) > maxToolOutputBytes || !json.Valid(output) {
+				return nil, fmt.Errorf("dynamic tool output must be valid JSON and not exceed %d bytes", maxToolOutputBytes)
+			}
+			return append(json.RawMessage(nil), output...), nil
+		},
+	}
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	if _, exists := registry.tools[definition.ID]; exists { return fmt.Errorf("tool %q is already registered", definition.ID) }
+	registry.tools[definition.ID] = entry
+	return nil
+}
+
+// UnregisterDynamic removes only tools registered through RegisterDynamic.
+func (r *Registry) UnregisterDynamic(toolID string) error {
+	if r == nil { return errors.New("tool registry is unavailable") }
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	tool, exists := r.tools[toolID]
+	if !exists { return nil }
+	if !tool.dynamic { return fmt.Errorf("tool %q is not a dynamic tool", toolID) }
+	delete(r.tools, toolID)
 	return nil
 }
 

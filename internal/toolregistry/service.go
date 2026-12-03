@@ -93,6 +93,28 @@ func (s *Service) ListTools() []Definition {
 	return s.registry.Definitions()
 }
 
+
+func (s *Service) RegisterDynamicTool(definition Definition, validate func(json.RawMessage) error, handler func(context.Context, json.RawMessage) (json.RawMessage, error)) error {
+	if s == nil || s.registry == nil { return errors.New("tool authorization service is unavailable") }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed { return errors.New("tool authorization service is shutting down") }
+	return RegisterDynamic(s.registry, definition, validate, handler)
+}
+
+// UnregisterDynamicTool removes a remote tool and cancels its active calls.
+func (s *Service) UnregisterDynamicTool(toolID string) error {
+	if s == nil || s.registry == nil { return errors.New("tool authorization service is unavailable") }
+	if !strings.HasPrefix(toolID, "mcp.") { return errors.New("only namespaced MCP tools can be removed dynamically") }
+	s.mu.Lock()
+	for _, job := range s.jobs {
+		if !job.finished && job.tool.definition.ID == toolID && job.cancel != nil { job.cancel() }
+	}
+	err := s.registry.UnregisterDynamic(toolID)
+	s.mu.Unlock()
+	return err
+}
+
 func (s *Service) GetAgentToolPermissions(agentID string) ([]string, error) {
 	if s == nil || s.permissions == nil {
 		return nil, errors.New("tool permission service is unavailable")

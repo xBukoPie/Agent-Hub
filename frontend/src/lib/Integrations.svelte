@@ -131,7 +131,7 @@
 
   <div class="integration-intro">
     <ShieldCheck size={18} />
-    <div><strong>Connections do not grant agent permissions</strong><p>Saving a server does not launch it. Connecting only discovers metadata; tools are not callable by agents until individual authorization is implemented and granted.</p></div>
+    <div><strong>Connections do not grant agent permissions</strong><p>Saving a server does not launch it. Connecting only discovers metadata; tools remain unavailable to an agent until you grant that exact tool in its Agent permissions. External calls require user approval.</p></div>
   </div>
 
   {#if error}<p class="integration-error" role="alert">{error}</p>{/if}
@@ -183,7 +183,7 @@
               {#if server.tools.length}
                 <h3>Tools · {server.tools.length}</h3>
                 {#each server.tools as tool}
-                  <div class="integration-capability"><strong>{tool.title || tool.name}</strong><small>{tool.name} · {tool.id}</small><p>{tool.description || 'No description provided.'}</p><code>{JSON.stringify(tool.inputSchema)}</code><em>Metadata only · not executable</em></div>
+                  <div class="integration-capability"><strong>{tool.title || tool.name}</strong><small>{tool.name} · {tool.id}</small><p>{tool.description || 'No description provided.'}</p><code>{JSON.stringify(tool.inputSchema)}</code><em>{tool.registered ? "Authorization bridge ready · grant this tool to an agent before use" : tool.registrationError ? "Not registered: " + tool.registrationError : "Metadata only · not executable"}</em></div>
                 {/each}
               {/if}
               {#if server.resources.length}

@@ -1275,6 +1275,8 @@ export type MCPToolInfo = {
   title?: string;
   description?: string;
   inputSchema: Record<string, unknown>;
+  registered: boolean;
+  registrationError?: string;
   readOnlyHint?: boolean;
   destructiveHint?: boolean;
 };

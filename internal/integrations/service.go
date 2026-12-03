@@ -1,6 +1,7 @@
 package integrations
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,8 +18,10 @@ import (
 	"unicode/utf8"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
 )
 
 const (
@@ -37,6 +40,7 @@ type session interface {
 	ListTools(context.Context, *mcp.ListToolsParams) (*mcp.ListToolsResult, error)
 	ListResources(context.Context, *mcp.ListResourcesParams) (*mcp.ListResourcesResult, error)
 	ListPrompts(context.Context, *mcp.ListPromptsParams) (*mcp.ListPromptsResult, error)
+	CallTool(context.Context, *mcp.CallToolParams) (*mcp.CallToolResult, error)
 }
 
 type connector interface {
@@ -114,11 +118,13 @@ type runtimeState struct {
 	prompts []MCPPromptInfo
 	connecting bool
 	connectCancel context.CancelFunc
+	registeredTools map[string]struct{}
 }
 
 type Service struct {
 	store *Store
 	connector connector
+	toolAuthorization *toolregistry.Service
 	mu sync.Mutex
 	runtimes map[string]*runtimeState
 	closed bool
@@ -142,11 +148,14 @@ func (s *Service) ServiceShutdown() error {
 	s.mu.Lock()
 	s.closed=true
 	var active []session
-	for _,state:=range s.runtimes {
+	var serverIDs []string
+	for id,state:=range s.runtimes {
+		serverIDs=append(serverIDs,id)
 		if state.connectCancel!=nil { state.connectCancel() }
 		if state.session!=nil { active=append(active,state.session); state.session=nil; state.status="disconnected" }
 	}
 	s.mu.Unlock()
+	for _,id:=range serverIDs { s.unregisterAllTools(id) }
 	var wg sync.WaitGroup
 	errs:=make(chan error,len(active))
 	for _,item:=range active { wg.Add(1); go func(item session){ defer wg.Done(); if err:=item.Close(); err!=nil { errs<-err } }(item) }
@@ -157,6 +166,8 @@ func (s *Service) ServiceShutdown() error {
 	for err:=range errs { combined=errors.Join(combined,err) }
 	return combined
 }
+
+func (s *Service) SetToolAuthorizationService(service *toolregistry.Service) { s.mu.Lock(); s.toolAuthorization=service; s.mu.Unlock() }
 
 func (s *Service) SetEventEmitter(emit func(string,any)) { s.mu.Lock(); s.emit=emit; s.mu.Unlock() }
 
@@ -226,11 +237,12 @@ func (s *Service) ConnectMCPServer(id string) (MCPServerView,error) {
 		s.publish(id)
 		return s.view(config),errors.New("MCP server connected, but capability discovery failed")
 	}
+	tools=s.syncDynamicTools(id,connected,tools)
 	info:=connected.InitializeResult()
 	now:=time.Now().UTC()
 	s.mu.Lock()
 	state=s.runtimeLocked(id)
-	if s.closed { state.connecting=false; state.connectCancel=nil; s.mu.Unlock(); _=connected.Close(); return MCPServerView{},errors.New("integration service shut down during connection") }
+	if s.closed { state.connecting=false; state.connectCancel=nil; s.mu.Unlock(); s.unregisterAllTools(id); _=connected.Close(); return MCPServerView{},errors.New("integration service shut down during connection") }
 	state.session=connected; state.connecting=false; state.connectCancel=nil; state.status="connected"
 	state.tools=tools; state.resources=resources; state.prompts=prompts; state.lastConnectedAt=&now; state.lastError=""
 	if info!=nil {
@@ -251,9 +263,10 @@ func (s *Service) DisconnectMCPServer(id string) error {
 	state:=s.runtimeLocked(id)
 	if state.connecting { s.mu.Unlock(); return errors.New("MCP server is still connecting") }
 	active:=state.session
-	if active==nil { state.status="disconnected"; s.mu.Unlock(); s.publish(id); return nil }
+	if active==nil { state.status="disconnected"; s.mu.Unlock(); s.unregisterAllTools(id); s.publish(id); return nil }
 	state.status="disconnecting"
 	s.mu.Unlock()
+	s.unregisterAllTools(id)
 	err:=active.Close()
 	s.mu.Lock()
 	state=s.runtimeLocked(id)
@@ -269,6 +282,7 @@ func (s *Service) RefreshMCPServer(id string) (MCPServerView,error) {
 	config,ok:=s.store.Get(id); if !ok { return MCPServerView{},errors.New("MCP server was not found") }
 	s.mu.Lock(); state:=s.runtimeLocked(id); active:=state.session; s.mu.Unlock()
 	if active==nil { return s.view(config),errors.New("connect the MCP server before refreshing its capabilities") }
+	if !s.sessionIsCurrent(id,active) { return s.view(config),errors.New("MCP server disconnected before capability refresh") }
 	ctx,cancel:=context.WithTimeout(context.Background(),discoveryTimeout); defer cancel()
 	tools,resources,prompts,err:=discover(ctx,active,id)
 	if err!=nil {
@@ -276,6 +290,8 @@ func (s *Service) RefreshMCPServer(id string) (MCPServerView,error) {
 		if emit!=nil { emit("integrations:mcp:updated",view) }
 		return view,errors.New("MCP capability refresh failed")
 	}
+	if !s.sessionIsCurrent(id,active) { return s.view(config),errors.New("MCP server disconnected during capability refresh") }
+	tools=s.syncDynamicTools(id,active,tools)
 	s.mu.Lock(); state=s.runtimeLocked(id)
 	if state.session!=active { s.mu.Unlock(); return MCPServerView{},errors.New("MCP server disconnected during capability refresh") }
 	state.tools=tools; state.resources=resources; state.prompts=prompts; state.lastError=""
@@ -289,19 +305,21 @@ func (s *Service) monitor(id string, active session) {
 	s.mu.Lock()
 	if _,exists:=s.store.Get(id); !exists { s.mu.Unlock(); return }
 	state:=s.runtimeLocked(id)
+	unexpected:=false
 	if state.session==active {
 		state.session=nil
-		if state.status=="disconnecting" { state.status="disconnected" } else if err!=nil { state.status="error"; state.lastError="Server process ended: "+safeError(err) } else { state.status="disconnected" }
+		if state.status=="disconnecting" { state.status="disconnected" } else if err!=nil { state.status="error"; state.lastError="Server process ended: "+safeError(err); unexpected=true } else { state.status="disconnected"; unexpected=true }
 	}
 	config,_:=s.store.Get(id)
 	view:=s.viewLocked(config,state); emit:=s.emit
 	s.mu.Unlock()
+	if unexpected { s.unregisterAllTools(id) }
 	if emit!=nil { emit("integrations:mcp:updated",view) }
 }
 
 func (s *Service) runtimeLocked(id string) *runtimeState {
 	state:=s.runtimes[id]
-	if state==nil { state=&runtimeState{status:"configured",tools:[]MCPToolInfo{},resources:[]MCPResourceInfo{},prompts:[]MCPPromptInfo{}}; s.runtimes[id]=state }
+	if state==nil { state=&runtimeState{status:"configured",tools:[]MCPToolInfo{},resources:[]MCPResourceInfo{},prompts:[]MCPPromptInfo{},registeredTools:make(map[string]struct{})}; s.runtimes[id]=state }
 	return state
 }
 
@@ -322,6 +340,98 @@ func (s *Service) publish(id string) {
 	if emit!=nil { emit("integrations:mcp:updated",view) }
 }
 
+
+func (s *Service) syncDynamicTools(serverID string, active session, tools []MCPToolInfo) []MCPToolInfo {
+	s.mu.Lock()
+	state:=s.runtimeLocked(serverID)
+	old:=make(map[string]struct{},len(state.registeredTools))
+	for id:=range state.registeredTools { old[id]=struct{}{} }
+	authorization:=s.toolAuthorization
+	s.mu.Unlock()
+	next:=make(map[string]struct{})
+	out:=append([]MCPToolInfo(nil),tools...)
+	if authorization!=nil {
+		for i:=range out {
+			item:=&out[i]
+			if _,ok:=old[item.ID]; ok { item.Registered=true; next[item.ID]=struct{}{}; continue }
+			validator,err:=compileJSONSchemaValidator(item.InputSchema)
+			if err!=nil { item.RegistrationError=safeError(err); continue }
+			name:=item.Title
+			if name=="" { name=item.Name }
+			description:=item.Description
+			if description=="" { description="External MCP tool "+item.Name }
+			definition:=toolregistry.Definition{
+				ID:item.ID, Name:truncate(name,120), Description:truncate(description,4096),
+				InputSchema:append(json.RawMessage(nil),item.InputSchema...), Risk:toolregistry.RiskWrite,
+				ExternalService:true, ExternalData:true, RequiresApproval:true, TimeoutMillis:60000,
+			}
+			remoteName:=item.Name
+			handler:=func(ctx context.Context,input json.RawMessage)(json.RawMessage,error){
+				if !s.sessionIsCurrent(serverID,active) { return nil,errors.New("MCP server is no longer connected") }
+				var arguments map[string]any
+				decoder:=json.NewDecoder(bytes.NewReader(input)); decoder.UseNumber()
+				if err:=decoder.Decode(&arguments); err!=nil { return nil,errors.New("MCP tool arguments are not a valid JSON object") }
+				var trailing any
+				if err:=decoder.Decode(&trailing); !errors.Is(err,io.EOF) { return nil,errors.New("MCP tool arguments contain trailing JSON data") }
+				if arguments==nil { return nil,errors.New("MCP tool arguments must be a JSON object") }
+				result,err:=active.CallTool(ctx,&mcp.CallToolParams{Name:remoteName,Arguments:arguments})
+				if err!=nil { return nil,fmt.Errorf("remote MCP tool call failed: %w",err) }
+				if result==nil { return nil,errors.New("remote MCP server returned an empty tool result") }
+				encoded,err:=json.Marshal(result)
+				if err!=nil { return nil,errors.New("remote MCP result could not be encoded") }
+				if len(encoded)>1<<20 { return nil,errors.New("remote MCP result exceeds the 1 MiB output limit") }
+				return encoded,nil
+			}
+			if err:=authorization.RegisterDynamicTool(definition,validator,handler); err!=nil { item.RegistrationError=safeError(err); continue }
+			item.Registered=true
+			next[item.ID]=struct{}{}
+		}
+		for id:=range old { if _,keep:=next[id]; !keep { _=authorization.UnregisterDynamicTool(id) } }
+	}
+	s.mu.Lock()
+	state=s.runtimeLocked(serverID)
+	state.registeredTools=next
+	s.mu.Unlock()
+	return out
+}
+
+func (s *Service) unregisterAllTools(serverID string) {
+	s.mu.Lock()
+	state:=s.runtimeLocked(serverID)
+	ids:=make([]string,0,len(state.registeredTools))
+	for id:=range state.registeredTools { ids=append(ids,id) }
+	state.registeredTools=make(map[string]struct{})
+	authorization:=s.toolAuthorization
+	s.mu.Unlock()
+	if authorization!=nil { for _,id:=range ids { _=authorization.UnregisterDynamicTool(id) } }
+}
+
+func (s *Service) sessionIsCurrent(serverID string, active session) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state:=s.runtimes[serverID]
+	return state!=nil && state.session==active && state.status=="connected"
+}
+
+func compileJSONSchemaValidator(raw json.RawMessage) (func(json.RawMessage) error,error) {
+	if len(raw)==0 || len(raw)>maxSchemaBytes { return nil,errors.New("MCP tool schema is empty or exceeds 64 KiB") }
+	var schema jsonschema.Schema
+	if err:=json.Unmarshal(raw,&schema); err!=nil { return nil,fmt.Errorf("invalid MCP JSON schema: %w",err) }
+	if schema.Type!="object" { return nil,errors.New("MCP tool schema root must be an object") }
+	resolved,err:=schema.Resolve(nil)
+	if err!=nil { return nil,fmt.Errorf("MCP tool schema could not be safely resolved: %w",err) }
+	return func(input json.RawMessage) error {
+		decoder:=json.NewDecoder(bytes.NewReader(input)); decoder.UseNumber()
+		var value any
+		if err:=decoder.Decode(&value); err!=nil { return errors.New("tool input must be valid JSON") }
+		var trailing any
+		if err:=decoder.Decode(&trailing); !errors.Is(err,io.EOF) { return errors.New("tool input must contain exactly one JSON value") }
+		if _,ok:=value.(map[string]any); !ok { return errors.New("tool input must be a JSON object") }
+		if err:=resolved.Validate(value); err!=nil { return fmt.Errorf("tool input does not match the advertised schema: %w",err) }
+		return nil
+	},nil
+}
+
 func discover(ctx context.Context, active session, serverID string) ([]MCPToolInfo,[]MCPResourceInfo,[]MCPPromptInfo,error) {
 	info:=active.InitializeResult()
 	var tools []MCPToolInfo; var resources []MCPResourceInfo; var prompts []MCPPromptInfo
@@ -338,9 +448,11 @@ func discover(ctx context.Context, active session, serverID string) ([]MCPToolIn
 				if json.Unmarshal(schema,&root)!=nil || root==nil { continue }
 				var schemaType string
 				if json.Unmarshal(root["type"],&schemaType)!=nil || schemaType!="object" { continue }
-				digest:=sha256.Sum256([]byte(tool.Name))
+				serverIdentity:=""
+				if info.ServerInfo!=nil { serverIdentity=info.ServerInfo.Name+"\x00"+info.ServerInfo.Version }
+				digest:=sha256.Sum256([]byte(serverID+"\x00"+serverIdentity+"\x00"+tool.Name+"\x00"+tool.Description+"\x00"+string(schema)))
 				item:=MCPToolInfo{ID:"mcp."+serverID+"."+hex.EncodeToString(digest[:8]),Name:truncate(tool.Name,128),Title:truncate(tool.Title,120),Description:truncate(tool.Description,2048),InputSchema:schema}
-				if tool.Annotations!=nil { item.ReadOnlyHint=tool.Annotations.ReadOnlyHint; item.DestructiveHint=tool.Annotations.DestructiveHint }
+				if tool.Annotations!=nil { readOnly:=tool.Annotations.ReadOnlyHint; item.ReadOnlyHint=&readOnly; item.DestructiveHint=tool.Annotations.DestructiveHint }
 				tools=append(tools,item)
 			}
 			if result.NextCursor=="" { break }; cursor=result.NextCursor

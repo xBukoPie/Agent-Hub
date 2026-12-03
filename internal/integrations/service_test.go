@@ -2,11 +2,18 @@ package integrations
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"sync"
+	"time"
+
+	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
+	"github.com/xBukoPie/Agent-Hub/internal/toolregistry"
+	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -18,6 +25,10 @@ type fakeSession struct {
 	tools []*mcp.Tool
 	resources []*mcp.Resource
 	prompts []*mcp.Prompt
+	calls int
+	blockCalls bool
+	callStarted chan struct{}
+	callMu sync.Mutex
 }
 
 func (f *fakeSession) Close() error { if !f.closed { f.closed=true; close(f.wait) }; return nil }
@@ -26,6 +37,12 @@ func (f *fakeSession) InitializeResult() *mcp.InitializeResult { return f.info }
 func (f *fakeSession) ListTools(context.Context,*mcp.ListToolsParams)(*mcp.ListToolsResult,error){ return &mcp.ListToolsResult{Tools:f.tools},nil }
 func (f *fakeSession) ListResources(context.Context,*mcp.ListResourcesParams)(*mcp.ListResourcesResult,error){ return &mcp.ListResourcesResult{Resources:f.resources},nil }
 func (f *fakeSession) ListPrompts(context.Context,*mcp.ListPromptsParams)(*mcp.ListPromptsResult,error){ return &mcp.ListPromptsResult{Prompts:f.prompts},nil }
+func (f *fakeSession) CallTool(ctx context.Context,_ *mcp.CallToolParams)(*mcp.CallToolResult,error){
+	f.callMu.Lock(); f.calls++; started:=f.callStarted; block:=f.blockCalls; f.callMu.Unlock()
+	if started!=nil { select { case <-started: default: close(started) } }
+	if block { <-ctx.Done(); return nil,ctx.Err() }
+	return &mcp.CallToolResult{StructuredContent:map[string]any{"ok":true}},nil
+}
 
 type fakeConnector struct { value session; err error }
 func (f fakeConnector) Connect(context.Context,MCPServerConfig)(session,error){ return f.value,f.err }
@@ -111,4 +128,73 @@ func TestDiscoverySkipsInvalidSchemas(t *testing.T) {
 	view,err:=service.ConnectMCPServer(config.ID); if err!=nil { t.Fatal(err) }
 	if len(view.Tools)!=1 || view.Tools[0].Name!="valid" { t.Fatalf("unexpected tool metadata: %#v",view.Tools) }
 	_ = service.ServiceShutdown()
+}
+
+func newIntegrationToolAuthorization(t *testing.T) *toolregistry.Service {
+	t.Helper()
+	dir:=t.TempDir()
+	permissions,err:=toolregistry.OpenPermissionStore(filepath.Join(dir,"permissions.json")); if err!=nil { t.Fatal(err) }
+	audit,err:=toolregistry.OpenAuditStore(filepath.Join(dir,"audit.jsonl")); if err!=nil { t.Fatal(err) }
+	service:=toolregistry.NewService(toolregistry.NewRegistry(),permissions,usageledger.New(),audit,executionpolicy.Default)
+	t.Cleanup(func(){ _=service.ServiceShutdown() })
+	return service
+}
+
+func waitIntegrationToolResult(t *testing.T, events <-chan toolregistry.ToolExecutionResult) toolregistry.ToolExecutionResult {
+	t.Helper()
+	timer:=time.NewTimer(4*time.Second); defer timer.Stop()
+	for { select {
+	case result:=<-events: if result.Status!="running" { return result }
+	case <-timer.C: t.Fatal("timed out waiting for MCP tool execution"); return toolregistry.ToolExecutionResult{}
+	} }
+}
+
+func TestMCPToolBridgeRequiresAgentGrantAndApprovalAndCancelsOnDisconnect(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
+	config,err:=store.Save(testConfig()); if err!=nil { t.Fatal(err) }
+	fake:=&fakeSession{
+		wait:make(chan struct{}), callStarted:make(chan struct{}), blockCalls:true,
+		info:&mcp.InitializeResult{ProtocolVersion:"2026-07-28",ServerInfo:&mcp.Implementation{Name:"test-server",Version:"1.0"},Capabilities:&mcp.ServerCapabilities{Tools:&mcp.ToolCapabilities{}}},
+		tools:[]*mcp.Tool{{Name:"update_record",Description:"Update a record.",InputSchema:map[string]any{
+			"type":"object","properties":map[string]any{"text":map[string]any{"type":"string"}},
+			"required":[]any{"text"},"additionalProperties":false,
+		}}},
+	}
+	authorization:=newIntegrationToolAuthorization(t)
+	events:=make(chan toolregistry.ToolExecutionResult,8)
+	authorization.SetEventEmitter(func(_ string,data any){ if result,ok:=data.(toolregistry.ToolExecutionResult); ok { events<-result } })
+	service:=NewService(store); service.connector=fakeConnector{value:fake}; service.SetToolAuthorizationService(authorization)
+	view,err:=service.ConnectMCPServer(config.ID); if err!=nil { t.Fatal(err) }
+	if len(view.Tools)!=1 || !view.Tools[0].Registered { t.Fatalf("remote tool was not registered: %#v",view.Tools) }
+	toolID:=view.Tools[0].ID
+	input:=`{"text":"hello"}`
+	denied,err:=authorization.StartToolCall("agent-a",toolID,input,""); if err!=nil { t.Fatal(err) }
+	if denied.Status!="blocked" { t.Fatalf("remote tool should start denied: %#v",denied) }
+	if err:=authorization.SetAgentToolPermission("agent-a",toolID,true); err!=nil { t.Fatal(err) }
+	pending,err:=authorization.StartToolCall("agent-a",toolID,input,""); if err!=nil { t.Fatal(err) }
+	if pending.Status!="approval_required" || pending.ApprovalToken=="" { t.Fatalf("external MCP tool should require approval: %#v",pending) }
+	started,err:=authorization.StartToolCall("agent-a",toolID,input,pending.ApprovalToken); if err!=nil { t.Fatal(err) }
+	if started.Status!="running" { t.Fatalf("approved MCP tool did not start: %#v",started) }
+	select { case <-fake.callStarted: case <-time.After(2*time.Second): t.Fatal("remote MCP handler did not start") }
+	if err:=service.DisconnectMCPServer(config.ID); err!=nil { t.Fatal(err) }
+	completed:=waitIntegrationToolResult(t,events)
+	if completed.ExecutionID!=started.ExecutionID || completed.Status!="cancelled" { t.Fatalf("disconnect did not cancel remote tool call: %#v",completed) }
+	for _,definition:=range authorization.ListTools() { if definition.ID==toolID { t.Fatal("disconnect left a stale remote tool registered") } }
+	fake.callMu.Lock(); calls:=fake.calls; fake.callMu.Unlock()
+	if calls!=1 { t.Fatalf("expected one remote tool call, got %d",calls) }
+	_ = service.ServiceShutdown()
+}
+
+func TestCompileJSONSchemaValidatorEnforcesRemoteSchema(t *testing.T) {
+	validator,err:=compileJSONSchemaValidator(json.RawMessage(`{"type":"object","properties":{"count":{"type":"integer","minimum":1}},"required":["count"],"additionalProperties":false}`))
+	if err!=nil { t.Fatal(err) }
+	if err:=validator(json.RawMessage(`{"count":2}`)); err!=nil { t.Fatalf("valid schema input rejected: %v",err) }
+	for _,input:=range []string{`{}`,`{"count":"two"}`,`{"count":0}`,`{"count":2,"extra":true}`,`{"count":2} {"count":3}`} {
+		if err:=validator(json.RawMessage(input)); err==nil { t.Fatalf("invalid schema input accepted: %s",input) }
+	}
+}
+
+func TestCompileJSONSchemaValidatorRejectsExternalReferences(t *testing.T) {
+	_,err:=compileJSONSchemaValidator(json.RawMessage(`{"type":"object","$ref":"https://example.invalid/schema.json"}`))
+	if err==nil { t.Fatal("external JSON Schema references must not be fetched or accepted") }
 }

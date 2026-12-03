@@ -71,6 +71,8 @@ type MCPToolInfo struct {
 	Title string `json:"title,omitempty"`
 	Description string `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema"`
+	Registered bool `json:"registered"`
+	RegistrationError string `json:"registrationError,omitempty"`
 	ReadOnlyHint *bool `json:"readOnlyHint,omitempty"`
 	DestructiveHint *bool `json:"destructiveHint,omitempty"`
 }

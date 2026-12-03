@@ -82,6 +82,16 @@ func (s *Service) StartToolCall(agentID, toolID, inputJSON, approvalToken string
 		s.mu.Unlock()
 		return ToolExecutionResult{}, errors.New("tool execution service is shutting down")
 	}
+	currentTool, stillRegistered := s.registry.get(toolID)
+	if !stillRegistered {
+		s.mu.Unlock()
+		return ToolExecutionResult{}, fmt.Errorf("tool %q is no longer registered", toolID)
+	}
+	tool = currentTool
+	if err := tool.validate(input); err != nil {
+		s.mu.Unlock()
+		return ToolExecutionResult{}, fmt.Errorf("validate tool input: %w", err)
+	}
 	if s.approvals == nil {
 		s.approvals = make(map[string]approvalChallenge)
 	}
@@ -435,6 +445,7 @@ func (s *Service) runToolExecution(executionID string, job *executionJob) {
 }
 
 func (s *Service) recheckBeforeExecution(job *executionJob) string {
+	if _, exists := s.registry.get(job.tool.definition.ID); !exists { return "tool-unregistered" }
 	permitted, err := s.permissions.Allowed(job.agentID, job.tool.definition.ID)
 	if err != nil {
 		return "permission-check-failed"

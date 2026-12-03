@@ -240,6 +240,7 @@ func main() {
 		os.Exit(1)
 	}
 	integrationService := integrations.NewService(integrationStore)
+	integrationService.SetToolAuthorizationService(toolAuthorizationService)
 	agentRuntimeService := agentruntime.New(skillService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) providerservice.ChatGenerationResult {
 		return providerservice.GenerateChatStream(providerService, ctx, providerID, modelID, messages, consent, onChunk)
 	}, func(name string, data any) {
