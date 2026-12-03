@@ -79,13 +79,11 @@ func (s *Service) SetProjectVaultScopes(projectID, vaultID string, scopes []stri
 
 func (s *Service) RemoveVaultFromProject(projectID, vaultID string) error {
 	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
-	project, err := s.projects.Get(projectID)
-	if err != nil {
+	if _, err := s.projects.Get(projectID); err != nil {
 		return err
 	}
-	if project.ArchivedAt != nil {
-		return ErrProjectArchived
-	}
+	// Detaching is allowed for archived Projects so users can clean up references
+	// before permanent deletion. Adding or changing scopes remains prohibited.
 	return s.associations.Remove(projectID, vaultID)
 }
 
