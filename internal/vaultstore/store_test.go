@@ -82,3 +82,21 @@ func TestRegisterCanonicalizesSymlink(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if vault.RootPath != target { t.Fatalf("stored root = %q, want resolved target %q", vault.RootPath, target) }
 }
+
+func TestUnregisterLeavesVaultDirectoryUntouched(t *testing.T) {
+	root := t.TempDir()
+	note := filepath.Join(root, "existing.md")
+	original := []byte("# user-owned note")
+	if err := os.WriteFile(note, original, 0o600); err != nil { t.Fatal(err) }
+
+	store, err := Open(filepath.Join(t.TempDir(), "vaults.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	vault, err := store.Register("Keep", root)
+	if err != nil { t.Fatal(err) }
+	if err := store.Unregister(vault.ID); err != nil { t.Fatal(err) }
+
+	got, err := os.ReadFile(note)
+	if err != nil { t.Fatalf("unregister removed the source note: %v", err) }
+	if string(got) != string(original) { t.Fatalf("source note changed: %q", got) }
+}
