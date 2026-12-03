@@ -206,6 +206,22 @@ func (s *AssociationStore) SetScopes(projectID, vaultID string, scopes []string)
 	return s.Get(projectID, vaultID)
 }
 
+func (s *AssociationStore) HasProjectAssociations(projectID string) (bool, error) {
+	var count int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM project_vaults WHERE project_id=?", strings.TrimSpace(projectID)).Scan(&count); err != nil {
+		return false, fmt.Errorf("check Project Vault associations: %w", err)
+	}
+	return count > 0, nil
+}
+
+func (s *AssociationStore) HasVaultAssociations(vaultID string) (bool, error) {
+	var count int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM project_vaults WHERE vault_id=?", strings.TrimSpace(vaultID)).Scan(&count); err != nil {
+		return false, fmt.Errorf("check Vault Project associations: %w", err)
+	}
+	return count > 0, nil
+}
+
 func (s *AssociationStore) Remove(projectID, vaultID string) error {
 	projectID, vaultID = strings.TrimSpace(projectID), strings.TrimSpace(vaultID)
 	result, err := s.db.Exec(`DELETE FROM project_vaults WHERE project_id=? AND vault_id=?`, projectID, vaultID)
