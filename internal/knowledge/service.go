@@ -156,4 +156,18 @@ func (s *Service) ReadProjectMarkdown(projectID, vaultID, relativePath string) (
 		return "", err
 	}
 	return string(content), nil
+
+ // ListVaultTree exposes directory metadata for the explicit permission picker.
+ // It never returns note contents and skips symlinks and directory aliases.
+ func (s *Service) ListVaultTree(vaultID, relativeDir string) ([]VaultTreeEntry, error) {
+ 	unlock := s.lockLifecycle()
+ 	defer unlock()
+ 	vault, err := s.vaults.Verify(strings.TrimSpace(vaultID))
+ 	if err != nil { return nil, err }
+ 	if vault.Status != vaultstore.StatusAvailable {
+ 		return nil, errors.New("Vault root changed or is unavailable; browsing is blocked until it is revalidated")
+ 	}
+ 	return ListVaultTree(vault.RootPath, relativeDir)
+ }
+
 }
