@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 )
@@ -241,8 +242,8 @@ func scanProject(row scanner) (Project, error) {
 func validateProjectFields(name, description string) (string, string, error) {
 	name, description = strings.TrimSpace(name), strings.TrimSpace(description)
 	if name == "" { return "", "", errors.New("project name is required") }
-	if len(name) > 120 { return "", "", errors.New("project name must be 120 characters or fewer") }
-	if len(description) > 2000 { return "", "", errors.New("project description must be 2000 characters or fewer") }
+	if utf8.RuneCountInString(name) > 120 { return "", "", errors.New("project name must be 120 characters or fewer") }
+	if utf8.RuneCountInString(description) > 2000 { return "", "", errors.New("project description must be 2000 characters or fewer") }
 	return name, description, nil
 }
 
