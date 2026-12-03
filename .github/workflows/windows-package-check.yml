@@ -89,5 +89,27 @@ jobs:
             Write-Host "$path - $((Get-Item $path).Length) bytes"
           }
 
-      - name: Verify packaging left tracked sources unchanged
-        run: git diff --exit-code
+      - name: Verify packaging changed only generated build metadata
+        shell: pwsh
+        run: |
+          $allowedChanges = @(
+            'build/windows/info.json',
+            'build/windows/wails.exe.manifest',
+            'frontend/dist/.gitkeep'
+          )
+          $changedPaths = @(git diff --name-only)
+          $unexpectedChanges = @($changedPaths | Where-Object { $_ -notin $allowedChanges })
+          if ($unexpectedChanges.Count -gt 0) {
+            Write-Host 'Unexpected tracked file changes after packaging:'
+            $unexpectedChanges | ForEach-Object { Write-Host "- $_" }
+            throw 'Packaging modified files outside the generated build metadata allowlist.'
+          }
+
+          $untrackedPaths = @(git ls-files --others --exclude-standard)
+          if ($untrackedPaths.Count -gt 0) {
+            Write-Host 'Unexpected untracked files after packaging:'
+            $untrackedPaths | ForEach-Object { Write-Host "- $_" }
+            throw 'Packaging left unexpected untracked files.'
+          }
+
+          Write-Host 'Only expected generated build metadata changed; source and dependency files remain untouched.'
