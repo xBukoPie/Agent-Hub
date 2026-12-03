@@ -172,10 +172,11 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 1. [x] Implement persistent Project CRUD and archive behavior.
 2. [x] Replace hardcoded sample projects with backend data and honest empty/loading/error states.
 3. [x] Associate existing conversations and media asset references without moving or duplicating their underlying records.
-4. [ ] Verify source deletion and stale-reference cleanup across the separate stores.
-4. Add Project selection and conversation association.
-5. Add Project-to-Vault association controls only when the Vault registry exists.
-6. Keep task/Swarm associations as references; do not broaden execution permissions.
+4. [x] Link existing conversations from the Project details view.
+5. [ ] Add Project selection to Chat and associate newly created conversations.
+6. [ ] Add Project-to-Vault association controls only when the Vault registry exists.
+7. [ ] Keep task/Swarm associations as references; do not broaden execution permissions.
+8. [ ] Verify source deletion and stale-reference cleanup across the separate stores.
 
 ### Phase 6 — Knowledge
 1. Implement Vault registration, discovery, validation, and safe unregistration.
