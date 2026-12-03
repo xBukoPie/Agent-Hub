@@ -22,7 +22,7 @@
    - `frontend/package.json` version
    - `build/config.yml` product version
    - `build/windows/info.json` file version
-4. Run Go tests, frontend dependency installation/check/build, pinned Wails CLI v3.0.0 validation, and NSIS package generation on `windows-latest`.
+4. Run Go tests, install Node.js 24, validate pinned Wails CLI v3.0.0, and run the Wails packaging task. The packaging task performs the frontend dependency installation, Svelte/TypeScript check, frontend build, Windows executable build, and NSIS packaging.
 5. Verify the executable and installer exist and are non-empty.
 6. Generate SHA-256 checksums for both package files.
 7. Publish both packages and checksum file as a GitHub prerelease with a clear unsigned/testing warning.
@@ -31,7 +31,8 @@
 
 ## Verification
 
-- Review the workflow trigger, permissions, version checks, package commands, and release command.
-- Run the normal repository verification workflow after committing.
-- The release workflow itself can only be exercised by pushing an explicit matching version tag. Do not create a tag or publish a release as part of this implementation.
-- Local installation, upgrade, rollback, uninstall, signing, and custom-icon validation remain separate follow-up work.
+- [x] Review the workflow trigger, permissions, version checks, package commands, and release command.
+- [x] Commit the tag-only workflow and update the README and distribution architecture.
+- [ ] Confirm the normal repository verification workflow passes for the final commit.
+- [ ] Exercise the release workflow only after the owner explicitly pushes a matching version tag; no tag or release is created in this implementation.
+- [ ] Local installation, upgrade, rollback, uninstall, signing, and custom-icon validation remain separate follow-up work.
