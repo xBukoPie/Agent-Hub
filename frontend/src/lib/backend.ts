@@ -1040,6 +1040,11 @@ export type ProjectAssociations = {
   mediaAssetIds: string[];
 };
 
+export type ProjectExecutionAssociations = {
+  agentTaskIds: string[];
+  swarmRunIds: string[];
+};
+
 const projectService = 'github.com/xBukoPie/Agent-Hub/internal/projectservice.Service';
 
 export async function listProjects(includeArchived = false): Promise<Project[]> {
@@ -1072,6 +1077,26 @@ export async function deleteProject(id: string): Promise<void> {
 
 export async function getProjectAssociations(projectId: string): Promise<ProjectAssociations> {
   return await Call.ByName(`${projectService}.GetProjectAssociations`, projectId) as ProjectAssociations;
+}
+
+export async function getProjectExecutionAssociations(projectId: string): Promise<ProjectExecutionAssociations> {
+  return await Call.ByName(`${projectService}.GetProjectExecutionAssociations`, projectId) as ProjectExecutionAssociations;
+}
+
+export async function addAgentTaskToProject(projectId: string, taskId: string): Promise<void> {
+  await Call.ByName(`${projectService}.AddAgentTaskToProject`, projectId, taskId);
+}
+
+export async function removeAgentTaskFromProject(projectId: string, taskId: string): Promise<void> {
+  await Call.ByName(`${projectService}.RemoveAgentTaskFromProject`, projectId, taskId);
+}
+
+export async function addSwarmRunToProject(projectId: string, runId: string): Promise<void> {
+  await Call.ByName(`${projectService}.AddSwarmRunToProject`, projectId, runId);
+}
+
+export async function removeSwarmRunFromProject(projectId: string, runId: string): Promise<void> {
+  await Call.ByName(`${projectService}.RemoveSwarmRunFromProject`, projectId, runId);
 }
 
 export async function addConversationToProject(projectId: string, conversationId: string): Promise<void> {
