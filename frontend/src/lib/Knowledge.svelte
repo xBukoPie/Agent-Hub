@@ -243,7 +243,7 @@
   }
 
   async function refreshIndex() {
-    if (!selectedProjectId || !selectedVaultId || !selectedAssociation?.scopes.length) return;
+    if (!selectedProjectId || !selectedVaultId || !selectedAssociation?.scopes.length || !scopesMatchSaved()) return;
     busy = true;
     indexLoading = true;
     error = '';
@@ -279,6 +279,11 @@
 
   function scopeIsSelected(path: string): boolean {
     return draftScopes.some((scope) => scope === '.' || scope === path || path.startsWith(scope + '/'));
+  }
+
+  function scopesMatchSaved(): boolean {
+    const saved = selectedAssociation?.scopes ?? [];
+    return saved.length === draftScopes.length && saved.every((scope) => draftScopes.includes(scope));
   }
 
   function toggleScope(path: string, checked: boolean) {
@@ -449,10 +454,11 @@
                   <div class="index-toolbar">
                     <div>
                       {#if indexLoading}<small>Checking or refreshing local index…</small>
+                      {:else if !scopesMatchSaved()}<small>Save your scope changes before indexing.</small>
                       {:else if indexStatus?.lastRefreshedAt}<small>{indexStatus.indexedFiles} indexed notes · {formatBytes(indexStatus.indexedBytes)} · Last refresh {new Date(indexStatus.lastRefreshedAt).toLocaleString()}</small>
                       {:else}<small>Not indexed yet. Indexing runs only when requested.</small>{/if}
                     </div>
-                    <button class="subtle-button" disabled={busy || indexLoading || !selectedAssociation?.scopes.length || !!selectedProject?.archivedAt} onclick={() => void refreshIndex()}>{indexStatus?.lastRefreshedAt ? 'Refresh index' : 'Build index'}</button>
+                    <button class="subtle-button" disabled={busy || indexLoading || !selectedAssociation?.scopes.length || !scopesMatchSaved() || !!selectedProject?.archivedAt} onclick={() => void refreshIndex()}>{indexStatus?.lastRefreshedAt ? 'Refresh index' : 'Build index'}</button>
                   </div>
                   {#if indexStatus?.lastRefreshedAt && !indexLoading}
                     <p class="index-last-result">Last refresh: +{indexStatus.lastAdded} added · {indexStatus.lastUpdated} updated · {indexStatus.lastUnchanged} unchanged · {indexStatus.lastRemoved} removed</p>
