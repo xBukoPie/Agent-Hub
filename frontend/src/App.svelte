@@ -1323,6 +1323,10 @@
   }
 
   function openProjectForm(project?: Project) {
+    if (activeProject && project?.id === activeProject.id) {
+      activeProject = null;
+      projectAssociations = null;
+    }
     editingProjectId = project?.id ?? '';
     projectDraft = { name: project?.name ?? '', description: project?.description ?? '' };
     projectsError = '';
@@ -1354,6 +1358,7 @@
 
   async function openProject(project: Project) {
     if (!backendAvailable || projectDetailLoading) return;
+    projectsError = '';
     activeProject = project;
     projectAssociations = null;
     projectDetailLoading = true;
@@ -2857,8 +2862,10 @@
     <div class="provider-dialog-shell" role="dialog" aria-modal="true" aria-labelledby="project-detail-title">
       <div class="provider-dialog project-dialog project-detail-dialog">
         <div class="provider-dialog-heading"><div><span class="panel-kicker">{activeProject.archivedAt ? 'ARCHIVED PROJECT' : 'PROJECT WORKSPACE'}</span><h2 id="project-detail-title">{activeProject.name}</h2><p>{activeProject.description || 'No description provided.'}</p></div><button class="icon-button" aria-label="Close project details" disabled={projectAssociationBusy} onclick={() => { activeProject = null; projectAssociations = null; }}><X size={17} /></button></div>
-        {#if projectDetailLoading || !projectAssociations}
+        {#if projectDetailLoading}
           <div class="project-detail-loading">Loading project references…</div>
+        {:else if !projectAssociations}
+          <p class="project-error" role="alert">{projectsError || 'Project references could not be loaded.'}</p>
         {:else}
           <section class="project-association-section">
             <div class="project-association-heading"><strong>Conversations</strong><span>{projectAssociations.conversationIds.length}</span></div>
