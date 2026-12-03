@@ -23,9 +23,11 @@ A Windows-first desktop workspace for working with multiple AI models and agents
 
 ### UI foundation
 
-The interface includes nine primary workspaces: Chat, Projects, Knowledge, Agents, Swarm, Integrations, Models, Activity, and Settings. Navigation, command search, and the monochrome charcoal theme are implemented.
+The interface includes ten primary workspaces: Chat, Projects, Knowledge, Agents, Swarm, Workflows, Integrations, Models, Activity, and Settings. Navigation, command search, and the monochrome charcoal theme are implemented.
 
 Chat is connected to local conversation storage, configured providers, model selection, streaming where supported, policy checks, and usage accounting. Agent profiles, bounded task execution, and the Swarm workspace are connected to local backend services. Swarm supports saved teams, validated task graphs, bounded parallel runs (up to two active child tasks across the application), dependency gating, explicitly selected read-only context sharing, approval pauses, child-task history, and coordinator-generated plan drafts that users must review and save manually.
+
+Workflow Automation supports saved, ordered sequences of Agent profiles, explicit manual execution, step-by-step run history, cancellation, and approval-aware continuation. Every step uses the existing Agent Task runtime and its provider consent, usage, tool authorization, and audit policies. Prior step output is bounded and treated as untrusted reference data. Runs are local and are never automatically retried after application restart. Recurring schedules and external triggers are not implemented yet. See [Workflow Automation](docs/workflow-automation.md) for its execution and security boundaries.
 
 Projects use local SQLite records with create/edit/archive/restore and archive-gated permanent deletion. A Project can reference existing conversations, media assets, Vaults, Agent Task history, and Swarm Run history without copying or taking ownership of those records. Project details can open linked Agent Task and Swarm Run history directly. Chat can persist an active Project context per conversation while retaining other Project associations. Deleting a conversation, media asset, Agent Task, or Swarm Run cleans its Project references; startup reconciliation also removes dangling references. Project links are organizational metadata and do not grant execution or tool permissions.
 

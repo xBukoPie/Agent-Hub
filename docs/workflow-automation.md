@@ -15,9 +15,13 @@ Workflow Automation is a reusable, explicit orchestration layer above individual
 
 ## Initial foundation
 
-The first implementation increment establishes validated, versioned, local workflow definitions and a Wails service for managing them. The Workflows workspace can create, edit, reorder, and delete sequential Agent-profile steps. Saving a definition does not execute agents or consume model usage. Definitions are limited to 50 records, 10 sequential steps per workflow, 16 KiB per prompt, and 128 KiB per complete definition. Storage uses restrictive local file permissions and atomic replacement.
+The definition workspace establishes validated, versioned, local workflow definitions and a Wails service for managing them. The Workflows workspace can create, edit, reorder, and delete sequential Agent-profile steps. Saving a definition does not execute agents or consume model usage. Definitions are limited to 50 records, 10 sequential steps per workflow, 16 KiB per prompt, and 128 KiB per complete definition. Storage uses restrictive local file permissions and atomic replacement.
 
-## Deliberate non-goals for the initial foundation
+## Current execution workspace
+
+The Workflows workspace also exposes manual run controls and local execution history. It polls persisted run state while open, displays each step's status, supports cancellation, and presents separate provider-consent and tool-approval actions. Terminal run records can be manually deleted; deleting a run does not delete the underlying Agent Task history. Workflow definitions and run records are separate local files.
+
+## Deliberate non-goals for the current implementation
 
 - Scheduled, recurring, event, webhook, and file-system triggers.
 - Background execution while the application is closed.
@@ -29,11 +33,11 @@ The first implementation increment establishes validated, versioned, local workf
 
 ## Planned increments
 
-1. Workflow definition model, validation, and local persistence.
-2. User interface for creating, editing, and organizing workflows.
-3. Explicit manual execution through saved Agent profiles, with bounded step outputs and persistent run history.
-4. Cancellation, approval-aware continuation, and safe interrupted-run recovery.
-5. Optional scheduling only after manual execution and recovery are proven reliable.
+1. Workflow definition model, validation, and local persistence — implemented.
+2. User interface for creating, editing, and organizing workflows — implemented.
+3. Explicit manual execution through saved Agent profiles, with bounded step outputs and persistent run history — implemented.
+4. Cancellation, approval-aware continuation, and safe interrupted-run recovery — implemented; interrupted runs are not automatically retried.
+5. Optional scheduling, after choosing explicit local schedule and missed-run behavior.
 
 ## Manual execution foundation
 
