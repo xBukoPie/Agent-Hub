@@ -111,3 +111,27 @@ func TestConversationProjectContextPersistsSwitchesAndClearsOnArchive(t *testing
 	if err != nil { t.Fatal(err) }
 	if selected != "" { t.Fatalf("cleared context was not persistent: %q", selected) }
 }
+
+func TestRemoveDeletedSourceReferencesAcrossProjects(t *testing.T) {
+	store := openTestStore(t)
+	first, err := store.Create("First", "")
+	if err != nil { t.Fatal(err) }
+	second, err := store.Create("Second", "")
+	if err != nil { t.Fatal(err) }
+	for _, project := range []Project{first, second} {
+		if err := store.SetConversationProjectContext(project.ID, "conversation-gone"); err != nil { t.Fatal(err) }
+		if err := store.AddMediaAsset(project.ID, "asset-gone"); err != nil { t.Fatal(err) }
+	}
+	if err := store.RemoveConversationReferences("conversation-gone"); err != nil { t.Fatal(err) }
+	if err := store.RemoveMediaAssetReferences("asset-gone"); err != nil { t.Fatal(err) }
+	for _, project := range []Project{first, second} {
+		associations, err := store.Associations(project.ID)
+		if err != nil { t.Fatal(err) }
+		if len(associations.ConversationIDs) != 0 || len(associations.MediaAssetIDs) != 0 {
+			t.Fatalf("stale references remain for Project %q: %#v", project.ID, associations)
+		}
+	}
+	selected, err := store.ConversationProjectContext("conversation-gone")
+	if err != nil { t.Fatal(err) }
+	if selected != "" { t.Fatalf("deleted conversation retained active context %q", selected) }
+}
