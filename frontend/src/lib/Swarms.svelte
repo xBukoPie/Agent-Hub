@@ -558,7 +558,7 @@
                   <label><input type="checkbox" checked={(task.contextFrom ?? []).includes(candidate.id)} onchange={(event) => toggleContextSource(task, candidate.id, event.currentTarget.checked)}/>{candidate.title || 'Untitled task'}</label>
                 {/each}
                 {#if draft.tasks.length === 1}<small>No other tasks available to share context.</small>{/if}
-              </div><small>Optional read-only outputs. The source must finish first, but it does not become a formal dependency.</small></div>
+              </div><small>Optional read-only outputs. The source must finish first; this is a context-only prerequisite, not a Depends on relationship.</small></div>
             </article>
           {/each}
           <p class="swarm-boundary-note"><ShieldCheck size={15}/> Dependencies and shared-context sources must form an acyclic execution graph. Shared context is read-only, size-limited, and never transfers permissions. The backend validates team membership, task IDs, source references, and size limits before saving.</p>
