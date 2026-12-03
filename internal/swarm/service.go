@@ -319,7 +319,13 @@ func (s *Service) StartSwarmRun(definitionID string) (Run, error) {
 	for _, task := range definition.Tasks {
 		run.Nodes = append(run.Nodes, RunNode{TaskID: task.ID, Status: "pending"})
 	}
-	if err := s.runs.Create(run); err != nil {
+	s.mu.Lock()
+	protectedRuns := make(map[string]struct{}, len(s.running))
+	for activeRunID, active := range s.running {
+		if active { protectedRuns[activeRunID] = struct{}{} }
+	}
+	s.mu.Unlock()
+	if err := s.runs.CreateProtecting(run, protectedRuns); err != nil {
 		return Run{}, err
 	}
 	if err := s.launch(run.ID, false); err != nil {
