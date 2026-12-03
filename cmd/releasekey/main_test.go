@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/xBukoPie/Agent-Hub/internal/releasesecurity"
 )
 
 func TestRunManifestWritesCanonicalManifest(t *testing.T) {
@@ -22,7 +24,7 @@ func TestRunManifestWritesCanonicalManifest(t *testing.T) {
 	if err := run(args, bytes.NewReader(nil), &output); err != nil { t.Fatal(err) }
 	data, err := os.ReadFile(outPath)
 	if err != nil { t.Fatal(err) }
-	var decoded any
+	var decoded releasesecurity.Manifest
 	if err := json.Unmarshal(data, &decoded); err != nil { t.Fatal(err) }
 	canonical, err := json.Marshal(decoded)
 	if err != nil { t.Fatal(err) }
