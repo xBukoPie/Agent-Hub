@@ -30,7 +30,7 @@ func (s *Service) SelectVaultDirectory() (string, error) {
 	if s == nil || s.app == nil {
 		return "", errors.New("native folder picker is unavailable")
 	}
-	path, err := s.app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+	dialog := s.app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		Title: "Select an existing Markdown Vault",
 		Message: "Choose the folder you want to register as a Vault.",
 		CanChooseDirectories: true,
@@ -38,10 +38,7 @@ func (s *Service) SelectVaultDirectory() (string, error) {
 		CanCreateDirectories: false,
 		AllowsMultipleSelection: false,
 	})
-	if err != nil {
-		return "", err
-	}
-	return path.PromptForSingleSelection()
+	return dialog.PromptForSingleSelection()
 }
 
 func (s *Service) SetUnregisterGuard(guard func(string) error) {
