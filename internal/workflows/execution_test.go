@@ -32,7 +32,7 @@ func(f *executionTasks)RejectToolTask(string)(agentruntime.TaskResult,error){ret
 type executionHistory map[string]agentruntime.TaskHistoryRecord
 func(h executionHistory)Get(id string)(agentruntime.TaskHistoryRecord,error){v,ok:=h[id];if !ok{return agentruntime.TaskHistoryRecord{},errors.New("task history missing")};return v,nil}
 
-func newExecutionTestService(t *testing.T,definition Definition,tasks *executionTasks,history executionHistory)(*ExecutionService,*RunStore){
+func newExecutionTestService(t *testing.T,definition Definition,tasks *executionTasks,history TaskHistoryReader)(*ExecutionService,*RunStore){
 	t.Helper()
 	definitions,err:=OpenStore(filepath.Join(t.TempDir(),"definitions.json"));if err!=nil{t.Fatal(err)}
 	if _,err:=definitions.Save(definition);err!=nil{t.Fatal(err)}
@@ -67,7 +67,7 @@ func TestWorkflowExecutionRunsSequentialStepsAndPassesBoundedUntrustedOutput(t *
 type dynamicExecutionHistory struct{records executionHistory;tasks *executionTasks}
 func(h *dynamicExecutionHistory)Get(id string)(agentruntime.TaskHistoryRecord,error){
 	h.tasks.mu.Lock();defer h.tasks.mu.Unlock()
-	for _,call:=range h.tasks.calls{if call.TaskID==id{return agentruntime.TaskHistoryRecord{Task:call.Task,Output:h.tasks.outputs[call.AgentID]},nil}}
+	for _,call:=range h.tasks.calls{if call.TaskID==id{return agentruntime.TaskHistoryRecord{TaskHistorySummary:agentruntime.TaskHistorySummary{Task:call.Task},Output:h.tasks.outputs[call.AgentID]},nil}}
 	if v,ok:=h.records[id];ok{return v,nil};return agentruntime.TaskHistoryRecord{},errors.New("task history missing")
 }
 
