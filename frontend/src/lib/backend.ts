@@ -991,3 +991,68 @@ export async function getRunHistoryInfo(): Promise<SwarmRunHistoryInfo> {
 export async function getSwarmPendingToolApproval(runId: string): Promise<{ pending: boolean; approval?: PendingToolApproval }> {
   return await Call.ByName(`${swarmService}.GetSwarmPendingToolApproval`, runId) as { pending: boolean; approval?: PendingToolApproval };
 }
+
+
+export type Project = {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string;
+};
+
+export type ProjectAssociations = {
+  conversationIds: string[];
+  mediaAssetIds: string[];
+};
+
+const projectService = 'github.com/xBukoPie/Agent-Hub/internal/projectservice.Service';
+
+export async function listProjects(includeArchived = false): Promise<Project[]> {
+  return await Call.ByName(`${projectService}.ListProjects`, includeArchived) as Project[];
+}
+
+export async function getProject(id: string): Promise<Project> {
+  return await Call.ByName(`${projectService}.GetProject`, id) as Project;
+}
+
+export async function createProject(name: string, description: string): Promise<Project> {
+  return await Call.ByName(`${projectService}.CreateProject`, name, description) as Project;
+}
+
+export async function updateProject(id: string, name: string, description: string): Promise<Project> {
+  return await Call.ByName(`${projectService}.UpdateProject`, id, name, description) as Project;
+}
+
+export async function archiveProject(id: string): Promise<Project> {
+  return await Call.ByName(`${projectService}.ArchiveProject`, id) as Project;
+}
+
+export async function restoreProject(id: string): Promise<Project> {
+  return await Call.ByName(`${projectService}.RestoreProject`, id) as Project;
+}
+
+export async function deleteProject(id: string): Promise<void> {
+  await Call.ByName(`${projectService}.DeleteProject`, id);
+}
+
+export async function getProjectAssociations(projectId: string): Promise<ProjectAssociations> {
+  return await Call.ByName(`${projectService}.GetProjectAssociations`, projectId) as ProjectAssociations;
+}
+
+export async function addConversationToProject(projectId: string, conversationId: string): Promise<void> {
+  await Call.ByName(`${projectService}.AddConversationToProject`, projectId, conversationId);
+}
+
+export async function removeConversationFromProject(projectId: string, conversationId: string): Promise<void> {
+  await Call.ByName(`${projectService}.RemoveConversationFromProject`, projectId, conversationId);
+}
+
+export async function addMediaAssetToProject(projectId: string, assetId: string): Promise<void> {
+  await Call.ByName(`${projectService}.AddMediaAssetToProject`, projectId, assetId);
+}
+
+export async function removeMediaAssetFromProject(projectId: string, assetId: string): Promise<void> {
+  await Call.ByName(`${projectService}.RemoveMediaAssetFromProject`, projectId, assetId);
+}
