@@ -2,7 +2,7 @@
 
 ## Status
 
-Architecture decision approved on 2026-12-03. This document records the Phase 9 distribution direction; it does not claim that packaging, installation, or updating is implemented.
+Architecture decision approved on 2026-12-03. The Windows packaging foundation is now implemented as a smoke-build path; local installation validation, public releases, and updating are not yet complete.
 
 ## Repository and release model
 
@@ -27,18 +27,35 @@ The current Windows CI workflow does not upload artifacts, so no retention chang
 ## Current toolchain audit
 
 - The repository currently declares `github.com/wailsapp/wails/v3 v3.0.0` and Go 1.26.
-- The repository currently has no Wails `build/` configuration directory, root Wails `Taskfile.yml`, or `wails.json`. The generated packaging scaffold therefore needs to be established and validated before a package command can be relied on.
-- Current Wails v3 documentation describes a Windows packaging command and NSIS installer customization, but the exact output and required tooling must be verified against the pinned v3.0.0 CLI rather than copied from a different Wails version.
+- The repository now has a Wails Taskfile scaffold (`Taskfile.yml`, `build/Taskfile.yml`, and `build/windows/Taskfile.yml`) plus `build/config.yml` and Windows metadata files.
+- The scaffold and NSIS task follow the pinned Wails v3.0.0 source conventions. The package output is `bin/Agent-Hub-amd64-installer.exe`; the Windows x64 executable is `bin/Agent-Hub.exe`.
+- A manual-only `windows-package-check.yml` workflow builds the per-user installer. It does not upload Actions artifacts or create a GitHub Release.
 - No production release assets or published GitHub Releases currently exist in this repository.
+
+
+## Windows packaging foundation (implemented; smoke-only)
+
+The initial Windows x64 packaging path is implemented with the Wails v3.0.0 Taskfile conventions and NSIS.
+
+- Product metadata is aligned to the current application: Agent Hub, executable `Agent-Hub.exe`, version `0.1.0`, publisher display `xBukoPie`, and product identifier `io.github.xbukopie.agenthub`.
+- The default installer scope is per-user. The installation directory defaults to `%LOCALAPPDATA%\\Programs\\Agent Hub`; administrator elevation is not requested for the default path. Machine scope is available only when explicitly requested.
+- The installer creates a Start Menu shortcut and offers an optional Desktop shortcut.
+- Wails generates the WebView2 bootstrapper. The installer checks for the runtime and invokes the bootstrapper only when the runtime is not detected.
+- Uninstall removes the installed executable, uninstaller, shortcuts, and uninstall registry entry. It does not recursively remove AppData or WebView2 profile data, and it does not touch Vaults, Projects, credentials, or configuration.
+- The package currently has no validated high-resolution application icon and is unsigned. It is a smoke package, not a public release candidate.
+- The manually triggered Windows package workflow runs Go tests, frontend checks/build, and the Wails NSIS package task. It does not upload installer artifacts or publish releases.
+- The build task avoids `go mod tidy` and binding regeneration during packaging. It uses the existing checked-in dependency lockfiles and generated frontend bindings.
+
+Local installation, upgrade, rollback, and uninstall verification are still required. The manual package workflow also needs to be run and its output inspected before this milestone can be marked validated.
 
 ## Distribution components
 
 1. **Agent Hub application** — the installed Wails desktop application.
 2. **In-app update service** — checks release metadata, presents version/release notes, asks before downloading, and reports download progress.
 3. **Independent update helper** — runs after the main application exits, validates the downloaded package, performs replacement/install work, and starts Agent Hub again only after success.
-4. **Initial installer** — a standalone Windows installer for first installation, repair, and reinstall.
+4. **Initial installer** — a standalone NSIS Windows installer for first installation and reinstall; repair/upgrade behavior still needs local verification.
 
-The updater and installer must remain separate from the running application process. The exact Windows packaging technology and helper implementation must be selected after validating compatibility with the repository's Wails 3 toolchain.
+The updater and installer must remain separate from the running application process. The initial Windows installer technology is NSIS, integrated through the pinned Wails v3.0.0 packaging tasks. The independent updater helper remains a separate, unimplemented component.
 
 ## Update lifecycle
 
@@ -74,9 +91,9 @@ The concrete signing format, key custody, certificate provisioning, and timestam
 
 ## Implementation sequence
 
-1. Complete the Wails 3 Windows build and installer audit against the pinned CLI and establish the missing project packaging scaffold.
-2. Select the Windows installer and independent-helper approach, including signing and rollback mechanics.
-3. Add reproducible Windows packaging and local install/repair/uninstall verification.
+1. Complete the Wails 3 Windows build audit and establish the packaging scaffold — implementation added; package workflow validation pending.
+2. Select the initial Windows installer — NSIS with per-user default scope is implemented. Independent-helper signing and rollback mechanics remain to be designed.
+3. Add reproducible Windows packaging and local install/repair/uninstall verification — packaging tasks and manual workflow are implemented; local install/upgrade/rollback/uninstall tests remain pending.
 4. Add a tag-driven release workflow that publishes packages to this repository's GitHub Releases.
 5. Add release metadata, package integrity verification, and the in-app update experience.
 6. Add the independent update helper and test interrupted, failed, and rollback scenarios.

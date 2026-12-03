@@ -109,8 +109,9 @@ The default runtime mode is **While Agent Hub is open**. Users may opt into **Co
 ## Development requirements
 
 - Go 1.26+
-- Node.js 22.12+ and npm
-- Wails 3 CLI
+- Node.js 24 and npm
+- Wails 3 CLI v3.0.0
+- NSIS (Windows installer packaging; `makensis` must be available on `PATH`)
 - WebView2 Runtime on Windows
 
 See the official [Wails documentation](https://v3.wails.io/) for installation and setup.
@@ -140,6 +141,28 @@ go run .
 ```
 
 The frontend must be built before the first desktop launch because Wails embeds `frontend/dist` into the executable. The current frontend bridge calls registered Wails service methods by name through the Wails runtime.
+
+### Build the Windows installer (smoke package)
+
+Install the pinned Wails CLI and NSIS, then run this command from the repository root:
+
+```powershell
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+wails3 package GOOS=windows INSTALL_SCOPE=user
+```
+
+The packaging task installs frontend dependencies with `npm ci`, runs the Svelte/TypeScript check, builds the frontend, verifies that the application and package metadata agree, and builds the Windows x64 executable and NSIS installer.
+
+Outputs:
+
+- `bin/Agent-Hub.exe`
+- `bin/Agent-Hub-amd64-installer.exe`
+
+The default `user` scope installs under the current user's `%LOCALAPPDATA%\\Programs\\Agent Hub` directory and does not request administrator privileges. The installer includes a selectable Desktop shortcut and a Start Menu shortcut. It generates the WebView2 bootstrapper and runs it only when the runtime is not already detected.
+
+**This is a smoke package, not a public release.** It has no validated high-resolution application icon and is unsigned. Local installation, upgrade, rollback, and uninstall behavior still require manual verification. Uninstall removes the installed application files and shortcuts only; it does not recursively delete AppData, WebView2 profile data, Vaults, Projects, credentials, or configuration.
+
+The `Windows Package Check` GitHub Actions workflow is manually triggered. It validates the package but does not upload Actions artifacts or publish a GitHub Release. Release automation and the in-app/independent updater remain planned.
 
 ### Provider credential management
 
