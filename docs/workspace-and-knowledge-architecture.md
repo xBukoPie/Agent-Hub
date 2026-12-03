@@ -175,7 +175,9 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - The Vault service is registered with Wails. The Knowledge service is also registered with Wails and owns `knowledge.db` association metadata.
 - The backend Knowledge layer provides scoped Markdown listing and bounded read-only note access. Listing returns metadata only; note reads are limited to 2 MiB and only Markdown files are accepted.
 - File access rejects empty allowlists, path traversal, absolute paths, and resolved symlinks/junctions outside the registered Vault root. Directory aliases are not traversed.
-- The Knowledge workspace UI and directory picker are not implemented. Indexing, local search, and AI retrieval are also not implemented.
+- The Knowledge workspace now includes native folder registration, Vault status/verification, Project/Vault association management, a one-level-at-a-time folder-tree scope picker, and a scoped Markdown browser with a plain-text read-only viewer. This UI checkpoint is awaiting local verification.
+- The permission picker tree endpoint returns only immediate directory and Markdown-file metadata. It omits symlink/directory aliases and never returns note bodies. The backend rechecks persisted Project scopes for each note listing and read.
+- Indexing, local search, and AI retrieval are not implemented.
 
 ## Proposed implementation sequence
 
@@ -193,13 +195,13 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 4. [x] Link existing conversations from the Project details view.
 5. [ ] Add Project selection to Chat and associate newly created conversations.
 6. [x] Implement backend Project-to-Vault associations and per-association path scopes.
-7. [ ] Add Project-to-Vault association controls in the Projects/Knowledge UI.
+7. [x] Add Project-to-Vault association controls in the Knowledge workspace and Project details navigation (local verification pending).
 8. [ ] Keep task/Swarm associations as references; do not broaden execution permissions.
 9. [ ] Verify source deletion and stale-reference cleanup across the separate stores.
 
 ### Phase 6 — Knowledge
 1. [x] Implement the local Vault registry with path validation, verification status, and metadata-only unregistration.
-2. [ ] Add a user-facing Vault registration and management flow.
+2. [x] Add a user-facing Vault registration and management flow (local verification pending).
 3. [x] Add backend scoped Markdown browsing and bounded read-only note access.
 4. Implement note reading and editing as a separately permissioned feature; retrieval remains read-only initially.
 5. Implement explicit indexing and incremental refresh.
@@ -207,8 +209,8 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 7. Integrate retrieval with Chat/Agents only through explicit user-authorized operations and existing policy checks.
 
 ### Phase 3 — completion
-1. Connect the Knowledge workspace to real Vault registry, browsing, and status.
-2. Connect Projects to scoped Vault references.
+1. [x] Connect the Knowledge workspace to real Vault registry, browsing, and status (local verification pending).
+2. [x] Connect Projects to scoped Vault references (local verification pending).
 3. Remove all placeholder actions and sample-only states.
 4. Verify project, conversation, media, and Vault lifecycle behavior.
 5. Update README and workspace documentation to describe only tested capabilities.
