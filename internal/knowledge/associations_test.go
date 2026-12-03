@@ -162,3 +162,60 @@ func TestProjectVaultAssociationServiceEnforcesPersistedScopes(t *testing.T) {
 		t.Fatalf("archived Project association change error = %v, want ErrProjectArchived", err)
 	}
 }
+
+func TestVaultCanBeSharedAcrossProjectsWithIndependentScopes(t *testing.T) {
+	store, err := OpenAssociationStore(filepath.Join(t.TempDir(), "knowledge.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if _, err := store.Add("project-a", "vault-shared"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Add("project-b", "vault-shared"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetScopes("project-a", "vault-shared", []string{"alpha"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetScopes("project-b", "vault-shared", []string{"beta"}); err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := store.Get("project-a", "vault-shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := store.Get("project-b", "vault-shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Scopes) != 1 || a.Scopes[0] != "alpha" {
+		t.Fatalf("Project A scopes = %#v", a.Scopes)
+	}
+	if len(b.Scopes) != 1 || b.Scopes[0] != "beta" {
+		t.Fatalf("Project B scopes = %#v", b.Scopes)
+	}
+
+	projectLinked, err := store.HasProjectAssociations("project-a")
+	if err != nil || !projectLinked {
+		t.Fatalf("Project association check = %v, %v; want true", projectLinked, err)
+	}
+	vaultLinked, err := store.HasVaultAssociations("vault-shared")
+	if err != nil || !vaultLinked {
+		t.Fatalf("Vault association check = %v, %v; want true", vaultLinked, err)
+	}
+
+	if err := store.Remove("project-a", "vault-shared"); err != nil {
+		t.Fatal(err)
+	}
+	projectLinked, err = store.HasProjectAssociations("project-a")
+	if err != nil || projectLinked {
+		t.Fatalf("Project A should no longer have associations: %v, %v", projectLinked, err)
+	}
+	vaultLinked, err = store.HasVaultAssociations("vault-shared")
+	if err != nil || !vaultLinked {
+		t.Fatalf("Vault should remain associated with Project B: %v, %v", vaultLinked, err)
+	}
+}
