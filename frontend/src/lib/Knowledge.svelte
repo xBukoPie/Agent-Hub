@@ -92,6 +92,7 @@
     selectedNotePath = '';
     noteContent = '';
     indexStatus = null;
+    searchQuery = '';
     searchResults = [];
     searchStaleEntries = 0;
     if (selectedProjectId) await loadAssociations();
@@ -206,6 +207,7 @@
     try {
       await removeVaultFromProject(selectedProjectId, id);
       associations = associations.filter((item) => item.vaultId !== id);
+      searchResults = searchResults.filter((item) => item.vaultId !== id);
       confirmDetachId = '';
       if (selectedVaultId === id) {
         selectedVaultId = associations[0]?.vaultId ?? '';
