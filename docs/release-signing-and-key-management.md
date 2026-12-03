@@ -72,6 +72,7 @@ The utility provides three commands:
 Passphrases are read from standard input, never from command-line arguments or environment variables. The executable refuses interactive terminal input to prevent terminal echo. Pipe the passphrase from a trusted password manager or a secure prompt helper. Do not use a literal password in a command, script, shell history, environment variable, or CI secret. A secure PowerShell prompt can be used as follows; the plaintext exists briefly in process memory while it is piped:
 
 ```powershell
+New-Item -ItemType Directory -Force .\release-keys | Out-Null
 $secure = Read-Host "Signing passphrase" -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {
@@ -87,7 +88,13 @@ finally {
 
 Create each key on its own trusted offline device and use a different passphrase for each key. On Windows, place private-key files on an encrypted volume with access restricted to the key custodian; file mode bits alone do not establish Windows ACL isolation. Keep the public-key records separate from private-key files. The repository ignores the conventional `release-keys/` directory and `*.private.json` files as an additional accidental-commit safeguard, not as a substitute for offline custody.
 
-To sign, first prepare the exact canonical manifest and the current trusted keyring. Each signer independently runs the command below with their own encrypted private-key file and passphrase. The second signer uses the signature file produced by the first signer:
+To sign, first prepare the exact canonical manifest and the current trusted keyring. The keyring has this structure (replace the sample key values with the three generated public keys):
+
+```json
+{"epoch":1,"keys":[{"id":"key-a","publicKey":"BASE64_PUBLIC_KEY_A"},{"id":"key-b","publicKey":"BASE64_PUBLIC_KEY_B"},{"id":"key-c","publicKey":"BASE64_PUBLIC_KEY_C"}],"revokedKeyIds":[]}
+```
+
+Each signer independently runs the command below with their own encrypted private-key file and passphrase. Use the secure prompt helper above for each signer; the second signer uses the signature file produced by the first signer:
 
 ```powershell
 $plain | go run ./cmd/releasekey sign --manifest .\release-manifest.json --key .\key-a.private.json --keyring .\trusted-keys.json --signatures .\release-manifest.signatures.json --passphrase-stdin

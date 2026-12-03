@@ -160,3 +160,16 @@ func TestVerifyAssetChecksSizeAndDigest(t *testing.T) {
 	asset.Size--
 	if err := VerifyAsset(bytes.NewReader(content), asset); err == nil { t.Fatal("expected size mismatch") }
 }
+
+func TestVerifyManifestRejectsNonCanonicalSignatureSet(t *testing.T) {
+	ring, signers := testKeyring(t)
+	payload := validManifestBytes(t)
+	signatures := signedSet(t, payload, signers[0], signers[1])
+	var set SignatureSet
+	if err := json.Unmarshal(signatures, &set); err != nil { t.Fatal(err) }
+	nonCanonical, err := json.MarshalIndent(set, "", "  ")
+	if err != nil { t.Fatal(err) }
+	if _, _, err := VerifyManifest(payload, nonCanonical, ring); err == nil {
+		t.Fatal("expected noncanonical signature-set rejection")
+	}
+}

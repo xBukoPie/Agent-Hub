@@ -151,6 +151,10 @@ func SignManifest(manifestBytes, signatureBytes []byte, keyring Keyring, keyID s
 	if len(signatureBytes) > 0 {
 		if len(signatureBytes) > MaxSignatureBytes { return nil, errors.New("existing signature set exceeds the permitted size") }
 		if err := decodeStrict(signatureBytes, &set); err != nil { return nil, fmt.Errorf("invalid existing signature set: %w", err) }
+		canonical, err := json.Marshal(set)
+		if err != nil || !bytes.Equal(bytes.TrimSpace(signatureBytes), canonical) {
+			return nil, errors.New("existing signature set is not canonical JSON")
+		}
 	}
 	if len(set.Signatures) >= 16 { return nil, errors.New("signature set has reached its maximum entry count") }
 	seen := make(map[string]struct{}, len(set.Signatures))
@@ -158,7 +162,7 @@ func SignManifest(manifestBytes, signatureBytes []byte, keyring Keyring, keyID s
 		if !keyIDPattern.MatchString(entry.KeyID) { return nil, errors.New("existing signature set contains an invalid key ID") }
 		if _, duplicate := seen[entry.KeyID]; duplicate { return nil, errors.New("existing signature set contains a duplicate key ID") }
 		seen[entry.KeyID] = struct{}{}
-		if _, revoked := revokedKey(keyring, entry.KeyID); revoked { return nil, fmt.Errorf("existing signature uses revoked key %q", entry.KeyID) }
+		if isRevokedKey(keyring, entry.KeyID) { return nil, fmt.Errorf("existing signature uses revoked key %q", entry.KeyID) }
 		var existing *TrustedKey
 		for i := range keyring.Keys { if keyring.Keys[i].ID == entry.KeyID { existing = &keyring.Keys[i]; break } }
 		if existing == nil { return nil, fmt.Errorf("existing signature uses unknown key %q", entry.KeyID) }
@@ -177,9 +181,9 @@ func SignManifest(manifestBytes, signatureBytes []byte, keyring Keyring, keyID s
 	return result, nil
 }
 
-func revokedKey(keyring Keyring, id string) (struct{}, bool) {
-	for _, revoked := range keyring.RevokedKeyIDs { if revoked == id { return struct{}{}, true } }
-	return struct{}{}, false
+func isRevokedKey(keyring Keyring, id string) bool {
+	for _, revoked := range keyring.RevokedKeyIDs { if revoked == id { return true } }
+	return false
 }
 
 func privateKeyAAD(id, publicKey string) []byte {
@@ -200,7 +204,9 @@ func pbkdf2SHA256(password, salt []byte, iterations, keyLength int) []byte {
 		for i := 1; i < iterations; i++ {
 			mac = hmac.New(sha256.New, password)
 			_, _ = mac.Write(u)
-			u = mac.Sum(nil)
+			next := mac.Sum(nil)
+			zeroBytes(u)
+			u = next
 			for j := range t { t[j] ^= u[j] }
 		}
 		result = append(result, t...)

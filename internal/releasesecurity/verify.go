@@ -108,6 +108,10 @@ func verifySignatures(payload, signatureBytes []byte, keyring Keyring) ([]string
 	if len(signatureBytes) == 0 || len(signatureBytes) > MaxSignatureBytes { return nil, ErrInsufficientSignatures }
 	var set SignatureSet
 	if err := decodeStrict(signatureBytes, &set); err != nil { return nil, fmt.Errorf("invalid signature set: %w", err) }
+	canonical, err := json.Marshal(set)
+	if err != nil || !bytes.Equal(bytes.TrimSpace(signatureBytes), canonical) {
+		return nil, errors.New("signature set is not canonical JSON")
+	}
 	if len(set.Signatures) == 0 || len(set.Signatures) > 16 { return nil, ErrInsufficientSignatures }
 
 	keys := make(map[string]ed25519.PublicKey, len(keyring.Keys))

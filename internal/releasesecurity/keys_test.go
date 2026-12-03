@@ -97,3 +97,17 @@ func TestPBKDF2SHA256MatchesRFC6070StyleVector(t *testing.T) {
 	const want = "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
 	if got != want { t.Fatalf("PBKDF2 mismatch: got %s, want %s", got, want) }
 }
+
+func TestSignManifestRejectsNonCanonicalExistingSignatureSet(t *testing.T) {
+	ring, signers := testKeyring(t)
+	payload := validManifestBytes(t)
+	one, err := SignManifest(payload, nil, ring, signers[0].id, signers[0].private)
+	if err != nil { t.Fatal(err) }
+	var set SignatureSet
+	if err := json.Unmarshal(one, &set); err != nil { t.Fatal(err) }
+	nonCanonical, err := json.MarshalIndent(set, "", "  ")
+	if err != nil { t.Fatal(err) }
+	if _, err := SignManifest(payload, nonCanonical, ring, signers[1].id, signers[1].private); err == nil {
+		t.Fatal("expected noncanonical existing signature-set rejection")
+	}
+}
