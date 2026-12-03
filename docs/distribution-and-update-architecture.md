@@ -24,6 +24,13 @@ Architecture decision approved on 2026-12-03. This document records the Phase 9 
 
 The current Windows CI workflow does not upload artifacts, so no retention change is needed there yet. Apply the short retention setting when a release-build workflow first introduces temporary artifacts.
 
+## Current toolchain audit
+
+- The repository currently declares `github.com/wailsapp/wails/v3 v3.0.0` and Go 1.26.
+- The repository currently has no Wails `build/` configuration directory, root Wails `Taskfile.yml`, or `wails.json`. The generated packaging scaffold therefore needs to be established and validated before a package command can be relied on.
+- Current Wails v3 documentation describes a Windows packaging command and NSIS installer customization, but the exact output and required tooling must be verified against the pinned v3.0.0 CLI rather than copied from a different Wails version.
+- No production release assets or published GitHub Releases currently exist in this repository.
+
 ## Distribution components
 
 1. **Agent Hub application** — the installed Wails desktop application.
@@ -67,7 +74,7 @@ The concrete signing format, key custody, certificate provisioning, and timestam
 
 ## Implementation sequence
 
-1. Audit Wails 3 Windows build and installer capabilities in the current repository and supported toolchain.
+1. Complete the Wails 3 Windows build and installer audit against the pinned CLI and establish the missing project packaging scaffold.
 2. Select the Windows installer and independent-helper approach, including signing and rollback mechanics.
 3. Add reproducible Windows packaging and local install/repair/uninstall verification.
 4. Add a tag-driven release workflow that publishes packages to this repository's GitHub Releases.
