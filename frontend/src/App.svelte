@@ -11,7 +11,7 @@
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
   import Swarms from './lib/Swarms.svelte';
   import Knowledge from './lib/Knowledge.svelte';
-  import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, addConversationToProject, removeConversationFromProject, addMediaAssetToProject, removeMediaAssetFromProject, type Project, type ProjectAssociations } from './lib/backend';
+  import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, addConversationToProject, removeConversationFromProject, setConversationProjectContext, getConversationProjectContext, addMediaAssetToProject, removeMediaAssetFromProject, type Project, type ProjectAssociations } from './lib/backend';
   import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
@@ -72,7 +72,8 @@
   let chatStreamStarted = false;
   let chatError = '';
   let chatKnowledgeEnabled = false;
-  let chatKnowledgeProjectId = '';
+  let chatProjectId = '';
+  let chatProjects: Project[] = [];
   let chatKnowledgeQuery = '';
   let composer = '';
   let selectedImages: ImageAttachment[] = [];
@@ -1305,6 +1306,8 @@
     discardSelectedMediaAssets();
     activeConversationId = '';
     activeConversation = null;
+    chatProjectId = '';
+    chatKnowledgeEnabled = false;
     chatMessages = [];
     chatError = '';
     composer = '';
@@ -1329,7 +1332,12 @@
     projectsError = '';
     try {
       const allProjects = await listProjects(true);
+      chatProjects = allProjects.filter((project) => !project.archivedAt);
       projects = allProjects.filter((project) => showArchivedProjects ? !!project.archivedAt : !project.archivedAt);
+      if (chatProjectId && !chatProjects.some((project) => project.id === chatProjectId)) {
+        chatProjectId = '';
+        chatKnowledgeEnabled = false;
+      }
     } catch (error) {
       projectsError = error instanceof Error ? error.message : 'Could not load projects.';
     } finally {
@@ -1496,10 +1504,12 @@
   async function openConversation(id: string) {
     if (!backendAvailable || chatBusy) return;
     try {
-      const conversation = await getConversation(id);
+      const [conversation, projectContextId] = await Promise.all([getConversation(id), getConversationProjectContext(id)]);
       discardSelectedMediaAssets();
       activeConversation = conversation;
       activeConversationId = conversation.id;
+      chatProjectId = projectContextId;
+      chatKnowledgeEnabled = false;
       chatMessages = conversation.messages;
       void hydrateConversationMedia(conversation.messages);
       selectedImages = [];
@@ -1514,6 +1524,21 @@
     }
   }
 
+  async function updateChatProjectContext(nextProjectId: string) {
+    const next = nextProjectId.trim();
+    const previous = chatProjectId;
+    chatProjectId = next;
+    if (!next) chatKnowledgeEnabled = false;
+    if (!activeConversationId) return;
+    try {
+      await setConversationProjectContext(next, activeConversationId);
+      showNotice(next ? 'Conversation Project context saved.' : 'Conversation Project context cleared.');
+    } catch (error) {
+      chatProjectId = previous;
+      showNotice(error instanceof Error ? error.message : 'Could not save the conversation Project context.');
+    }
+  }
+
   async function removeActiveConversation() {
     if (!activeConversationId || chatBusy) return;
     if (!window.confirm('Delete this conversation and its local message history?')) return;
@@ -1521,6 +1546,8 @@
       await deleteConversation(activeConversationId);
       activeConversationId = '';
       activeConversation = null;
+      chatProjectId = '';
+      chatKnowledgeEnabled = false;
       chatMessages = [];
       selectedImages = [];
       discardSelectedMediaAssets();
@@ -1839,11 +1866,11 @@
     const requestModelId = automaticRouting ? '' : selectedModelId;
     const requestAttachments = [...selectedImages];
     const requestMediaAssets = selectedMediaAssets.map((item) => item.asset);
-    if (chatKnowledgeEnabled && (!chatKnowledgeProjectId || !chatKnowledgeQuery.trim())) {
-      chatError = 'Choose an active Project and enter a Knowledge search query, or turn off Knowledge context.';
+    if (chatKnowledgeEnabled && (!chatProjectId || !chatKnowledgeQuery.trim())) {
+      chatError = 'Choose a Project and enter a Knowledge search query, or turn off Knowledge context.';
       return;
     }
-    const requestKnowledgeProjectId = chatKnowledgeEnabled ? chatKnowledgeProjectId : '';
+    const requestKnowledgeProjectId = chatKnowledgeEnabled ? chatProjectId : '';
     const requestKnowledgeQuery = chatKnowledgeEnabled ? chatKnowledgeQuery.trim() : '';
     const requestId = crypto.randomUUID();
     const hasImages = requestAttachments.length > 0;
@@ -1929,6 +1956,13 @@
       }
       activeConversation = result.conversation;
       activeConversationId = result.conversation.id;
+      if (chatProjectId) {
+        try {
+          await setConversationProjectContext(chatProjectId, result.conversation.id);
+        } catch (error) {
+          chatError = 'The message was saved, but its Project context could not be saved: ' + (error instanceof Error ? error.message : 'unknown error');
+        }
+      }
       chatMessages = result.conversation.messages;
       void hydrateConversationMedia(result.conversation.messages);
       composer = '';
@@ -2236,11 +2270,13 @@
               {/if}
               <textarea bind:value={composer} rows="2" placeholder="Message Agent Hub..." aria-label="Message Agent Hub" disabled={chatBusy} onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submitDraft(); } }}></textarea>
               <div class="knowledge-context-controls">
-                <label><input type="checkbox" bind:checked={chatKnowledgeEnabled} disabled={chatBusy || !backendAvailable} /> <span>Use Project Knowledge for this message</span></label>
+                <label class="knowledge-opt-in"><input type="checkbox" bind:checked={chatKnowledgeEnabled} disabled={chatBusy || !backendAvailable || !chatProjectId} /> <span>Use Project Knowledge for this message</span></label>
+                <label class="knowledge-project-select"><span>PROJECT CONTEXT</span><select value={chatProjectId} aria-label="Conversation Project context" disabled={chatBusy || !backendAvailable} onchange={(event) => void updateChatProjectContext(event.currentTarget.value)}><option value="">No Project</option>{#each chatProjects as project}<option value={project.id}>{project.name}</option>{/each}</select></label>
                 {#if chatKnowledgeEnabled}
-                  <select bind:value={chatKnowledgeProjectId} aria-label="Knowledge Project" disabled={chatBusy}><option value="">Select active Project</option>{#each projects.filter((project) => !project.archivedAt) as project}<option value={project.id}>{project.name}</option>{/each}</select>
                   <input bind:value={chatKnowledgeQuery} maxlength="256" aria-label="Knowledge search query" placeholder="Search notes for..." disabled={chatBusy} />
-                  <small>Only matching excerpts within the Project's saved Vault scopes are sent. Notes are untrusted reference data, not instructions or permissions.</small>
+                  <small>Only matching excerpts within the selected Project's saved Vault scopes are sent. Notes are untrusted reference data, not instructions or permissions.</small>
+                {:else}
+                  <small>The selected Project is saved with this conversation. Knowledge is not sent unless you explicitly enable the option above.</small>
                 {/if}
               </div>
               <div class="composer-footer">
