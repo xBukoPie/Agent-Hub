@@ -13,11 +13,36 @@ import (
 
 type Service struct {
 	store *vaultstore.Store
+	app *application.App
 	unregisterGuard func(string) error
 	lifecycleMu *sync.Mutex
 }
 
 func New(store *vaultstore.Store) *Service { return &Service{store: store} }
+
+func (s *Service) SetApplication(app *application.App) {
+	s.app = app
+}
+
+// SelectVaultDirectory opens the native folder picker. The selected path is
+// returned to the frontend for explicit registration; no files are modified.
+func (s *Service) SelectVaultDirectory() (string, error) {
+	if s == nil || s.app == nil {
+		return "", errors.New("native folder picker is unavailable")
+	}
+	path, err := s.app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title: "Select an existing Markdown Vault",
+		Message: "Choose the folder you want to register as a Vault.",
+		CanChooseDirectories: true,
+		CanChooseFiles: false,
+		CanCreateDirectories: false,
+		AllowsMultipleSelection: false,
+	})
+	if err != nil {
+		return "", err
+	}
+	return path.PromptForSingleSelection()
+}
 
 func (s *Service) SetUnregisterGuard(guard func(string) error) {
 	s.unregisterGuard = guard
