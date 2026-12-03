@@ -25,11 +25,18 @@ type KnowledgeSearcher interface {
 	SearchProjectKnowledge(projectID, query string, limit int) (knowledge.KnowledgeSearchResponse, error)
 }
 
+type ProjectReferenceCleaner interface {
+	RemoveConversationReferences(conversationID string) error
+	RemoveMediaAssetReferences(assetID string) error
+}
+
 type Service struct {
 	store *conversationstore.Store
 	mediaAssets *mediaasset.Store
 	providers *providerservice.Service
 	knowledge KnowledgeSearcher
+	projectReferences ProjectReferenceCleaner
+	lifecycleMu *sync.Mutex
 	requestsMu sync.Mutex
 	activeRequests map[string]context.CancelFunc
 	streamEmitter func(string, any)
@@ -60,6 +67,16 @@ func (s *Service) SetMediaAssetStore(store *mediaasset.Store) {
 // SetKnowledgeSearcher injects the local, scope-enforcing Knowledge service.
 func (s *Service) SetKnowledgeSearcher(searcher KnowledgeSearcher) {
 	s.knowledge = searcher
+}
+
+// SetProjectReferenceCleaner injects Project metadata cleanup for deleted source records.
+func (s *Service) SetProjectReferenceCleaner(cleaner ProjectReferenceCleaner) {
+	s.projectReferences = cleaner
+}
+
+// SetLifecycleMutex serializes source deletion with Project association changes.
+func (s *Service) SetLifecycleMutex(mu *sync.Mutex) {
+	s.lifecycleMu = mu
 }
 
 // ImportMediaAsset stores the original bytes locally and returns the metadata
@@ -156,16 +173,19 @@ func (s *Service) DeleteMediaAsset(id string) error {
 	if s == nil || s.mediaAssets == nil {
 		return errors.New("media asset store is unavailable")
 	}
+	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }
 	if s.store != nil {
 		referenced, err := s.store.HasMediaAssetReference(id)
-		if err != nil {
-			return err
-		}
-		if referenced {
-			return errors.New("media asset is still referenced by a saved conversation")
+		if err != nil { return err }
+		if referenced { return errors.New("media asset is still referenced by a saved conversation") }
+	}
+	if err := s.mediaAssets.Delete(id); err != nil { return err }
+	if s.projectReferences != nil {
+		if err := s.projectReferences.RemoveMediaAssetReferences(id); err != nil {
+			return fmt.Errorf("media asset was deleted, but Project reference cleanup failed: %w", err)
 		}
 	}
-	return s.mediaAssets.Delete(id)
+	return nil
 }
 
 func (s *Service) emitStreamChunk(requestID, chunk string) {
@@ -211,7 +231,15 @@ func (s *Service) GetConversation(id string) (conversationstore.Conversation, er
 }
 
 func (s *Service) DeleteConversation(id string) error {
-	return s.store.Delete(id)
+	if s == nil || s.store == nil { return errors.New("conversation store is unavailable") }
+	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }
+	if err := s.store.Delete(id); err != nil { return err }
+	if s.projectReferences != nil {
+		if err := s.projectReferences.RemoveConversationReferences(id); err != nil {
+			return fmt.Errorf("conversation was deleted, but Project reference cleanup failed: %w", err)
+		}
+	}
+	return nil
 }
 
 // SendMessage performs one explicit text-generation turn. The provider service
