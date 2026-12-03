@@ -70,12 +70,12 @@ func (s *Service) AssociateVaultWithProject(projectID, vaultID string) (ProjectV
 	if project.ArchivedAt != nil {
 		return ProjectVaultAssociation{}, ErrProjectArchived
 	}
-	vault, err := s.vaults.Get(vaultID)
+	vault, err := s.vaults.Verify(vaultID)
 	if err != nil {
 		return ProjectVaultAssociation{}, err
 	}
 	if vault.Status != vaultstore.StatusAvailable {
-		return ProjectVaultAssociation{}, errors.New("verify the Vault and make it available before associating it with a Project")
+		return ProjectVaultAssociation{}, errors.New("the Vault root changed or is unavailable; re-register or restore the original directory before associating it")
 	}
 	return s.associations.Add(projectID, vaultID)
 }
@@ -122,12 +122,12 @@ func (s *Service) ListProjectMarkdown(projectID, vaultID string) ([]MarkdownFile
 	if err != nil {
 		return nil, err
 	}
-	vault, err := s.vaults.Get(vaultID)
+	vault, err := s.vaults.Verify(vaultID)
 	if err != nil {
 		return nil, err
 	}
 	if vault.Status != vaultstore.StatusAvailable {
-		return nil, errors.New("Vault is not currently available; verify it before browsing")
+		return nil, errors.New("Vault root changed or is unavailable; browsing is blocked until it is revalidated")
 	}
 	return ListMarkdown(vault.RootPath, association.Scopes)
 }
@@ -144,12 +144,12 @@ func (s *Service) ReadProjectMarkdown(projectID, vaultID, relativePath string) (
 	if err != nil {
 		return "", err
 	}
-	vault, err := s.vaults.Get(vaultID)
+	vault, err := s.vaults.Verify(vaultID)
 	if err != nil {
 		return "", err
 	}
 	if vault.Status != vaultstore.StatusAvailable {
-		return "", errors.New("Vault is not currently available; verify it before reading")
+		return "", errors.New("Vault root changed or is unavailable; reading is blocked until it is revalidated")
 	}
 	content, err := ReadMarkdown(vault.RootPath, relativePath, association.Scopes)
 	if err != nil {
