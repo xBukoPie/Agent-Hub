@@ -63,11 +63,20 @@ Build and run the utility from the repository root:
 go run ./cmd/releasekey help
 ```
 
-The utility provides three commands:
+The utility provides four commands:
 
 - `keygen`: generates one Ed25519 key pair. The private key is encrypted with AES-256-GCM using a key derived with PBKDF2-HMAC-SHA256 (600,000 iterations). It requires a passphrase of at least 16 bytes. Both output files are created exclusively; existing files are never overwritten.
 - `sign`: adds one detached signature to a manifest. It verifies that the private key matches an active key in the supplied keyring and rejects duplicate, unknown, revoked, or invalid existing signatures. The first signature is an intermediate file; the second distinct signer completes the threshold.
 - `verify`: verifies the manifest and the complete 2-of-3 signature set.
+- `manifest`: hashes the exact release files and writes canonical manifest JSON. Asset entries are sorted by filename and the output is created exclusively.
+
+Create the manifest only after the final Windows executable and installer have been built. Run this from the repository root, using the exact filenames that will be attached to the GitHub Release:
+
+```powershell
+go run ./cmd/releasekey manifest --version 0.1.0 --channel testing --asset Agent-Hub.exe=bin/Agent-Hub.exe --asset Agent-Hub-amd64-installer.exe=bin/Agent-Hub-amd64-installer.exe --out release-manifest.json
+```
+
+The command calculates each file's size and SHA-256 digest directly, rejects symlinks and unsafe/duplicate asset names, and refuses to overwrite an existing manifest. Treat the manifest as immutable after the first signer signs it. If any release asset changes, generate a new manifest and obtain both signatures again.
 
 Passphrases are read from standard input, never from command-line arguments or environment variables. The executable refuses interactive terminal input to prevent terminal echo. Pipe the passphrase from a trusted password manager or a secure prompt helper. Do not use a literal password in a command, script, shell history, environment variable, or CI secret. This PowerShell helper prompts without displaying the passphrase; the plaintext exists briefly in process memory while it is piped:
 
