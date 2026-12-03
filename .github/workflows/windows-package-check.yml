@@ -92,7 +92,16 @@ jobs:
             if ((Get-Item $path).Length -le 0) {
               throw "Package output is empty: $path"
             }
-            Write-Host "$path - $((Get-Item $path).Length) bytes"
+            $size = (Get-Item $path).Length
+            $limit = switch ($path) {
+              'bin/Agent-Hub.exe' { 40MB }
+              'bin/Agent-Hub-update.exe' { 15MB }
+              'bin/Agent-Hub-amd64-installer.exe' { 25MB }
+            }
+            if ($size -gt $limit) {
+              throw "$path exceeded its package-size budget ($size bytes > $limit bytes)."
+            }
+            Write-Host "$path - $size bytes (budget: $limit bytes)"
           }
 
       - name: Smoke install and verify bundled executables

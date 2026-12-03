@@ -125,3 +125,8 @@ go run ./cmd/releasekey verify --manifest .\release-manifest.json --signatures .
 ```
 
 The tool does not upload releases, provision trust roots, or integrate with the in-app updater. Do not create production keys or publish a trusted release until the public-key provisioning and updater-verification stages are complete.
+
+
+## Windows Authenticode distinction
+
+The 2-of-3 Ed25519 signatures authenticate the release manifest and payloads to Agent Hub's own updater. They are not Windows Authenticode signatures. They do not make Windows display a verified publisher identity or eliminate SmartScreen reputation warnings. Authenticode signing would require a separate publisher certificate and signing process; no such certificate is currently configured.
