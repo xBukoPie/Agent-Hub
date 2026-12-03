@@ -3,14 +3,17 @@
   import { Plus, Save, Play, RefreshCw, Trash2, X, ChevronDown, ChevronRight, ShieldCheck, Clock3, CheckCircle2, AlertCircle, PauseCircle, Bot, GitBranch, ArrowUp, ArrowDown, FileText, Sparkles } from '@lucide/svelte';
   import {
     listAgentProfiles, listSwarmDefinitions, saveSwarmDefinition, deleteSwarmDefinition, generateSwarmPlan,
-    listSwarmRuns, startSwarmRun, continueSwarmRun, cancelSwarmRun, getTaskHistory,
-    getSwarmPendingToolApproval, approveToolTask, rejectToolTask,
-    type AgentProfile, type SwarmDefinition, type SwarmTask, type SwarmRun, type PendingToolApproval, type TaskHistoryRecord, type SwarmPlanResult
+    listSwarmRuns, startSwarmRun, continueSwarmRun, cancelSwarmRun, deleteSwarmRun, getTaskHistory,
+    getSwarmPendingToolApproval, approveToolTask, rejectToolTask, getRunHistoryInfo, updateRunRetentionSettings,
+    type AgentProfile, type SwarmDefinition, type SwarmTask, type SwarmRun, type PendingToolApproval, type TaskHistoryRecord, type SwarmPlanResult, type SwarmRunHistoryInfo, type SwarmRunRetentionSettings
   } from './backend';
 
   let profiles: AgentProfile[] = [];
   let definitions: SwarmDefinition[] = [];
   let runs: SwarmRun[] = [];
+  let historyInfo: SwarmRunHistoryInfo = { storedRuns:0, limit:100, warningThreshold:80, criticalThreshold:90, warningLevel:'', retention:{ enabled:false, keepRecent:50 } };
+  let retentionDraft: SwarmRunRetentionSettings = { enabled:false, keepRecent:50 };
+  let retentionSaving = false;
   let selectedDefinitionId = '';
   let selectedRunId = '';
   let draft: SwarmDefinition = emptyDefinition();
@@ -61,10 +64,12 @@
     loading = true;
     error = '';
     try {
-      const [agents, saved, history] = await Promise.all([listAgentProfiles(), listSwarmDefinitions(), listSwarmRuns(50)]);
+      const [agents, saved, history, capacity] = await Promise.all([listAgentProfiles(), listSwarmDefinitions(), listSwarmRuns(100), getRunHistoryInfo()]);
       profiles = agents;
       definitions = saved;
       runs = history;
+      historyInfo = capacity;
+      retentionDraft = { ...capacity.retention };
       if (!selectedDefinitionId || !saved.some((item) => item.id === selectedDefinitionId)) selectedDefinitionId = saved[0]?.id ?? '';
       if (!selectedRunId || !history.some((item) => item.id === selectedRunId)) selectedRunId = history[0]?.id ?? '';
       await refreshApproval();
@@ -77,7 +82,9 @@
 
   async function refreshRuns() {
     try {
-      runs = await listSwarmRuns(50);
+      const [history, capacity] = await Promise.all([listSwarmRuns(100), getRunHistoryInfo()]);
+      runs = history;
+      historyInfo = capacity;
       if (selectedRunId && runs.some((run) => run.id === selectedRunId)) await refreshApproval();
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not refresh swarm runs.';
@@ -274,6 +281,53 @@
     }
   }
 
+  function isTerminalRun(status: string): boolean {
+    return ['completed', 'failed', 'blocked', 'cancelled', 'interrupted'].includes(status);
+  }
+
+  async function saveRetention() {
+    retentionSaving = true;
+    error = '';
+    try {
+      const saved = await updateRunRetentionSettings({
+        enabled: retentionDraft.enabled,
+        keepRecent: Math.max(1, Math.min(100, Math.trunc(Number(retentionDraft.keepRecent) || 50)))
+      });
+      retentionDraft = { ...saved };
+      historyInfo = await getRunHistoryInfo();
+      notice = saved.enabled
+        ? `Automatic cleanup enabled. Up to ${saved.keepRecent} recent terminal runs will be retained when history reaches capacity.`
+        : 'Automatic cleanup disabled. Run records will require manual deletion at capacity.';
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'Could not save run retention settings.';
+    } finally {
+      retentionSaving = false;
+    }
+  }
+
+  async function removeRun(run: SwarmRun) {
+    if (!isTerminalRun(run.status) || runningAction) return;
+    const confirmed = window.confirm(`Delete the "${run.definitionName}" run record? Its child agent task history will remain available.`);
+    if (!confirmed) return;
+    runningAction = run.id;
+    error = '';
+    try {
+      await deleteSwarmRun(run.id);
+      if (selectedRunId === run.id) {
+        selectedRunId = '';
+        pendingApproval = null;
+        pendingApprovalTaskId = '';
+      }
+      if (expandedRunId === run.id) expandedRunId = '';
+      await refreshRuns();
+      notice = 'Swarm run record deleted. Child agent task history was preserved.';
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'Could not delete this run record.';
+    } finally {
+      runningAction = '';
+    }
+  }
+
   async function continueProviderApproval(run: SwarmRun) {
     runningAction = run.id;
     error = '';
@@ -356,6 +410,13 @@
 
   {#if error}<div class="swarm-alert" role="alert"><AlertCircle size={16}/>{error}</div>{/if}
   {#if notice}<div class="swarm-notice" role="status">{notice}</div>{/if}
+  {#if !loading && historyInfo.warningLevel}
+    <div class:critical={historyInfo.warningLevel === 'critical'} class="swarm-capacity-warning" role="status">
+      <AlertCircle size={16}/>
+      <span><strong>{historyInfo.warningLevel === 'critical' ? 'Run history is almost full.' : 'Run history is approaching its limit.'}</strong>
+      {historyInfo.storedRuns} of {historyInfo.limit} records stored. {historyInfo.retention.enabled ? 'Automatic cleanup will run when capacity is reached.' : 'Automatic cleanup is off; enable it below or delete terminal records manually.'}</span>
+    </div>
+  {/if}
   {#if loading}
     <div class="swarm-empty"><RefreshCw size={20}/><strong>Loading local swarm data…</strong></div>
   {:else if profiles.length === 0}
@@ -363,9 +424,18 @@
   {:else}
     <div class="swarm-overview">
       <article><span>SAVED TEAMS</span><strong>{definitions.length}</strong><small>Reusable definitions</small></article>
-      <article><span>RECENT RUNS</span><strong>{runs.length}</strong><small>Stored run records</small></article>
+      <article><span>RUN HISTORY</span><strong>{historyInfo.storedRuns}/{historyInfo.limit}</strong><small>Stored run records</small></article>
       <article><span>ACTIVE / WAITING</span><strong>{runs.filter((run) => run.status === 'running' || run.status === 'approval_required').length}</strong><small>Live backend states</small></article>
     </div>
+
+    <section class="swarm-panel swarm-retention-panel">
+      <div class="swarm-retention-copy"><span class="swarm-eyebrow">HISTORY MANAGEMENT</span><h2>Run retention</h2><p>Automatic cleanup is off by default. When enabled, it runs only when the 100-record store is full and removes the oldest terminal runs. Active and approval-waiting runs are never removed.</p><small>Capacity warnings appear at {historyInfo.warningThreshold} and {historyInfo.criticalThreshold} records.</small></div>
+      <div class="swarm-retention-controls">
+        <label><input type="checkbox" bind:checked={retentionDraft.enabled}/> Enable automatic cleanup</label>
+        <label class="swarm-retention-count">Keep recent terminal runs <input type="number" min="1" max="100" bind:value={retentionDraft.keepRecent} disabled={!retentionDraft.enabled}/></label>
+        <button class="swarm-button primary" disabled={retentionSaving} onclick={() => void saveRetention()}>{retentionSaving ? 'Saving…' : 'Save retention settings'}</button>
+      </div>
+    </section>
 
     <div class="swarm-layout">
       <section class="swarm-panel swarm-teams">
@@ -403,6 +473,9 @@
                   <span class="swarm-status-label {run.status}">{statusLabel(run.status)}</span>
                   {#if expandedRunId === run.id}<ChevronDown size={15}/>{:else}<ChevronRight size={15}/>{/if}
                 </button>
+                {#if isTerminalRun(run.status)}
+                  <div class="swarm-run-actions"><button class="swarm-button danger" disabled={runningAction !== ''} onclick={() => void removeRun(run)}><Trash2 size={13}/> Delete run record</button></div>
+                {/if}
                 {#if expandedRunId === run.id}
                   <div class="swarm-run-details">
                     {#each run.definition.tasks as task}
@@ -599,11 +672,13 @@
   .swarm-notice{border-color:#405a3b;background:#1b261b;color:#b7d7a6}
   .swarm-empty,.swarm-list-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;padding:32px 18px;border:1px dashed var(--line,#303b35);border-radius:10px;color:var(--muted,#87948b);text-align:center;font-size:12px}
   .swarm-empty strong{color:#dce6dd}.swarm-empty p{margin:0}
+  .swarm-capacity-warning{display:flex;align-items:flex-start;gap:9px;padding:11px 13px;border:1px solid #80653b;border-radius:8px;background:#2a2418;color:#e6c88f;font-size:10px;line-height:1.5}.swarm-capacity-warning strong{display:block;color:#f0d7a6}.swarm-capacity-warning.critical{border-color:#75433f;background:#2a1c1b;color:#efb0a8}.swarm-capacity-warning.critical strong{color:#f2c0b9}
   .swarm-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
   .swarm-overview article,.swarm-panel{border:1px solid var(--line,#303b35);border-radius:10px;background:#111916}
   .swarm-overview article{display:flex;flex-direction:column;gap:5px;padding:13px 15px}
   .swarm-overview span,.swarm-panel header .swarm-eyebrow{font:8px var(--mono,monospace);letter-spacing:.8px;color:#839188}
   .swarm-overview strong{font-size:22px;color:#e4eee5}.swarm-overview small{font-size:9px;color:#7e8b82}
+  .swarm-retention-panel{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:14px 15px}.swarm-retention-copy{display:flex;flex-direction:column;gap:5px;max-width:650px}.swarm-retention-copy h2{margin:0;font-size:14px}.swarm-retention-copy p{margin:0;color:#9aa79d;font-size:10px;line-height:1.5}.swarm-retention-copy small{color:#839188;font-size:9px}.swarm-retention-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}.swarm-retention-controls>label:first-child{display:flex;align-items:center;gap:6px;color:#c4d0c5;font-size:10px;white-space:nowrap}.swarm-retention-controls input[type=checkbox]{accent-color:#a6c98c}.swarm-retention-count{display:flex;align-items:center;gap:7px;color:#9aa79d;font-size:9px;white-space:nowrap}.swarm-retention-count input{width:62px;padding:7px;border:1px solid #344239;border-radius:6px;background:#0d1411;color:#e2ebe3}.swarm-retention-count input:disabled{opacity:.45}.swarm-run-actions{display:flex;justify-content:flex-end;padding:0 12px 8px}.swarm-run-actions .swarm-button{padding:6px 9px;font-size:9px}
   .swarm-layout{display:grid;grid-template-columns:minmax(245px,.78fr) minmax(0,1.65fr);gap:12px;align-items:start}
   .swarm-panel{min-width:0;overflow:hidden}
   .swarm-panel>header,.swarm-editor-modal>header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px;border-bottom:1px solid var(--line,#303b35)}
@@ -647,5 +722,5 @@
   .swarm-task-editor-heading{display:flex;align-items:center;justify-content:space-between}.swarm-task-editor-heading h3{margin:4px 0 0;font-size:14px}.swarm-task-editor{display:flex;flex-direction:column;gap:11px;padding:12px;border:1px solid #354239;border-radius:9px;background:#151d19}.swarm-task-editor>header{display:flex;justify-content:space-between;align-items:center}.swarm-task-editor>header strong{font-size:11px;color:#b9d1ad}
   .swarm-dependency-picker{display:flex;flex-wrap:wrap;gap:9px}.swarm-dependency-picker label{display:flex;align-items:center;gap:5px;color:#c0cbc1;font-size:9px}.swarm-dependency-picker small{color:#849188;font-size:9px}.swarm-inline-warning{margin:0;color:#e3c18a;font-size:10px}
   @media(max-width:900px){.swarm-layout{grid-template-columns:1fr}.swarm-overview{grid-template-columns:repeat(3,minmax(0,1fr))}}
-  @media(max-width:620px){.swarm-page-heading{align-items:flex-start;flex-direction:column}.swarm-overview{grid-template-columns:1fr}.swarm-preview-tasks,.swarm-agent-picker{grid-template-columns:1fr}.swarm-status-label{display:none}.swarm-run-details{padding-left:12px}.swarm-modal-backdrop{padding:8px}.swarm-editor-modal{max-height:96vh}}
+  @media(max-width:620px){.swarm-retention-panel{align-items:flex-start;flex-direction:column}.swarm-retention-controls{justify-content:flex-start}.swarm-page-heading{align-items:flex-start;flex-direction:column}.swarm-overview{grid-template-columns:1fr}.swarm-preview-tasks,.swarm-agent-picker{grid-template-columns:1fr}.swarm-status-label{display:none}.swarm-run-details{padding-left:12px}.swarm-modal-backdrop{padding:8px}.swarm-editor-modal{max-height:96vh}}
 </style>
