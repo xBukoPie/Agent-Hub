@@ -1110,6 +1110,24 @@ export type KnowledgeIndexResult = {
   refreshedAt: string;
 };
 
+export type KnowledgeSearchResult = {
+  projectId: string;
+  vaultId: string;
+  vaultName: string;
+  relativePath: string;
+  heading: string;
+  startLine: number;
+  endLine: number;
+  excerpt: string;
+};
+
+export type KnowledgeSearchResponse = {
+  query: string;
+  results: KnowledgeSearchResult[];
+  staleEntries: number;
+  searchedAt: string;
+};
+
 const vaultService = 'github.com/xBukoPie/Agent-Hub/internal/vaultservice.Service';
 const knowledgeService = 'github.com/xBukoPie/Agent-Hub/internal/knowledge.Service';
 
@@ -1167,4 +1185,8 @@ export async function indexProjectVault(projectId: string, vaultId: string): Pro
 
 export async function getProjectVaultIndexStatus(projectId: string, vaultId: string): Promise<KnowledgeIndexStatus> {
   return await Call.ByName(`${knowledgeService}.GetProjectVaultIndexStatus`, projectId, vaultId) as KnowledgeIndexStatus;
+}
+
+export async function searchProjectKnowledge(projectId: string, query: string, limit = 8): Promise<KnowledgeSearchResponse> {
+  return await Call.ByName(`${knowledgeService}.SearchProjectKnowledge`, projectId, query, limit) as KnowledgeSearchResponse;
 }
