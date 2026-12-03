@@ -165,7 +165,7 @@ func (s *AssociationStore) applyIndexSnapshot(projectID, vaultID string, records
 		lineCount := strings.Count(record.content, "\n") + 1
 		if strings.TrimSpace(record.content) != "" {
 			if _, err := tx.Exec("INSERT INTO knowledge_index_chunks (project_id,vault_id,relative_path,chunk_index,heading,start_line,end_line,content) VALUES(?,?,?,?,?,?,?,?)",
-				projectID, vaultID, record.path, 0, "", 1, lineCount, record.content); err != nil { return fmt.Errorf("save indexed note text: %w", err) }
+				projectID, vaultID, record.path, 0, firstMarkdownHeading(record.content), 1, lineCount, record.content); err != nil { return fmt.Errorf("save indexed note text: %w", err) }
 		}
 	}
 	_, err = tx.Exec(
@@ -189,4 +189,21 @@ func (s *AssociationStore) indexStatus(projectID, vaultID string) (IndexStatus, 
 		status.LastRefreshedAt = &value
 	}
 	return status, nil
+}
+
+func firstMarkdownHeading(markdown string) string {
+	for _, line := range strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if len(trimmed) < 2 || trimmed[0] != '#' {
+			continue
+		}
+		count := 0
+		for count < len(trimmed) && count < 6 && trimmed[count] == '#' {
+			count++
+		}
+		if count > 0 && count < len(trimmed) && trimmed[count] == ' ' {
+			return strings.TrimSpace(strings.TrimLeft(trimmed, "#"))
+		}
+	}
+	return ""
 }
