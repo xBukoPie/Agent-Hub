@@ -2,7 +2,6 @@ package knowledge
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -294,7 +293,6 @@ func truncateUTF8(value string, maxBytes int) string {
 	if len(value) <= maxBytes {
 		return value
 	}
-	value = string([]rune(value)[:len([]rune(value))])
 	for len(value) > maxBytes {
 		_, size := utf8.DecodeLastRuneInString(value)
 		if size == 0 {
@@ -305,4 +303,3 @@ func truncateUTF8(value string, maxBytes int) string {
 	return strings.TrimSpace(value)
 }
 
-var _ = sql.ErrNoRows
