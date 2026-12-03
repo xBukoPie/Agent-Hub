@@ -422,6 +422,16 @@
       {historyInfo.storedRuns} of {historyInfo.limit} records stored. {historyInfo.retention.enabled ? 'Automatic cleanup will run when capacity is reached.' : 'Automatic cleanup is off; enable it below or delete terminal records manually.'}</span>
     </div>
   {/if}
+  {#if !loading}
+    <section class="swarm-panel swarm-retention-panel">
+      <div class="swarm-retention-copy"><span class="swarm-eyebrow">HISTORY MANAGEMENT</span><h2>Run retention</h2><p>Automatic cleanup is off by default. When enabled, it runs only when the 100-record store is full and removes the oldest terminal runs. Active and approval-waiting runs are never removed.</p><small>Capacity warnings appear at {historyInfo.warningThreshold} and {historyInfo.criticalThreshold} records.</small></div>
+      <div class="swarm-retention-controls">
+        <label><input type="checkbox" bind:checked={retentionDraft.enabled}/> Enable automatic cleanup</label>
+        <label class="swarm-retention-count">Keep recent terminal runs <input type="number" min="1" max="100" bind:value={retentionDraft.keepRecent} disabled={!retentionDraft.enabled}/></label>
+        <button class="swarm-button primary" disabled={retentionSaving} onclick={() => void saveRetention()}>{retentionSaving ? 'Saving…' : 'Save retention settings'}</button>
+      </div>
+    </section>
+  {/if}
   {#if loading}
     <div class="swarm-empty"><RefreshCw size={20}/><strong>Loading local swarm data…</strong></div>
   {:else if profiles.length === 0}
@@ -433,14 +443,7 @@
       <article><span>ACTIVE / WAITING</span><strong>{runs.filter((run) => run.status === 'running' || run.status === 'approval_required').length}</strong><small>Live backend states</small></article>
     </div>
 
-    <section class="swarm-panel swarm-retention-panel">
-      <div class="swarm-retention-copy"><span class="swarm-eyebrow">HISTORY MANAGEMENT</span><h2>Run retention</h2><p>Automatic cleanup is off by default. When enabled, it runs only when the 100-record store is full and removes the oldest terminal runs. Active and approval-waiting runs are never removed.</p><small>Capacity warnings appear at {historyInfo.warningThreshold} and {historyInfo.criticalThreshold} records.</small></div>
-      <div class="swarm-retention-controls">
-        <label><input type="checkbox" bind:checked={retentionDraft.enabled}/> Enable automatic cleanup</label>
-        <label class="swarm-retention-count">Keep recent terminal runs <input type="number" min="1" max="100" bind:value={retentionDraft.keepRecent} disabled={!retentionDraft.enabled}/></label>
-        <button class="swarm-button primary" disabled={retentionSaving} onclick={() => void saveRetention()}>{retentionSaving ? 'Saving…' : 'Save retention settings'}</button>
-      </div>
-    </section>
+
 
     <div class="swarm-layout">
       <section class="swarm-panel swarm-teams">
