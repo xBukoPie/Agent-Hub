@@ -1,0 +1,40 @@
+package vaultservice
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/xBukoPie/Agent-Hub/internal/vaultstore"
+)
+
+type Service struct { store *vaultstore.Store }
+
+func New(store *vaultstore.Store) *Service { return &Service{store: store} }
+
+func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+	if s == nil || s.store == nil { return errors.New("vault service dependencies are unavailable") }
+	return nil
+}
+
+func (s *Service) ServiceShutdown() error {
+	if s == nil || s.store == nil { return nil }
+	return s.store.Close()
+}
+
+func (s *Service) ListVaults() ([]vaultstore.Vault, error) { return s.store.List() }
+
+func (s *Service) RegisterVault(name, rootPath string) (vaultstore.Vault, error) {
+	return s.store.Register(name, rootPath)
+}
+
+func (s *Service) VerifyVault(id string) (vaultstore.Vault, error) {
+	return s.store.Verify(strings.TrimSpace(id))
+}
+
+// UnregisterVault removes the registry entry only; the selected directory is untouched.
+func (s *Service) UnregisterVault(id string) error {
+	return s.store.Unregister(strings.TrimSpace(id))
+}
