@@ -780,10 +780,16 @@ func TestRunStoreAutomaticRetentionNeverDeletesActiveRuns(t *testing.T) {
 	}
 	runs, err := store.List(maxStoredRuns)
 	if err != nil { t.Fatal(err) }
+	wantRunningID := retentionTestRun(1, "running", base).ID
+	foundRunning := false
 	for _, run := range runs {
-		if run.ID == retentionTestRun(1, "running", base).ID {
-			t.Fatal("automatic retention deleted a running run")
+		if run.ID == wantRunningID {
+			foundRunning = true
+			break
 		}
+	}
+	if !foundRunning {
+		t.Fatal("automatic retention deleted a running run")
 	}
 	if err := store.Create(retentionTestRun(maxStoredRuns+1, "running", time.Now().UTC())); err == nil {
 		t.Fatal("store should reject creation when no terminal records remain to prune")
