@@ -912,6 +912,83 @@ export async function deleteWorkflow(id: string): Promise<void> {
   await Call.ByName(`${workflowService}.DeleteWorkflow`, id);
 }
 
+export type WorkflowRunStep = {
+  stepId: string;
+  title: string;
+  agentId: string;
+  providerId?: string;
+  modelId?: string;
+  auto?: boolean;
+  status: string;
+  childTaskId?: string;
+  message?: string;
+  startedAt?: string;
+  finishedAt?: string;
+};
+
+export type WorkflowRun = {
+  id: string;
+  workflowId: string;
+  workflowName: string;
+  definitionSteps: WorkflowStep[];
+  steps: WorkflowRunStep[];
+  status: string;
+  message?: string;
+  currentStepId?: string;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+};
+
+export type WorkflowPendingToolApproval = {
+  pending: boolean;
+  approval?: {
+    toolId: string;
+    toolName: string;
+    description: string;
+    arguments: string;
+  };
+};
+
+const workflowExecutionService = 'github.com/xBukoPie/Agent-Hub/internal/workflows.ExecutionService';
+
+export async function startWorkflowRun(workflowId: string): Promise<WorkflowRun> {
+  return await Call.ByName(`${workflowExecutionService}.StartWorkflowRun`, workflowId) as WorkflowRun;
+}
+
+export async function continueWorkflowRun(runId: string, approveProvider: boolean): Promise<WorkflowRun> {
+  return await Call.ByName(`${workflowExecutionService}.ContinueWorkflowRun`, runId, approveProvider) as WorkflowRun;
+}
+
+export async function cancelWorkflowRun(runId: string): Promise<WorkflowRun> {
+  return await Call.ByName(`${workflowExecutionService}.CancelWorkflowRun`, runId) as WorkflowRun;
+}
+
+export async function getWorkflowRun(runId: string): Promise<WorkflowRun> {
+  return await Call.ByName(`${workflowExecutionService}.GetWorkflowRun`, runId) as WorkflowRun;
+}
+
+export async function listWorkflowRuns(limit = 30): Promise<WorkflowRun[]> {
+  return await Call.ByName(`${workflowExecutionService}.ListWorkflowRuns`, limit) as WorkflowRun[];
+}
+
+export async function deleteWorkflowRun(runId: string): Promise<void> {
+  await Call.ByName(`${workflowExecutionService}.DeleteWorkflowRun`, runId);
+}
+
+export async function getWorkflowPendingToolApproval(runId: string): Promise<WorkflowPendingToolApproval> {
+  return await Call.ByName(`${workflowExecutionService}.GetWorkflowPendingToolApproval`, runId) as WorkflowPendingToolApproval;
+}
+
+export async function approveWorkflowTool(runId: string): Promise<WorkflowRun> {
+  return await Call.ByName(`${workflowExecutionService}.ApproveWorkflowTool`, runId) as WorkflowRun;
+}
+
+export async function rejectWorkflowTool(runId: string): Promise<WorkflowRun> {
+  return await Call.ByName(`${workflowExecutionService}.RejectWorkflowTool`, runId) as WorkflowRun;
+}
+
 
 export type SwarmTask = {
   id: string;
