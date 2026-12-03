@@ -57,6 +57,7 @@ func TestWorkflowScheduleRejectsInvalidRecurrence(t *testing.T) {
 
 func TestNextOccurrenceDailyUsesLocalWallClock(t *testing.T) {
 	schedule := validSchedule()
+	schedule.TimeZone = "Asia/Manila"
 	location, _ := time.LoadLocation("Asia/Manila")
 	after := time.Date(2026, 12, 3, 8, 30, 0, 0, location)
 	next, err := NextOccurrence(after, schedule)
@@ -71,6 +72,7 @@ func TestNextOccurrenceDailyUsesLocalWallClock(t *testing.T) {
 
 func TestNextOccurrenceWeeklySelectsNextConfiguredWeekday(t *testing.T) {
 	schedule := validSchedule()
+	schedule.TimeZone = "Asia/Manila"
 	schedule.Frequency = ScheduleWeekly
 	schedule.LocalTime = "09:15"
 	schedule.Weekdays = []int{1, 3}
