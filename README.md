@@ -162,7 +162,7 @@ The default `user` scope installs under the current user's `%LOCALAPPDATA%\\Prog
 
 **This is a smoke package, not a public release.** It has no validated high-resolution application icon and is unsigned. Local installation, upgrade, rollback, and uninstall behavior still require manual verification. Uninstall removes the installed application files and shortcuts only; it does not recursively delete AppData, WebView2 profile data, Vaults, Projects, credentials, or configuration.
 
-The `Windows Package Check` GitHub Actions workflow is manually triggered. It validates the package but does not upload Actions artifacts or publish a GitHub Release. Release automation and the in-app/independent updater remain planned.
+The `Windows Package Check` GitHub Actions workflow can be run manually and automatically validates changes to its own workflow or `.gitignore`. It builds the installer but does not upload Actions artifacts or publish a GitHub Release. The smoke package has passed the hosted Windows packaging check; local install/upgrade/uninstall testing is still pending. Release automation and the in-app/independent updater remain planned.
 
 ### Provider credential management
 

@@ -29,7 +29,8 @@ The current Windows CI workflow does not upload artifacts, so no retention chang
 - The repository currently declares `github.com/wailsapp/wails/v3 v3.0.0` and Go 1.26.
 - The repository now has a Wails Taskfile scaffold (`Taskfile.yml`, `build/Taskfile.yml`, and `build/windows/Taskfile.yml`) plus `build/config.yml` and Windows metadata files.
 - The scaffold and NSIS task follow the pinned Wails v3.0.0 source conventions. The package output is `bin/Agent-Hub-amd64-installer.exe`; the Windows x64 executable is `bin/Agent-Hub.exe`.
-- A manual-only `windows-package-check.yml` workflow builds the per-user installer. It does not upload Actions artifacts or create a GitHub Release.
+- The `windows-package-check.yml` workflow builds the per-user installer when manually dispatched or when the packaging workflow / `.gitignore` changes. Ordinary application source pushes continue to run verification only. It does not upload Actions artifacts or create a GitHub Release.
+- Hosted Windows packaging validation passed on 2026-12-03 at commit `7b46b53013654874a02f423a52caa46935bd72c7`; the run produced a 20,709,888-byte `Agent-Hub.exe` and a 9,784,927-byte NSIS installer.
 - No production release assets or published GitHub Releases currently exist in this repository.
 
 
@@ -46,7 +47,7 @@ The initial Windows x64 packaging path is implemented with the Wails v3.0.0 Task
 - The manually triggered Windows package workflow runs Go tests, frontend checks/build, and the Wails NSIS package task. It does not upload installer artifacts or publish releases.
 - The build task avoids `go mod tidy` and binding regeneration during packaging. It uses the existing checked-in dependency lockfiles and generated frontend bindings.
 
-Local installation, upgrade, rollback, and uninstall verification are still required. The manual package workflow also needs to be run and its output inspected before this milestone can be marked validated.
+Hosted package generation and output checks are validated. Local installation, upgrade, rollback, and uninstall behavior still require manual verification. The smoke package remains unsigned and has no validated high-resolution application icon.
 
 ## Distribution components
 
