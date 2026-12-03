@@ -86,7 +86,7 @@ func TestWorkflowExecutionFailsWhenPriorOutputsExceedLimit(t *testing.T){
 
 func TestWorkflowExecutionPausesForProviderConsentAndContinuesOnlyAfterApproval(t *testing.T){
 	definition:=validDefinition();tasks:=&executionTasks{approval:true,outputs:map[string]string{}}
-	service,runs:=newExecutionTestService(t,definition,tasks,executionHistory{})
+	service,runs:=newExecutionTestService(t,definition,tasks,&dynamicExecutionHistory{records:executionHistory{},tasks:tasks})
 	_ = runs
 	run,err:=service.StartWorkflowRun(definition.ID);if err!=nil{t.Fatal(err)}
 	// The actual child ID is derived from the random run ID.
