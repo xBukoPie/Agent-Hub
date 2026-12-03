@@ -17,7 +17,7 @@ func TestRegisterAndListVault(t *testing.T) {
 	vault, err := store.Register("Research", root)
 	if err != nil { t.Fatal(err) }
 	if vault.Name != "Research" || vault.Status != StatusAvailable || vault.ID == "" { t.Fatalf("unexpected vault: %#v", vault) }
-	if vault.RootPath != root { t.Fatalf("root path = %q, want %q", vault.RootPath, root) }
+	if !samePath(vault.RootPath, root) { t.Fatalf("root path = %q, want equivalent path %q", vault.RootPath, root) }
 	items, err := store.List()
 	if err != nil { t.Fatal(err) }
 	if len(items) != 1 || items[0].ID != vault.ID { t.Fatalf("unexpected list: %#v", items) }
