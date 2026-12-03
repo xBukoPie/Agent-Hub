@@ -54,7 +54,7 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS vaults (
 		id TEXT PRIMARY KEY,
 		name TEXT NOT NULL,
-		root_path TEXT NOT NULL COLLATE NOCASE UNIQUE,
+		root_path TEXT NOT NULL UNIQUE,
 		status TEXT NOT NULL CHECK(status IN ('available','missing','inaccessible','needs_revalidation')),
 		created_at TEXT NOT NULL,
 		last_verified_at TEXT NULL
@@ -154,7 +154,9 @@ func canonicalDirectory(path string) (string, error) {
 	info, err := os.Stat(canonical)
 	if err != nil { return "", fmt.Errorf("%w: %v", ErrInvalidRoot, err) }
 	if !info.IsDir() { return "", ErrInvalidRoot }
-	return filepath.Clean(canonical), nil
+	canonical = filepath.Clean(canonical)
+	if runtime.GOOS == "windows" { canonical = strings.ToLower(canonical) }
+	return canonical, nil
 }
 
 func samePath(a, b string) bool {
