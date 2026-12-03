@@ -708,3 +708,100 @@ func TestSwarmRecoveryDoesNotRetryUnknownChildOutcome(t *testing.T) {
 	}
 	if len(runner.callSnapshot()) != 0 { t.Fatal("recovery unexpectedly retried an interrupted child") }
 }
+
+
+func retentionTestRun(index int, status string, created time.Time) Run {
+	definition := testDefinition("retention", []Task{{ID:"a", Title:"A", AgentID:"worker", Prompt:"Do A."}})
+	return Run{
+		ID: "r" + fmt.Sprintf("%032x", index), DefinitionID: definition.ID,
+		DefinitionName: definition.Name, Definition: definition, Status: status,
+		Nodes: []RunNode{{TaskID:"a", Status:"completed"}},
+		CreatedAt: created, UpdatedAt: created, StartedAt: created,
+	}
+}
+
+func TestRunStoreRetentionSettingsPersistAndValidate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runs.json")
+	store, err := OpenRunStore(path)
+	if err != nil { t.Fatal(err) }
+	defaults, err := store.GetRetentionSettings()
+	if err != nil { t.Fatal(err) }
+	if defaults.Enabled || defaults.KeepRecent != DefaultRetainedTerminalRuns {
+		t.Fatalf("unexpected retention defaults: %#v", defaults)
+	}
+	want := RunRetentionSettings{Enabled:true, KeepRecent:7}
+	if err := store.UpdateRetentionSettings(want); err != nil { t.Fatal(err) }
+	reopened, err := OpenRunStore(path)
+	if err != nil { t.Fatal(err) }
+	got, err := reopened.GetRetentionSettings()
+	if err != nil { t.Fatal(err) }
+	if got != want { t.Fatalf("retention settings = %#v, want %#v", got, want) }
+	if err := reopened.UpdateRetentionSettings(RunRetentionSettings{Enabled:true, KeepRecent:0}); err == nil {
+		t.Fatal("invalid retention count should be rejected")
+	}
+}
+
+func TestRunStoreAutomaticRetentionPrunesOldestTerminalRunsOnlyAtCapacity(t *testing.T) {
+	store, err := OpenRunStore(filepath.Join(t.TempDir(), "runs.json"))
+	if err != nil { t.Fatal(err) }
+	if err := store.UpdateRetentionSettings(RunRetentionSettings{Enabled:true, KeepRecent:5}); err != nil { t.Fatal(err) }
+	base := time.Now().UTC().Add(-time.Hour)
+	for i:=0; i<maxStoredRuns; i++ {
+		if err := store.Create(retentionTestRun(i, "completed", base.Add(time.Duration(i)*time.Second))); err != nil { t.Fatalf("create run %d: %v", i, err) }
+	}
+	if err := store.Create(retentionTestRun(maxStoredRuns, "running", time.Now().UTC())); err != nil { t.Fatalf("automatic retention did not make room: %v", err) }
+	runs, err := store.List(maxStoredRuns)
+	if err != nil { t.Fatal(err) }
+	if len(runs) != DefaultRetainedTerminalRuns+1 {
+		t.Fatalf("stored runs after retention = %d, want %d", len(runs), DefaultRetainedTerminalRuns+1)
+	}
+	for _, run := range runs {
+		if run.ID == retentionTestRun(0, "completed", base).ID {
+			t.Fatal("oldest terminal run was not pruned")
+		}
+	}
+}
+
+func TestRunStoreAutomaticRetentionNeverDeletesActiveRuns(t *testing.T) {
+	store, err := OpenRunStore(filepath.Join(t.TempDir(), "runs.json"))
+	if err != nil { t.Fatal(err) }
+	if err := store.UpdateRetentionSettings(RunRetentionSettings{Enabled:true, KeepRecent:1}); err != nil { t.Fatal(err) }
+	base := time.Now().UTC()
+	for i:=0; i<maxStoredRuns; i++ {
+		status := "running"
+		if i == 0 { status = "completed" }
+		run := retentionTestRun(i, status, base.Add(time.Duration(i)*time.Second))
+		if status == "running" { run.Nodes[0].Status = "running" }
+		if err := store.Create(run); err != nil { t.Fatalf("create run %d: %v", i, err) }
+	}
+	if err := store.Create(retentionTestRun(maxStoredRuns, "running", time.Now().UTC())); err != nil {
+		t.Fatalf("one terminal record should be removed to make room: %v", err)
+	}
+	runs, err := store.List(maxStoredRuns)
+	if err != nil { t.Fatal(err) }
+	for _, run := range runs {
+		if run.ID == retentionTestRun(1, "running", base).ID {
+			t.Fatal("automatic retention deleted a running run")
+		}
+	}
+	if err := store.Create(retentionTestRun(maxStoredRuns+1, "running", time.Now().UTC())); err == nil {
+		t.Fatal("store should reject creation when no terminal records remain to prune")
+	}
+}
+
+func TestRunStoreDeleteRejectsNonTerminalAndDeletesTerminal(t *testing.T) {
+	store, err := OpenRunStore(filepath.Join(t.TempDir(), "runs.json"))
+	if err != nil { t.Fatal(err) }
+	now := time.Now().UTC()
+	active := retentionTestRun(1, "approval_required", now)
+	if err := store.Create(active); err != nil { t.Fatal(err) }
+	if err := store.Delete(active.ID); !errors.Is(err, ErrRunNotTerminal) {
+		t.Fatalf("Delete(active) error = %v, want ErrRunNotTerminal", err)
+	}
+	terminal := retentionTestRun(2, "completed", now)
+	if err := store.Create(terminal); err != nil { t.Fatal(err) }
+	if err := store.Delete(terminal.ID); err != nil { t.Fatal(err) }
+	if _, err := store.Get(terminal.ID); !errors.Is(err, ErrRunNotFound) {
+		t.Fatalf("deleted run lookup error = %v, want ErrRunNotFound", err)
+	}
+}
