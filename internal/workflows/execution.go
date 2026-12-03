@@ -176,7 +176,8 @@ func (s *ExecutionService) execute(runID string,approveProvider bool,ctx context
 		if taskID==""{taskID=run.ID+"-"+step.ID}
 		taskPrompt,err:=s.buildStepPrompt(run,index)
 		if err!=nil{s.failRun(runID,step.ID,err.Error());return}
-		_ = s.mutateRun(runID,func(current *Run){if terminalRunStatus(current.Status){return};n:=&current.Nodes[index];n.ChildTaskID=taskID;n.ProviderID=providerID;n.ModelID=modelID;n.Auto=auto;n.Status="running";n.Message="";if n.StartedAt.IsZero(){n.StartedAt=time.Now().UTC()};now:=time.Now().UTC();if current.StartedAt.IsZero(){current.StartedAt=now};current.Status="running";current.Message="Executing workflow step.";current.CurrentStepID=step.ID;current.UpdatedAt=now})
+		if err:=s.mutateRun(runID,func(current *Run){if terminalRunStatus(current.Status){return};n:=&current.Nodes[index];n.ChildTaskID=taskID;n.ProviderID=providerID;n.ModelID=modelID;n.Auto=auto;n.Status="running";n.Message="";if n.StartedAt.IsZero(){n.StartedAt=time.Now().UTC()};now:=time.Now().UTC();if current.StartedAt.IsZero(){current.StartedAt=now};current.Status="running";current.Message="Executing workflow step.";current.CurrentStepID=step.ID;current.UpdatedAt=now});err!=nil{s.failRun(runID,step.ID,"could not persist workflow step before execution: "+err.Error());return}
+		if ctx.Err()!=nil{return}
 		s.mu.Lock();s.activeChild[runID]=taskID;s.mu.Unlock()
 		result,runErr:=s.tasks.RunProfileTaskContext(ctx,agentruntime.ProfileTaskInput{TaskID:taskID,AgentID:step.AgentID,Task:taskPrompt,ProviderID:providerID,ModelID:modelID,Auto:auto,Consent:approveProvider})
 		s.mu.Lock();delete(s.activeChild,runID);s.mu.Unlock()
