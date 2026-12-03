@@ -113,7 +113,6 @@ func main() {
 	if err != nil {
 		logger.Error("could not open local Vault registry", "error", err)
 		_ = projectStore.Close()
-		_ = mediaAssetStore.Close()
 		_ = conversationStore.Close()
 		_ = usageLedger.Close()
 		os.Exit(1)
