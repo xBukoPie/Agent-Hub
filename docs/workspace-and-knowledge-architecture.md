@@ -3,9 +3,9 @@
 ## Status
 
 - **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
-- **Decision status:** Initial architecture baseline approved for implementation planning.
+- **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice is connected, pending user verification.
 - **Platform:** Windows-first, local-first, modular monolith.
-- **Scope:** Architecture and contracts only. This document does not claim Projects, Vaults, indexing, or retrieval are implemented.
+- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. Vault registration, scoped Vault access, indexing, retrieval, and Project-aware chat context are not implemented.
 
 ## Goals
 
@@ -150,6 +150,15 @@ Project context may later be supplied to an agent task, but this does not grant 
 
 MCP and CLI integrations are outside this foundation. They must not inherit Vault access merely because an agent or Project references a Vault. Any future file-access tool requires its own explicit authorization and backend enforcement.
 
+## Current implementation notes
+
+- Project metadata and normalized conversation/media association rows are stored in a separate local `projects.db` SQLite database.
+- Project IDs are generated locally. Names are required (maximum 120 characters); descriptions are optional (maximum 2,000 characters).
+- Permanent deletion is allowed only after archiving. Deleting a Project cascades only its association rows; it does not delete source conversations, media assets, or files.
+- The Projects workspace supports creating, editing, archiving, restoring, inspecting, and linking/unlinking existing conversations and media assets.
+- Conversation and media references are validated when they are linked. The separate stores do not share a database transaction; source deletion and stale-reference cleanup remain follow-up lifecycle work.
+- Project-to-Vault associations and Project-aware chat execution are intentionally deferred until the Vault registry and explicit context-selection flow exist.
+
 ## Proposed implementation sequence
 
 ### Foundation (this milestone)
@@ -160,9 +169,10 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 5. Add tests for path normalization, scope evaluation, and root-escape prevention before filesystem reads are exposed.
 
 ### Phase 3 — Projects
-1. Implement persistent Project CRUD and archive behavior.
-2. Replace hardcoded sample projects with backend data and honest empty/loading/error states.
-3. Associate conversations and media asset references without moving or duplicating their underlying records.
+1. [x] Implement persistent Project CRUD and archive behavior.
+2. [x] Replace hardcoded sample projects with backend data and honest empty/loading/error states.
+3. [x] Associate existing conversations and media asset references without moving or duplicating their underlying records.
+4. [ ] Verify source deletion and stale-reference cleanup across the separate stores.
 4. Add Project selection and conversation association.
 5. Add Project-to-Vault association controls only when the Vault registry exists.
 6. Keep task/Swarm associations as references; do not broaden execution permissions.
