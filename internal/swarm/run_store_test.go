@@ -622,3 +622,84 @@ func TestSwarmSharesOnlyExplicitlySelectedContextSources(t *testing.T) {
 		t.Fatal("task C received context from task B even though it was not selected")
 	}
 }
+
+
+// A provider-consent pause can continue after restart with the same child ID
+// and pinned provider/model. Completed siblings must not execute again.
+func TestSwarmRecoveryContinuesProviderConsentWithoutReplayingCompletedNodes(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("provider-consent-recovery", []Task{
+		{ID: "a", Title: "A", AgentID: "worker", Prompt: "Complete A."},
+		{ID: "b", Title: "B", AgentID: "worker", Prompt: "Continue B."},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	now := time.Now().UTC()
+	run := Run{
+		ID: "r0123456789abcdef0123456789abcdef", DefinitionID: definition.ID,
+		DefinitionName: definition.Name, Definition: definition, Status: "approval_required",
+		CurrentNodeID: "b",
+		Nodes: []RunNode{
+			{TaskID: "a", Status: "completed", ChildTaskID: "swarm-r0123456789abcdef0123456789abcdef-a"},
+			{TaskID: "b", Status: "approval_required", ChildTaskID: "swarm-r0123456789abcdef0123456789abcdef-b"},
+		},
+		CreatedAt: now, UpdatedAt: now, StartedAt: now,
+	}
+	if err := service.runs.Create(run); err != nil { t.Fatal(err) }
+	history.put(agentruntime.TaskHistoryRecord{TaskHistorySummary: agentruntime.TaskHistorySummary{
+		TaskID: run.Nodes[0].ChildTaskID, AgentID: "worker", AgentName: "Worker",
+		ProviderID: "provider", ModelID: "model", Task: "Complete A.", Status: "completed",
+	}, Output: "output-a"})
+	history.put(agentruntime.TaskHistoryRecord{TaskHistorySummary: agentruntime.TaskHistorySummary{
+		TaskID: run.Nodes[1].ChildTaskID, AgentID: "worker", AgentName: "Worker",
+		ProviderID: "pinned-provider", ModelID: "pinned-model", Task: "Continue B.",
+		Status: "approval_required", Message: "consent required",
+	}})
+	if err := service.recoverInterruptedRuns(); err != nil { t.Fatal(err) }
+	recovered, err := service.GetSwarmRun(run.ID)
+	if err != nil { t.Fatal(err) }
+	if recovered.Status != "approval_required" || findRunNode(&recovered, "a").Status != "completed" ||
+		findRunNode(&recovered, "b").Status != "approval_required" {
+		t.Fatalf("provider-consent recovery lost durable progress: %#v", recovered)
+	}
+	if _, err := service.ContinueSwarmRun(run.ID, true); err != nil { t.Fatal(err) }
+	waitForRunStatus(t, service, run.ID, "completed")
+	calls := runner.callSnapshot()
+	if len(calls) != 1 || calls[0].TaskID != run.Nodes[1].ChildTaskID ||
+		calls[0].ProviderID != "pinned-provider" || calls[0].ModelID != "pinned-model" || !calls[0].Consent {
+		t.Fatalf("continuation did not reuse the pinned child task: %#v", calls)
+	}
+}
+
+// A child interrupted during inference has an unknown outcome. Recovery must
+// preserve that uncertainty and must not issue a duplicate provider request.
+func TestSwarmRecoveryDoesNotRetryUnknownChildOutcome(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("unknown-outcome", []Task{
+		{ID: "a", Title: "A", AgentID: "worker", Prompt: "May have run already."},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	now := time.Now().UTC()
+	run := Run{
+		ID: "r1123456789abcdef0123456789abcdef", DefinitionID: definition.ID,
+		DefinitionName: definition.Name, Definition: definition, Status: "running",
+		Nodes: []RunNode{{TaskID: "a", Status: "running", ChildTaskID: "swarm-r1123456789abcdef0123456789abcdef-a"}},
+		CreatedAt: now, UpdatedAt: now, StartedAt: now,
+	}
+	if err := service.runs.Create(run); err != nil { t.Fatal(err) }
+	history.put(agentruntime.TaskHistoryRecord{TaskHistorySummary: agentruntime.TaskHistorySummary{
+		TaskID: run.Nodes[0].ChildTaskID, AgentID: "worker", AgentName: "Worker",
+		ProviderID: "provider", ModelID: "model", Task: "May have run already.",
+		Status: "interrupted", Message: "Application closed before this task completed.",
+	}})
+	if err := service.recoverInterruptedRuns(); err != nil { t.Fatal(err) }
+	recovered, err := service.GetSwarmRun(run.ID)
+	if err != nil { t.Fatal(err) }
+	if recovered.Status != "interrupted" || recovered.Nodes[0].Status != "interrupted" {
+		t.Fatalf("unknown child outcome was not retained as interrupted: %#v", recovered)
+	}
+	if len(runner.callSnapshot()) != 0 { t.Fatal("recovery unexpectedly retried an interrupted child") }
+}

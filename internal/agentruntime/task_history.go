@@ -360,20 +360,29 @@ func (s *TaskHistoryStore) Delete(taskID string) error {
 
 // RecoverInterrupted marks running tasks and pending tool approvals interrupted after an unclean shutdown.
 // It never contacts a provider or attempts to resume generation.
+// RecoverInterrupted marks in-flight tasks and pending tool approvals interrupted.
+// Provider-consent pauses remain resumable because they have not started inference.
 func (s *TaskHistoryStore) RecoverInterrupted() error {
 	if s == nil || s.db == nil {
 		return errors.New("agent task history is unavailable")
 	}
-	rows, err := s.db.Query(`SELECT task_id FROM agent_tasks WHERE status IN ('running','approval_required')`)
+	rows, err := s.db.Query(`SELECT task_id,status,tool_executions_json FROM agent_tasks WHERE status IN ('running','approval_required')`)
 	if err != nil { return fmt.Errorf("find interrupted agent tasks: %w", err) }
-	var ids []string
+	type interruptedTask struct { id string; status string; tools string }
+	var candidates []interruptedTask
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil { rows.Close(); return err }
-		ids = append(ids, id)
+		var item interruptedTask
+		if err := rows.Scan(&item.id, &item.status, &item.tools); err != nil { rows.Close(); return err }
+		candidates = append(candidates, item)
 	}
 	if err := rows.Err(); err != nil { rows.Close(); return err }
 	if err := rows.Close(); err != nil { return err }
+	var ids []string
+	for _, item := range candidates {
+		if item.status == "running" || hasPendingToolApproval(item.tools) {
+			ids = append(ids, item.id)
+		}
+	}
 	if len(ids) == 0 { return nil }
 	tx, err := s.db.Begin()
 	if err != nil { return err }
@@ -387,6 +396,15 @@ func (s *TaskHistoryStore) RecoverInterrupted() error {
 		if err := appendTaskEvent(tx, id, "interrupted", message, now); err != nil { return err }
 	}
 	return tx.Commit()
+}
+
+func hasPendingToolApproval(encoded string) bool {
+	var executions []ToolExecutionSummary
+	if err := json.Unmarshal([]byte(encoded), &executions); err != nil { return true }
+	for _, execution := range executions {
+		if execution.Status == "approval_required" { return true }
+	}
+	return false
 }
 
 func (s *TaskHistoryStore) listEvents(taskID string) ([]TaskHistoryEvent, error) {

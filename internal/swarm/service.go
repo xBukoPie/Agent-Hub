@@ -81,7 +81,7 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 	if s == nil || s.definitions == nil || s.runs == nil || s.profiles == nil || s.tasks == nil || s.history == nil {
 		return errors.New("swarm service dependencies are unavailable")
 	}
-	return s.runs.RecoverInterrupted()
+	return s.recoverInterruptedRuns()
 }
 
 func (s *Service) ServiceShutdown() error {
@@ -134,6 +134,123 @@ func (s *Service) ServiceShutdown() error {
 	s.wg.Wait()
 	return s.runs.RecoverInterrupted()
 }
+
+// recoverInterruptedRuns reconciles parent nodes with durable child history.
+// It resumes no inference. Only provider-consent pauses remain eligible for
+// the existing explicit ContinueSwarmRun approval path.
+func (s *Service) recoverInterruptedRuns() error {
+	runs, err := s.runs.List(maxStoredRuns)
+	if err != nil { return err }
+	for _, snapshot := range runs {
+		if snapshot.Status != "running" && snapshot.Status != "approval_required" { continue }
+		err := s.mutateRun(snapshot.ID, func(run *Run) {
+			now := time.Now().UTC()
+			var providerApprovals []string
+			hasInterrupted := false
+			hasFailure := false
+			allCompleted := true
+			for i := range run.Nodes {
+				node := &run.Nodes[i]
+				if node.Status == "completed" { continue }
+				if node.Status == "pending" { allCompleted = false; continue }
+				if node.ChildTaskID == "" {
+					node.Status = "interrupted"
+					node.Message = "The child task reference is missing; automatic recovery is unsafe."
+					node.FinishedAt = &now
+					hasInterrupted = true
+					allCompleted = false
+					continue
+				}
+				record, historyErr := s.history.Get(node.ChildTaskID)
+				if historyErr != nil {
+					node.Status = "interrupted"
+					node.Message = "Child task history is unavailable; its outcome is unknown."
+					node.FinishedAt = &now
+					hasInterrupted = true
+					allCompleted = false
+					continue
+				}
+				switch record.Status {
+				case "completed":
+					node.Status = "completed"
+					node.Message = record.Message
+					if record.FinishedAt != nil { node.FinishedAt = record.FinishedAt } else { node.FinishedAt = &now }
+				case "approval_required":
+					if taskRecordHasPendingToolApproval(record) {
+						node.Status = "interrupted"
+						node.Message = "Pending tool approval was discarded when the application closed. Review task history before starting a new run."
+						node.FinishedAt = &now
+						hasInterrupted = true
+					} else {
+						node.Status = "approval_required"
+						node.Message = record.Message
+						node.FinishedAt = nil
+						providerApprovals = append(providerApprovals, node.TaskID)
+					}
+					allCompleted = false
+				case "failed", "blocked", "cancelled":
+					node.Status = record.Status
+					node.Message = record.Message
+					node.FinishedAt = &now
+					hasFailure = true
+					allCompleted = false
+				default:
+					node.Status = "interrupted"
+					node.Message = "Application closed while this child task was active. Its outcome is unknown; it was not retried."
+					node.FinishedAt = &now
+					hasInterrupted = true
+					allCompleted = false
+				}
+			}
+			run.UpdatedAt = now
+			run.FinishedAt = &now
+			run.CurrentNodeID = ""
+			switch {
+			case allCompleted:
+				run.Status = "completed"
+				run.Message = "All swarm tasks completed before shutdown."
+			case hasFailure:
+				run.Status = "failed"
+				run.Message = "A child task had already failed before shutdown."
+			case hasInterrupted:
+				run.Status = "interrupted"
+				run.Message = "Some child task outcomes are unknown. Review task history before starting a new run."
+			case len(providerApprovals) > 0:
+				order, orderErr := TopologicalOrder(run.Definition)
+				if orderErr != nil {
+					run.Status = "interrupted"
+					run.Message = "The saved task graph could not be validated during recovery."
+					return
+				}
+				for _, task := range order {
+					for _, approvalID := range providerApprovals {
+						if task.ID == approvalID {
+							run.CurrentNodeID = approvalID
+							break
+						}
+					}
+					if run.CurrentNodeID != "" { break }
+				}
+				run.Status = "approval_required"
+				run.Message = "Provider consent is required to continue the paused child task."
+				run.FinishedAt = nil
+			default:
+				run.Status = "interrupted"
+				run.Message = "Application closed before this swarm run completed. Review child task history before starting a new run."
+			}
+		})
+		if err != nil { return fmt.Errorf("recover swarm run %q: %w", snapshot.ID, err) }
+	}
+	return nil
+}
+
+func taskRecordHasPendingToolApproval(record agentruntime.TaskHistoryRecord) bool {
+	for _, execution := range record.ToolExecutions {
+		if execution.Status == "approval_required" { return true }
+	}
+	return false
+}
+
 func (s *Service) ListSwarmDefinitions() ([]Definition, error) {
 	if s == nil || s.definitions == nil {
 		return nil, errors.New("swarm definition storage is unavailable")

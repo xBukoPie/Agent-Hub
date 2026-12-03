@@ -142,7 +142,7 @@ func TestTaskHistoryCannotDeleteRunningTask(t *testing.T) {
 	if _, err := store.Get(record.TaskID); err != nil {
 		t.Fatalf("running task record should remain available: %v", err)
 	}
-	if err := store.Finish(record.TaskID, TaskResult{Status: "approval_required", Message: "pending tool approval"}, nil); err != nil { t.Fatal(err) }
+	if err := store.Finish(record.TaskID, TaskResult{Status: "approval_required", Message: "pending tool approval", ToolExecutions: []ToolExecutionSummary{{ToolID: "utility.calculator", Status: "approval_required"}}}, nil); err != nil { t.Fatal(err) }
 	if err := store.Delete(record.TaskID); !errors.Is(err, ErrTaskAlreadyRunning) {
 		t.Fatalf("pending approval task must not be deletable: %v", err)
 	}
@@ -209,5 +209,28 @@ func TestTaskHistoryMarksPendingToolApprovalInterruptedOnRestart(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if got.Status != "interrupted" || got.FinishedAt == nil {
 		t.Fatalf("pending tool approval was not marked interrupted: %#v", got)
+	}
+}
+
+
+// Provider consent has not started inference. Keep its exact task record and
+// pinned provider/model available for an explicit one-time continuation.
+func TestTaskHistoryPreservesProviderConsentPauseAcrossRestart(t *testing.T) {
+	store := openTestTaskHistory(t)
+	record := sampleHistorySummary("provider-consent-restart")
+	if err := store.StartOrResume(record, false); err != nil { t.Fatal(err) }
+	if err := store.Finish(record.TaskID, TaskResult{Status: "approval_required", Message: "provider consent required", ProviderID: record.ProviderID, ModelID: record.ModelID}, nil); err != nil { t.Fatal(err) }
+	if err := store.RecoverInterrupted(); err != nil { t.Fatal(err) }
+	paused, err := store.Get(record.TaskID)
+	if err != nil { t.Fatal(err) }
+	if paused.Status != "approval_required" || paused.ProviderID != record.ProviderID || paused.ModelID != record.ModelID {
+		t.Fatalf("provider-consent pause was not preserved: %#v", paused)
+	}
+	if err := store.StartOrResume(record, true); err != nil { t.Fatal(err) }
+	if err := store.Finish(record.TaskID, TaskResult{Status: "generated", Output: "continued", ProviderID: record.ProviderID, ModelID: record.ModelID}, nil); err != nil { t.Fatal(err) }
+	continued, err := store.Get(record.TaskID)
+	if err != nil { t.Fatal(err) }
+	if continued.Status != "completed" || continued.Output != "continued" || len(continued.Events) != 4 {
+		t.Fatalf("provider-consent continuation did not reuse the original task record: %#v", continued)
 	}
 }
