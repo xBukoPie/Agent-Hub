@@ -10,6 +10,7 @@
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
   import Swarms from './lib/Swarms.svelte';
+  import { listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, addConversationToProject, removeConversationFromProject, addMediaAssetToProject, removeMediaAssetFromProject, type Project, type ProjectAssociations } from './lib/backend';
   import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
@@ -47,12 +48,6 @@
     settings: { title: 'Settings', description: 'Configure the application experience and workspace defaults.' }
   };
 
-  const projects = [
-    { name: 'Agent Hub', detail: 'Desktop workspace · Application development', updated: 'Edited just now', initials: 'AH', tone: 'mint', items: '12 items' },
-    { name: 'AgentAPI', detail: 'Model gateway · Reference project', updated: 'Edited yesterday', initials: 'AP', tone: 'blue', items: '8 items' },
-    { name: 'Game experiments', detail: 'Prototypes · Personal workspace', updated: 'Edited 4 days ago', initials: 'GX', tone: 'amber', items: '5 items' }
-  ];
-
   const integrations = [
     { name: 'MCP servers', detail: 'Expose external tools and resources through Model Context Protocol.', icon: Network, status: 'Not configured', tone: 'mint' },
     { name: 'CLI agents', detail: 'Discover and work with installed command-line agent runtimes.', icon: Terminal, status: 'Not configured', tone: 'blue' },
@@ -83,6 +78,20 @@
   let videoInput: HTMLInputElement | undefined;
   let mediaSources: Record<string, string> = {};
   let workspaceMediaAssets: MediaAssetReference[] = [];
+  let projects: Project[] = [];
+  let projectsLoading = false;
+  let projectsError = '';
+  let showArchivedProjects = false;
+  let projectFormOpen = false;
+  let projectFormBusy = false;
+  let editingProjectId = '';
+  let projectDraft = { name: '', description: '' };
+  let activeProject: Project | null = null;
+  let projectAssociations: ProjectAssociations | null = null;
+  let projectDetailLoading = false;
+  let projectAssociationBusy = false;
+  let projectConversationSelection = '';
+  let projectMediaSelection = '';
   let workspaceMediaOpen = false;
   let imageReadBusy = false;
   let notice = '';
@@ -193,6 +202,8 @@
   let toolPermissionsError = '';
 
   $: activeTitle = pageMeta[activePage].title;
+  $: unlinkedProjectConversations = conversations.filter((item) => !projectAssociations?.conversationIds.includes(item.id));
+  $: unlinkedProjectMediaAssets = workspaceMediaAssets.filter((item) => !projectAssociations?.mediaAssetIds.includes(item.id));
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
     item.label.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -241,7 +252,7 @@
         maxTokens: policy.maxTokens ?? 0
       };
       usageWindow = executionPolicy.budgetWindow;
-      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData(), loadAgentProfiles(), loadTaskHistory(), loadWorkspaceMediaAssets()]);
+      await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData(), loadAgentProfiles(), loadTaskHistory(), loadWorkspaceMediaAssets(), loadProjects()]);
       await loadConversations();
     } catch {
       backendAvailable = false;
@@ -1298,6 +1309,157 @@
     catch (error) { showNotice(error instanceof Error ? error.message : 'Could not load the workspace media library.'); }
   }
 
+  async function loadProjects() {
+    if (!backendAvailable) { projects = []; return; }
+    projectsLoading = true;
+    projectsError = '';
+    try {
+      projects = await listProjects(showArchivedProjects);
+    } catch (error) {
+      projectsError = error instanceof Error ? error.message : 'Could not load projects.';
+    } finally {
+      projectsLoading = false;
+    }
+  }
+
+  function openProjectForm(project?: Project) {
+    editingProjectId = project?.id ?? '';
+    projectDraft = { name: project?.name ?? '', description: project?.description ?? '' };
+    projectsError = '';
+    projectFormOpen = true;
+  }
+
+  async function saveProjectForm() {
+    if (!backendAvailable || projectFormBusy) return;
+    projectFormBusy = true;
+    projectsError = '';
+    try {
+      if (editingProjectId) {
+        await updateProject(editingProjectId, projectDraft.name, projectDraft.description);
+      } else {
+        await createProject(projectDraft.name, projectDraft.description);
+      }
+      projectFormOpen = false;
+      await loadProjects();
+      if (activeProject && activeProject.id === editingProjectId) {
+        activeProject = await getProject(activeProject.id);
+      }
+      showNotice(editingProjectId ? 'Project updated.' : 'Project created.');
+    } catch (error) {
+      projectsError = error instanceof Error ? error.message : 'Could not save the project.';
+    } finally {
+      projectFormBusy = false;
+    }
+  }
+
+  async function openProject(project: Project) {
+    if (!backendAvailable || projectDetailLoading) return;
+    activeProject = project;
+    projectAssociations = null;
+    projectDetailLoading = true;
+    projectConversationSelection = '';
+    projectMediaSelection = '';
+    try {
+      projectAssociations = await getProjectAssociations(project.id);
+    } catch (error) {
+      projectsError = error instanceof Error ? error.message : 'Could not load project details.';
+    } finally {
+      projectDetailLoading = false;
+    }
+  }
+
+  async function archiveWorkspaceProject(project: Project) {
+    if (!backendAvailable) return;
+    try {
+      const updated = await archiveProject(project.id);
+      if (activeProject?.id === project.id) activeProject = updated;
+      await loadProjects();
+      showNotice('Project archived. Its conversations and media remain unchanged.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not archive project.');
+    }
+  }
+
+  async function restoreWorkspaceProject(project: Project) {
+    if (!backendAvailable) return;
+    try {
+      const updated = await restoreProject(project.id);
+      if (activeProject?.id === project.id) activeProject = updated;
+      await loadProjects();
+      showNotice('Project restored.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not restore project.');
+    }
+  }
+
+  async function permanentlyDeleteProject() {
+    if (!activeProject || !activeProject.archivedAt || !backendAvailable) return;
+    if (!window.confirm('Permanently delete this archived project? Linked conversations and media files will not be deleted.')) return;
+    try {
+      await deleteProject(activeProject.id);
+      activeProject = null;
+      projectAssociations = null;
+      await loadProjects();
+      showNotice('Project metadata and its links were deleted. Source data was preserved.');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not delete project.');
+    }
+  }
+
+  async function linkConversationToProject() {
+    if (!activeProject || !projectConversationSelection || projectAssociationBusy) return;
+    projectAssociationBusy = true;
+    try {
+      await addConversationToProject(activeProject.id, projectConversationSelection);
+      projectAssociations = await getProjectAssociations(activeProject.id);
+      projectConversationSelection = '';
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not link conversation.');
+    } finally {
+      projectAssociationBusy = false;
+    }
+  }
+
+  async function unlinkConversationFromProject(conversationId: string) {
+    if (!activeProject || projectAssociationBusy) return;
+    projectAssociationBusy = true;
+    try {
+      await removeConversationFromProject(activeProject.id, conversationId);
+      projectAssociations = await getProjectAssociations(activeProject.id);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not remove conversation link.');
+    } finally {
+      projectAssociationBusy = false;
+    }
+  }
+
+  async function linkMediaAssetToProject() {
+    if (!activeProject || !projectMediaSelection || projectAssociationBusy) return;
+    projectAssociationBusy = true;
+    try {
+      await addMediaAssetToProject(activeProject.id, projectMediaSelection);
+      projectAssociations = await getProjectAssociations(activeProject.id);
+      projectMediaSelection = '';
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not link media asset.');
+    } finally {
+      projectAssociationBusy = false;
+    }
+  }
+
+  async function unlinkMediaAssetFromProject(assetId: string) {
+    if (!activeProject || projectAssociationBusy) return;
+    projectAssociationBusy = true;
+    try {
+      await removeMediaAssetFromProject(activeProject.id, assetId);
+      projectAssociations = await getProjectAssociations(activeProject.id);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not remove media link.');
+    } finally {
+      projectAssociationBusy = false;
+    }
+  }
+
   async function loadConversations() {
     if (!backendAvailable) return;
     try {
@@ -2067,20 +2229,41 @@
         <section class="content-page">
           <div class="page-heading-row">
             <div><div class="eyebrow"><span></span> WORKSPACE</div><h1>Projects</h1><p>{pageMeta.projects.description}</p></div>
-            <button class="primary-action" onclick={() => showNotice('Project creation will be connected to local storage later.')}><Plus size={16} /> New project</button>
+            <button class="primary-action" disabled={!backendAvailable || projectsLoading} onclick={() => openProjectForm()}><Plus size={16} /> New project</button>
           </div>
-          <div class="section-toolbar"><span>YOUR PROJECTS <b>03</b></span><button class="subtle-button" onclick={() => showNotice('Project sorting is a preview control.')}><SlidersHorizontal size={15} /> Sort: Recently updated</button></div>
-          <div class="project-grid">
-            {#each projects as project}
-              <button class="project-card" onclick={() => showNotice(project.name + ' is sample content for the UI preview.')}>
-                <div class="project-card-top"><span class="project-mark {project.tone}">{project.initials}</span><MoreHorizontal size={18} /></div>
-                <strong>{project.name}</strong><p>{project.detail}</p>
-                <div class="project-card-footer"><span>{project.items}</span><span>{project.updated}</span></div>
-              </button>
-            {/each}
-            <button class="project-add-card" onclick={() => showNotice('Project creation is not connected yet.')}><span><Plus size={19} /></span><strong>Create a project</strong><small>Start with a focused workspace</small></button>
+          <div class="section-toolbar">
+            <span>{showArchivedProjects ? 'ALL PROJECTS' : 'ACTIVE PROJECTS'} <b>{projects.length.toString().padStart(2, '0')}</b></span>
+            <button class="subtle-button" disabled={!backendAvailable || projectsLoading} onclick={() => { showArchivedProjects = !showArchivedProjects; void loadProjects(); }}>{showArchivedProjects ? 'Show active projects' : 'Show archived projects'}</button>
           </div>
-          <div class="info-strip"><FolderKanban size={18} /><div><strong>Projects keep context together</strong><p>Conversations, files, agent runs, and knowledge can share a project boundary without mixing unrelated work.</p></div></div>
+          {#if projectsError}<p class="project-error" role="alert">{projectsError}</p>{/if}
+          {#if projectsLoading}
+            <div class="project-empty-state"><strong>Loading projects…</strong><p>Reading local project records.</p></div>
+          {:else if projects.length === 0}
+            <div class="project-empty-state"><span><FolderKanban size={22} /></span><strong>{showArchivedProjects ? 'No archived projects' : 'No projects yet'}</strong><p>{showArchivedProjects ? 'Archived projects will appear here.' : 'Create a project to organize related conversations and media.'}</p>{#if !showArchivedProjects}<button class="primary-action" disabled={!backendAvailable} onclick={() => openProjectForm()}><Plus size={15} /> Create your first project</button>{/if}</div>
+          {:else}
+            <div class="project-grid">
+              {#each projects as project (project.id)}
+                <article class="project-card" role="button" tabindex="0" aria-label={'Open project ' + project.name} onclick={() => void openProject(project)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openProject(project); } }}>
+                  <div class="project-card-top">
+                    <span class="project-mark mint">{project.name.slice(0, 2).toUpperCase()}</span>
+                    <span class:project-archived={!!project.archivedAt} class="project-status">{project.archivedAt ? 'ARCHIVED' : 'ACTIVE'}</span>
+                  </div>
+                  <strong>{project.name}</strong>
+                  <p>{project.description || 'No description provided.'}</p>
+                  <div class="project-card-footer"><span>Updated {new Date(project.updatedAt).toLocaleDateString()}</span><span>{project.archivedAt ? 'Archived' : 'Open project'} <ArrowRight size={12} /></span></div>
+                  <div class="project-card-actions" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                    <button class="subtle-button" disabled={!backendAvailable} onclick={() => openProjectForm(project)}>Edit</button>
+                    {#if project.archivedAt}
+                      <button class="subtle-button" disabled={!backendAvailable} onclick={() => void restoreWorkspaceProject(project)}>Restore</button>
+                    {:else}
+                      <button class="subtle-button" disabled={!backendAvailable} onclick={() => void archiveWorkspaceProject(project)}>Archive</button>
+                    {/if}
+                  </div>
+                </article>
+              {/each}
+            </div>
+          {/if}
+          <div class="info-strip"><FolderKanban size={18} /><div><strong>Project data stays local</strong><p>Projects organize references to conversations and media. Archiving or deleting a project does not delete those source records or files.</p></div></div>
         </section>
 
       {:else if activePage === 'knowledge'}
@@ -2651,6 +2834,68 @@
         {#if searchResults.length === 0}<p class="no-results">No matching pages.</p>{/if}
       </div>
       <div class="command-footer"><span><kbd>Ctrl K</kbd> Open search</span><span><kbd>ESC</kbd> Close</span></div>
+    </div>
+  </div>
+{/if}
+
+{#if projectFormOpen}
+  <div class="overlay provider-overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget && !projectFormBusy) projectFormOpen = false; }}>
+    <div class="provider-dialog-shell" role="dialog" aria-modal="true" aria-labelledby="project-form-title">
+      <form class="provider-dialog project-dialog" onsubmit={(event) => { event.preventDefault(); void saveProjectForm(); }}>
+        <div class="provider-dialog-heading"><div><span class="panel-kicker">LOCAL WORKSPACE</span><h2 id="project-form-title">{editingProjectId ? 'Edit project' : 'Create project'}</h2><p>Project metadata is stored locally on this device.</p></div><button type="button" class="icon-button" aria-label="Close" disabled={projectFormBusy} onclick={() => projectFormOpen = false}><X size={17} /></button></div>
+        <label>Project name<input bind:value={projectDraft.name} maxlength="120" required placeholder="e.g. Game prototype" disabled={projectFormBusy} /></label>
+        <label>Description <span class="field-hint">Optional · Up to 2,000 characters</span><textarea bind:value={projectDraft.description} maxlength="2000" rows="4" placeholder="What is this project about?" disabled={projectFormBusy}></textarea></label>
+        {#if projectsError}<p class="project-error" role="alert">{projectsError}</p>{/if}
+        <div class="provider-dialog-actions"><button type="button" class="subtle-button" disabled={projectFormBusy} onclick={() => projectFormOpen = false}>Cancel</button><button type="submit" class="primary-action" disabled={projectFormBusy || !projectDraft.name.trim()}>{projectFormBusy ? 'Saving…' : editingProjectId ? 'Save changes' : 'Create project'}</button></div>
+      </form>
+    </div>
+  </div>
+{/if}
+
+{#if activeProject}
+  <div class="overlay provider-overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget && !projectAssociationBusy) { activeProject = null; projectAssociations = null; } }}>
+    <div class="provider-dialog-shell" role="dialog" aria-modal="true" aria-labelledby="project-detail-title">
+      <div class="provider-dialog project-dialog project-detail-dialog">
+        <div class="provider-dialog-heading"><div><span class="panel-kicker">{activeProject.archivedAt ? 'ARCHIVED PROJECT' : 'PROJECT WORKSPACE'}</span><h2 id="project-detail-title">{activeProject.name}</h2><p>{activeProject.description || 'No description provided.'}</p></div><button class="icon-button" aria-label="Close project details" disabled={projectAssociationBusy} onclick={() => { activeProject = null; projectAssociations = null; }}><X size={17} /></button></div>
+        {#if projectDetailLoading || !projectAssociations}
+          <div class="project-detail-loading">Loading project references…</div>
+        {:else}
+          <section class="project-association-section">
+            <div class="project-association-heading"><strong>Conversations</strong><span>{projectAssociations.conversationIds.length}</span></div>
+            {#if projectAssociations.conversationIds.length === 0}<p class="project-association-empty">No conversations linked yet.</p>{:else}
+              {#each projectAssociations.conversationIds as conversationId}
+                {@const conversation = conversations.find((item) => item.id === conversationId)}
+                <div class="project-association-row"><span>{conversation?.title ?? 'Conversation ' + conversationId.slice(0, 8)}</span><button class="subtle-button" disabled={projectAssociationBusy || !!activeProject.archivedAt} onclick={() => void unlinkConversationFromProject(conversationId)}>Remove</button></div>
+              {/each}
+            {/if}
+            {#if !activeProject.archivedAt}
+              <div class="project-link-row"><select bind:value={projectConversationSelection} aria-label="Select conversation to link"><option value="">Select a saved conversation</option>{#each unlinkedProjectConversations as conversation}<option value={conversation.id}>{conversation.title || 'Untitled conversation'}</option>{/each}</select><button class="subtle-button" disabled={!projectConversationSelection || projectAssociationBusy} onclick={() => void linkConversationToProject()}>Link</button></div>
+            {/if}
+          </section>
+          <section class="project-association-section">
+            <div class="project-association-heading"><strong>Media assets</strong><span>{projectAssociations.mediaAssetIds.length}</span></div>
+            {#if projectAssociations.mediaAssetIds.length === 0}<p class="project-association-empty">No media assets linked yet.</p>{:else}
+              {#each projectAssociations.mediaAssetIds as assetId}
+                {@const asset = workspaceMediaAssets.find((item) => item.id === assetId)}
+                <div class="project-association-row"><span>{asset?.name ?? 'Media asset ' + assetId.slice(0, 8)}</span><button class="subtle-button" disabled={projectAssociationBusy || !!activeProject.archivedAt} onclick={() => void unlinkMediaAssetFromProject(assetId)}>Remove</button></div>
+              {/each}
+            {/if}
+            {#if !activeProject.archivedAt}
+              <div class="project-link-row"><select bind:value={projectMediaSelection} aria-label="Select media asset to link"><option value="">Select a workspace media asset</option>{#each unlinkedProjectMediaAssets as asset}<option value={asset.id}>{asset.name}</option>{/each}</select><button class="subtle-button" disabled={!projectMediaSelection || projectAssociationBusy} onclick={() => void linkMediaAssetToProject()}>Link</button></div>
+            {/if}
+          </section>
+        {/if}
+        <div class="provider-dialog-actions project-detail-actions">
+          {#if activeProject.archivedAt}
+            <button class="subtle-button" disabled={projectAssociationBusy} onclick={() => void restoreWorkspaceProject(activeProject!)}>Restore</button>
+            <button class="subtle-button project-delete-action" disabled={projectAssociationBusy} onclick={() => void permanentlyDeleteProject()}>Delete permanently</button>
+          {:else}
+            <button class="subtle-button" disabled={projectAssociationBusy} onclick={() => openProjectForm(activeProject!)}>Edit</button>
+            <button class="subtle-button" disabled={projectAssociationBusy} onclick={() => void archiveWorkspaceProject(activeProject!)}>Archive</button>
+          {/if}
+          <button class="primary-action" onclick={() => { activeProject = null; projectAssociations = null; }}>Done</button>
+        </div>
+      </div>
     </div>
   </div>
 {/if}
