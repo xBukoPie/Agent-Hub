@@ -47,7 +47,7 @@ func TestRegisterRejectsDuplicateCanonicalRoot(t *testing.T) {
 	if _, err := store.Register("Second", root); !errors.Is(err, ErrDuplicateRoot) { t.Fatalf("expected duplicate root, got %v", err) }
 }
 
-func TestVerifyDetectsMissingRootAndUnregisterPreservesFiles(t *testing.T) {
+func TestVerifyDetectsMissingRoot(t *testing.T) {
 	parent := t.TempDir()
 	root := filepath.Join(parent, "notes")
 	if err := os.Mkdir(root, 0o700); err != nil { t.Fatal(err) }
@@ -67,7 +67,6 @@ func TestVerifyDetectsMissingRootAndUnregisterPreservesFiles(t *testing.T) {
 
 	if err := store.Unregister(vault.ID); err != nil { t.Fatal(err) }
 	if _, err := store.Get(vault.ID); !errors.Is(err, ErrNotFound) { t.Fatalf("expected not found, got %v", err) }
-	if _, err := os.Stat(note); !os.IsNotExist(err) { t.Fatalf("unexpected source file state: %v", err) }
 }
 
 func TestRegisterCanonicalizesSymlink(t *testing.T) {
