@@ -1,0 +1,264 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Events } from '@wailsio/runtime';
+  import { Plus, Plug, RefreshCw, Power, Trash2, Pencil, X, ShieldCheck } from '@lucide/svelte';
+  import {
+    listMCPServers, saveMCPServer, removeMCPServer, connectMCPServer,
+    disconnectMCPServer, refreshMCPServer,
+    type MCPServerView, type MCPServerConfig
+  } from './backend';
+
+  let servers: MCPServerView[] = [];
+  let loading = true;
+  let busyId = '';
+  let error = '';
+  let formOpen = false;
+  let editingId = '';
+  let pendingRemoveId = '';
+  let expandedId = '';
+  let draft = { name: '', command: '', argsText: '', workingDirectory: '', enabled: true };
+
+  async function loadServers() {
+    loading = true;
+    error = '';
+    try { servers = await listMCPServers(); }
+    catch (cause) { error = cause instanceof Error ? cause.message : 'Could not load MCP servers.'; }
+    finally { loading = false; }
+  }
+
+  onMount(() => {
+    void loadServers();
+    try {
+      return Events.On('integrations:mcp:updated', (event) => {
+        const updated = event.data as MCPServerView;
+        if (!updated?.config?.id) return;
+        const index = servers.findIndex((item) => item.config.id === updated.config.id);
+        if (index < 0) servers = [...servers, updated];
+        else servers = servers.map((item) => item.config.id === updated.config.id ? updated : item);
+      });
+    } catch { return () => {}; }
+  });
+
+  function openNewForm() {
+    editingId = '';
+    draft = { name: '', command: '', argsText: '', workingDirectory: '', enabled: true };
+    formOpen = true;
+    error = '';
+  }
+
+  function openEditForm(server: MCPServerView) {
+    editingId = server.config.id;
+    draft = {
+      name: server.config.name,
+      command: server.config.command,
+      argsText: (server.config.args ?? []).join('\n'),
+      workingDirectory: server.config.workingDirectory ?? '',
+      enabled: server.config.enabled
+    };
+    formOpen = true;
+    error = '';
+  }
+
+  async function saveServer() {
+    busyId = 'save';
+    error = '';
+    try {
+      const config: MCPServerConfig = {
+        id: editingId,
+        name: draft.name.trim(),
+        command: draft.command.trim(),
+        args: draft.argsText.split(/\r?\n/).filter((line) => line.length > 0),
+        workingDirectory: draft.workingDirectory.trim(),
+        enabled: draft.enabled
+      };
+      const saved = await saveMCPServer(config);
+      const index = servers.findIndex((item) => item.config.id === saved.config.id);
+      servers = index < 0 ? [...servers, saved] : servers.map((item) => item.config.id === saved.config.id ? saved : item);
+      formOpen = false;
+    } catch (cause) { error = cause instanceof Error ? cause.message : 'Could not save MCP server.'; }
+    finally { busyId = ''; }
+  }
+
+  async function connect(server: MCPServerView) {
+    busyId = server.config.id; error = '';
+    try { updateServer(await connectMCPServer(server.config.id)); }
+    catch (cause) { error = cause instanceof Error ? cause.message : 'Could not connect MCP server.'; await loadServers(); }
+    finally { busyId = ''; }
+  }
+
+  async function disconnect(server: MCPServerView) {
+    busyId = server.config.id; error = '';
+    try { await disconnectMCPServer(server.config.id); await loadServers(); }
+    catch (cause) { error = cause instanceof Error ? cause.message : 'Could not disconnect MCP server.'; await loadServers(); }
+    finally { busyId = ''; }
+  }
+
+  async function refresh(server: MCPServerView) {
+    busyId = server.config.id; error = '';
+    try { updateServer(await refreshMCPServer(server.config.id)); }
+    catch (cause) { error = cause instanceof Error ? cause.message : 'Could not refresh server capabilities.'; await loadServers(); }
+    finally { busyId = ''; }
+  }
+
+  async function remove(server: MCPServerView) {
+    busyId = server.config.id; error = '';
+    try {
+      await removeMCPServer(server.config.id);
+      servers = servers.filter((item) => item.config.id !== server.config.id);
+      pendingRemoveId = '';
+    } catch (cause) { error = cause instanceof Error ? cause.message : 'Could not remove MCP server.'; }
+    finally { busyId = ''; }
+  }
+
+  function updateServer(server: MCPServerView) {
+    servers = servers.map((item) => item.config.id === server.config.id ? server : item);
+  }
+
+  function statusLabel(status: string) {
+    return status.replaceAll('_', ' ');
+  }
+</script>
+
+<section class="content-page integrations-page">
+  <div class="page-heading-row">
+    <div>
+      <div class="eyebrow"><span></span> TOOL ECOSYSTEM</div>
+      <h1>Integrations</h1>
+      <p>Manage external tool connections and inspect their advertised capabilities.</p>
+    </div>
+    <button class="primary-action" onclick={openNewForm}><Plus size={16} /> Add MCP server</button>
+  </div>
+
+  <div class="integration-intro">
+    <ShieldCheck size={18} />
+    <div><strong>Connections do not grant agent permissions</strong><p>Saving a server does not launch it. Connecting only discovers metadata; tools are not callable by agents until individual authorization is implemented and granted.</p></div>
+  </div>
+
+  {#if error}<p class="integration-error" role="alert">{error}</p>{/if}
+
+  {#if formOpen}
+    <form class="integration-form" onsubmit={(event) => { event.preventDefault(); void saveServer(); }}>
+      <div class="integration-form-heading"><div><span class="panel-kicker">{editingId ? 'EDIT CONNECTION' : 'NEW CONNECTION'}</span><h2>{editingId ? 'Edit MCP server' : 'Add MCP server'}</h2></div><button type="button" class="icon-button" aria-label="Close form" onclick={() => formOpen = false}><X size={16} /></button></div>
+      <label>Display name<input bind:value={draft.name} maxlength="80" required placeholder="Local filesystem server" /></label>
+      <label>Executable<input bind:value={draft.command} maxlength="512" required placeholder="npx, node, python, or an executable path" /></label>
+      <label>Arguments <small>Enter one argument per line. Each line is passed as a separate argument; no shell is used.</small><textarea bind:value={draft.argsText} rows="4" placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;C:\Users\You\Documents"></textarea></label>
+      <label>Working directory <small>Optional absolute directory used as the process working directory.</small><input bind:value={draft.workingDirectory} maxlength="512" placeholder="C:\Projects\my-mcp-server" /></label>
+      <label class="integration-enabled"><input type="checkbox" bind:checked={draft.enabled} /> Enable this server for manual connection</label>
+      <p class="integration-footnote">Environment variables and credentials are not configurable in this first slice. Do not place API keys or other secrets in command arguments.</p>
+      <div class="integration-form-actions"><button type="button" class="subtle-button" onclick={() => formOpen = false}>Cancel</button><button class="primary-action" type="submit" disabled={busyId === 'save'}>{busyId === 'save' ? 'Saving…' : 'Save configuration'}</button></div>
+    </form>
+  {/if}
+
+  {#if loading}
+    <div class="integration-empty">Loading saved MCP server configurations…</div>
+  {:else if servers.length === 0}
+    <div class="integration-empty"><Plug size={24} /><strong>No MCP servers configured</strong><p>Add a local MCP server to connect and inspect its available tools, resources, and prompts.</p><button class="subtle-button" onclick={openNewForm}><Plus size={15} /> Add first server</button></div>
+  {:else}
+    <div class="integration-server-list">
+      {#each servers as server}
+        <article class="integration-server-card">
+          <div class="integration-server-heading">
+            <div class="integration-server-title"><span class:connected={server.status === 'connected'} class="integration-status-dot"></span><div><h2>{server.config.name}</h2><p>{server.config.command} · {server.config.args.length} arguments</p></div></div>
+            <span class="integration-status">{statusLabel(server.status)}</span>
+          </div>
+          {#if server.serverName}<p class="integration-server-version">{server.serverName}{server.serverVersion ? ' · ' + server.serverVersion : ''}{server.protocolVersion ? ' · MCP ' + server.protocolVersion : ''}</p>{/if}
+          <div class="integration-server-stats"><span>{server.tools.length} tools</span><span>{server.resources.length} resources</span><span>{server.prompts.length} prompts</span><span>{server.config.enabled ? 'Enabled' : 'Disabled'}</span></div>
+          {#if server.lastError}<p class="integration-error">{server.lastError}</p>{/if}
+          <div class="integration-server-actions">
+            {#if server.status === 'connected'}
+              <button class="subtle-button" disabled={busyId === server.config.id} onclick={() => void refresh(server)}><RefreshCw size={14} /> {busyId === server.config.id ? 'Working…' : 'Refresh'}</button>
+              <button class="subtle-button" disabled={busyId === server.config.id} onclick={() => void disconnect(server)}><Power size={14} /> Disconnect</button>
+            {:else}
+              <button class="primary-action" disabled={busyId === server.config.id || !server.config.enabled || server.status === 'connecting' || server.status === 'disconnecting'} onclick={() => void connect(server)}><Plug size={14} /> {server.status === 'connecting' ? 'Connecting…' : 'Connect'}</button>
+            {/if}
+            <button class="subtle-button" disabled={busyId === server.config.id || server.status === 'connected' || server.status === 'connecting'} onclick={() => openEditForm(server)}><Pencil size={14} /> Edit</button>
+            <button class="subtle-button danger-text" disabled={busyId === server.config.id || server.status === 'connecting'} onclick={() => pendingRemoveId = pendingRemoveId === server.config.id ? '' : server.config.id}><Trash2 size={14} /> Remove</button>
+          </div>
+          {#if pendingRemoveId === server.config.id}
+            <div class="integration-remove-confirm"><span>Remove this configuration and close its connection?</span><button class="subtle-button" onclick={() => pendingRemoveId = ''}>Cancel</button><button class="danger-action" disabled={busyId === server.config.id} onclick={() => void remove(server)}>Confirm remove</button></div>
+          {/if}
+          {#if server.tools.length || server.resources.length || server.prompts.length}
+            <details class="integration-capabilities" open={expandedId === server.config.id} ontoggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) expandedId = server.config.id; else if (expandedId === server.config.id) expandedId = ''; }}>
+              <summary>Inspect discovered metadata</summary>
+              {#if server.tools.length}
+                <h3>Tools · {server.tools.length}</h3>
+                {#each server.tools as tool}
+                  <div class="integration-capability"><strong>{tool.title || tool.name}</strong><small>{tool.name} · {tool.id}</small><p>{tool.description || 'No description provided.'}</p><code>{JSON.stringify(tool.inputSchema)}</code><em>Metadata only · not executable</em></div>
+                {/each}
+              {/if}
+              {#if server.resources.length}
+                <h3>Resources · {server.resources.length}</h3>
+                {#each server.resources as resource}
+                  <div class="integration-capability"><strong>{resource.title || resource.name}</strong><small>{resource.uri}{resource.mimeType ? ' · ' + resource.mimeType : ''}</small><p>{resource.description || 'No description provided.'}</p></div>
+                {/each}
+              {/if}
+              {#if server.prompts.length}
+                <h3>Prompts · {server.prompts.length}</h3>
+                {#each server.prompts as prompt}
+                  <div class="integration-capability"><strong>{prompt.title || prompt.name}</strong><small>{prompt.name}</small><p>{prompt.description || 'No description provided.'}</p>{#if prompt.arguments?.length}<p>Arguments: {prompt.arguments.map((arg) => arg.name + (arg.required ? ' (required)' : '')).join(', ')}</p>{/if}</div>
+                {/each}
+              {/if}
+            </details>
+          {/if}
+        </article>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="integration-future-grid">
+    <article><Terminal size={18} /><div><strong>CLI agents</strong><p>Executable detection and dedicated adapters are scheduled for a later integration slice. Detection will not run tasks or authenticate.</p></div><span>Planned</span></article>
+    <article><Globe size={18} /><div><strong>External applications</strong><p>Application-specific workflows will be exposed through supported connectors or their MCP servers, not generic unrestricted desktop control.</p></div><span>Planned</span></article>
+  </div>
+</section>
+
+<style>
+  .integrations-page { display: grid; gap: 18px; }
+  .integration-intro { display:flex; gap:12px; align-items:flex-start; padding:15px 17px; border:1px solid var(--border-subtle); border-radius:12px; background:var(--surface-raised); color:var(--text-secondary); }
+  .integration-intro :global(svg) { flex:0 0 auto; color:var(--accent); margin-top:2px; }
+  .integration-intro strong { display:block; color:var(--text-primary); font-size:13px; }
+  .integration-intro p { margin:4px 0 0; font-size:12px; line-height:1.5; }
+  .integration-error { color:var(--danger, #e07b76); font-size:12px; margin:8px 0; overflow-wrap:anywhere; }
+  .integration-form { display:grid; gap:13px; padding:18px; border:1px solid var(--border-subtle); border-radius:14px; background:var(--surface-raised); }
+  .integration-form-heading,.integration-form-actions,.integration-server-heading,.integration-server-actions,.integration-remove-confirm { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .integration-form-heading h2 { margin:4px 0 0; font-size:17px; }
+  .integration-form label { display:grid; gap:6px; color:var(--text-primary); font-size:12px; font-weight:600; }
+  .integration-form label small { color:var(--text-muted); font-weight:400; }
+  .integration-form input:not([type=checkbox]),.integration-form textarea { width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--border-subtle); border-radius:8px; background:var(--surface); color:var(--text-primary); padding:10px 11px; font:inherit; font-weight:400; }
+  .integration-form textarea { resize:vertical; font-family:ui-monospace,monospace; }
+  .integration-enabled { display:flex !important; flex-direction:row; align-items:center; gap:9px !important; }
+  .integration-enabled input { accent-color:var(--accent); }
+  .integration-footnote { margin:0; color:var(--text-muted); font-size:11px; line-height:1.5; }
+  .integration-form-actions { justify-content:flex-end; }
+  .integration-empty { display:grid; justify-items:center; gap:9px; padding:36px 20px; text-align:center; border:1px dashed var(--border-subtle); border-radius:14px; color:var(--text-secondary); }
+  .integration-empty strong { color:var(--text-primary); }
+  .integration-empty p { max-width:440px; margin:0; font-size:12px; }
+  .integration-server-list { display:grid; gap:12px; }
+  .integration-server-card { min-width:0; padding:17px; border:1px solid var(--border-subtle); border-radius:13px; background:var(--surface-raised); }
+  .integration-server-title { display:flex; align-items:center; gap:11px; min-width:0; }
+  .integration-server-title h2 { margin:0; font-size:14px; }
+  .integration-server-title p { margin:4px 0 0; color:var(--text-muted); font-size:11px; overflow-wrap:anywhere; }
+  .integration-status-dot { width:8px; height:8px; flex:0 0 auto; border-radius:50%; background:var(--text-muted); }
+  .integration-status-dot.connected { background:#54b88a; box-shadow:0 0 0 3px #54b88a22; }
+  .integration-status { padding:4px 8px; border:1px solid var(--border-subtle); border-radius:20px; color:var(--text-secondary); font-size:10px; text-transform:capitalize; }
+  .integration-server-version { margin:12px 0 0; color:var(--text-secondary); font-size:11px; }
+  .integration-server-stats { display:flex; gap:8px 15px; flex-wrap:wrap; margin:13px 0; color:var(--text-muted); font-size:11px; }
+  .integration-server-actions { justify-content:flex-start; margin-top:12px; }
+  .danger-text { color:var(--danger, #e07b76); }
+  .integration-remove-confirm { justify-content:flex-start; margin-top:12px; padding:10px; border-radius:8px; background:var(--surface); font-size:11px; }
+  .integration-capabilities { margin-top:14px; border-top:1px solid var(--border-subtle); padding-top:12px; }
+  .integration-capabilities summary { cursor:pointer; color:var(--text-secondary); font-size:12px; }
+  .integration-capabilities h3 { margin:14px 0 7px; font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:.06em; }
+  .integration-capability { display:grid; gap:4px; padding:10px 0; border-top:1px solid var(--border-subtle); min-width:0; }
+  .integration-capability strong { color:var(--text-primary); font-size:12px; }
+  .integration-capability small,.integration-capability p,.integration-capability em { color:var(--text-muted); font-size:11px; overflow-wrap:anywhere; }
+  .integration-capability p { margin:2px 0; }
+  .integration-capability code { display:block; max-height:90px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:8px; border-radius:6px; background:var(--surface); color:var(--text-secondary); font-size:10px; }
+  .integration-capability em { font-style:normal; color:var(--accent); }
+  .integration-future-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .integration-future-grid article { display:flex; gap:10px; align-items:flex-start; padding:14px; border:1px solid var(--border-subtle); border-radius:12px; color:var(--text-muted); }
+  .integration-future-grid article :global(svg) { flex:0 0 auto; margin-top:2px; }
+  .integration-future-grid strong { color:var(--text-primary); font-size:12px; }
+  .integration-future-grid p { margin:4px 0 0; font-size:11px; line-height:1.45; }
+  .integration-future-grid span { margin-left:auto; font-size:10px; }
+  @media(max-width:760px) { .integration-future-grid { grid-template-columns:1fr; } }
+</style>

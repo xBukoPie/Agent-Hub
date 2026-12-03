@@ -1,0 +1,114 @@
+package integrations
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type fakeSession struct {
+	closed bool
+	wait chan struct{}
+	info *mcp.InitializeResult
+	tools []*mcp.Tool
+	resources []*mcp.Resource
+	prompts []*mcp.Prompt
+}
+
+func (f *fakeSession) Close() error { if !f.closed { f.closed=true; close(f.wait) }; return nil }
+func (f *fakeSession) Wait() error { <-f.wait; return nil }
+func (f *fakeSession) InitializeResult() *mcp.InitializeResult { return f.info }
+func (f *fakeSession) ListTools(context.Context,*mcp.ListToolsParams)(*mcp.ListToolsResult,error){ return &mcp.ListToolsResult{Tools:f.tools},nil }
+func (f *fakeSession) ListResources(context.Context,*mcp.ListResourcesParams)(*mcp.ListResourcesResult,error){ return &mcp.ListResourcesResult{Resources:f.resources},nil }
+func (f *fakeSession) ListPrompts(context.Context,*mcp.ListPromptsParams)(*mcp.ListPromptsResult,error){ return &mcp.ListPromptsResult{Prompts:f.prompts},nil }
+
+type fakeConnector struct { value session; err error }
+func (f fakeConnector) Connect(context.Context,MCPServerConfig)(session,error){ return f.value,f.err }
+
+func testConfig() MCPServerConfig {
+	return MCPServerConfig{ID:"0123456789abcdef0123456789abcdef",Name:"Test server",Command:"node",Args:[]string{"server.js"},Enabled:true}
+}
+
+func TestStorePersistsValidatedDefinitionsWithoutLaunching(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"integrations.json")
+	store,err:=OpenStore(path); if err!=nil { t.Fatal(err) }
+	item,err:=store.Save(MCPServerConfig{Name:"Test",Command:"node",Args:[]string{"server.js"},Enabled:true}); if err!=nil { t.Fatal(err) }
+	if item.ID=="" { t.Fatal("expected generated stable ID") }
+	data,err:=os.ReadFile(path); if err!=nil { t.Fatal(err) }
+	if strings.Contains(string(data),"env") { t.Fatal("store should not include arbitrary environment variables") }
+	reopened,err:=OpenStore(path); if err!=nil { t.Fatal(err) }
+	got,ok:=reopened.Get(item.ID); if !ok || got.Command!="node" || len(got.Args)!=1 || got.Args[0]!="server.js" { t.Fatalf("unexpected persisted config: %#v",got) }
+}
+
+func TestConfigRejectsInvalidArgumentsAndWorkingDirectory(t *testing.T) {
+	item:=testConfig(); item.Args=[]string{"ok\x00bad"}
+	if err:=item.Validate(); err==nil { t.Fatal("NUL argument must be rejected") }
+	item=testConfig(); item.WorkingDirectory="relative/path"
+	if err:=item.Validate(); err==nil { t.Fatal("relative working directory must be rejected") }
+	item=testConfig(); item.Args=make([]string,maxArgumentCount+1)
+	if err:=item.Validate(); err==nil { t.Fatal("too many arguments must be rejected") }
+}
+
+func TestConnectDiscoversMetadataButDoesNotCallRemoteTools(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
+	config,err:=store.Save(testConfig()); if err!=nil { t.Fatal(err) }
+	tool:=&mcp.Tool{Name:"read_status",Title:"Read status",Description:"Read only metadata.",InputSchema:map[string]any{"type":"object","properties":map[string]any{}}}
+	fake:=&fakeSession{wait:make(chan struct{}),info:&mcp.InitializeResult{ProtocolVersion:"2026-07-28",ServerInfo:&mcp.Implementation{Name:"test-server",Version:"1.0"},Capabilities:&mcp.ServerCapabilities{Tools:&mcp.ToolCapabilities{}}},tools:[]*mcp.Tool{tool}}
+	service:=NewService(store); service.connector=fakeConnector{value:fake}
+	view,err:=service.ConnectMCPServer(config.ID); if err!=nil { t.Fatal(err) }
+	if view.Status!="connected" || view.ServerName!="test-server" || len(view.Tools)!=1 { t.Fatalf("unexpected connection view: %#v",view) }
+	if !strings.HasPrefix(view.Tools[0].ID,"mcp."+config.ID+".") { t.Fatalf("tool ID is not namespaced: %q",view.Tools[0].ID) }
+	if err:=service.DisconnectMCPServer(config.ID); err!=nil { t.Fatal(err) }
+	if fake.closed!=true { t.Fatal("disconnect did not close the session") }
+}
+
+func TestConnectFailureIsReportedAndDoesNotCreateSession(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
+	config,err:=store.Save(testConfig()); if err!=nil { t.Fatal(err) }
+	service:=NewService(store); service.connector=fakeConnector{err:errors.New("failed to start process")}
+	view,err:=service.ConnectMCPServer(config.ID)
+	if err==nil || view.Status!="error" || view.LastError=="" { t.Fatalf("expected visible connection error, got view=%#v err=%v",view,err) }
+}
+
+func TestConnectRejectsDisabledServer(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
+	item:=testConfig(); item.Enabled=false
+	config,err:=store.Save(item); if err!=nil { t.Fatal(err) }
+	service:=NewService(store); service.connector=fakeConnector{err:errors.New("should not be called")}
+	if _,err:=service.ConnectMCPServer(config.ID); err==nil { t.Fatal("disabled server should not connect") }
+}
+
+func TestServiceShutdownClosesAllSessions(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
+	config,err:=store.Save(testConfig()); if err!=nil { t.Fatal(err) }
+	fake:=&fakeSession{wait:make(chan struct{}),info:&mcp.InitializeResult{ProtocolVersion:"2026-07-28",Capabilities:&mcp.ServerCapabilities{Tools:&mcp.ToolCapabilities{}}}}
+	service:=NewService(store); service.connector=fakeConnector{value:fake}
+	if _,err:=service.ConnectMCPServer(config.ID); err!=nil { t.Fatal(err) }
+	if err:=service.ServiceShutdown(); err!=nil { t.Fatal(err) }
+	if !fake.closed { t.Fatal("shutdown did not close MCP session") }
+}
+
+func TestProcessConnectorReportsMissingExecutable(t *testing.T) {
+	config:=testConfig()
+	config.Command=filepath.Join(t.TempDir(),"missing-executable")
+	_,err:=(processConnector{}).Connect(context.Background(),config)
+	if err==nil { t.Fatal("missing executable should fail") }
+}
+
+func TestDiscoverySkipsInvalidSchemas(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
+	config,err:=store.Save(testConfig()); if err!=nil { t.Fatal(err) }
+	fake:=&fakeSession{wait:make(chan struct{}),info:&mcp.InitializeResult{ProtocolVersion:"2026-07-28",Capabilities:&mcp.ServerCapabilities{Tools:&mcp.ToolCapabilities{}}},tools:[]*mcp.Tool{
+		{Name:"valid",InputSchema:map[string]any{"type":"object"}},
+		{Name:"invalid",InputSchema:map[string]any{"type":"array"}},
+	}}
+	service:=NewService(store); service.connector=fakeConnector{value:fake}
+	view,err:=service.ConnectMCPServer(config.ID); if err!=nil { t.Fatal(err) }
+	if len(view.Tools)!=1 || view.Tools[0].Name!="valid" { t.Fatalf("unexpected tool metadata: %#v",view.Tools) }
+	_ = service.ServiceShutdown()
+}

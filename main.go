@@ -21,6 +21,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/logging"
 	"github.com/xBukoPie/Agent-Hub/internal/knowledge"
+	"github.com/xBukoPie/Agent-Hub/internal/integrations"
 	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
 	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
@@ -228,6 +229,17 @@ func main() {
 		toolAudit,
 		providerService.GetExecutionPolicy,
 	)
+
+	integrationStore, err := integrations.OpenStore(filepath.Join(filepath.Dir(settingsPath), "integrations.json"))
+	if err != nil {
+		logger.Error("could not open integration store", "error", err)
+		_ = toolAudit.Close()
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	integrationService := integrations.NewService(integrationStore)
 	agentRuntimeService := agentruntime.New(skillService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) providerservice.ChatGenerationResult {
 		return providerservice.GenerateChatStream(providerService, ctx, providerID, modelID, messages, consent, onChunk)
 	}, func(name string, data any) {
@@ -301,6 +313,7 @@ func main() {
 			application.NewService(agentProfileTaskService),
 			application.NewService(taskHistoryService),
 			application.NewService(toolAuthorizationService),
+			application.NewService(integrationService),
 			application.NewService(swarmService),
 		},
 		Assets: application.AssetOptions{
@@ -311,6 +324,12 @@ func main() {
 	vaultService.SetApplication(app)
 
 	toolAuthorizationService.SetEventEmitter(func(name string, data any) {
+		if app != nil {
+			app.Event.Emit(name, data)
+		}
+	})
+
+	integrationService.SetEventEmitter(func(name string, data any) {
 		if app != nil {
 			app.Event.Emit(name, data)
 		}

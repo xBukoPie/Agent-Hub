@@ -1256,3 +1256,87 @@ export async function getProjectVaultIndexStatus(projectId: string, vaultId: str
 export async function searchProjectKnowledge(projectId: string, query: string, limit = 8): Promise<KnowledgeSearchResponse> {
   return await Call.ByName(`${knowledgeService}.SearchProjectKnowledge`, projectId, query, limit) as KnowledgeSearchResponse;
 }
+
+
+export type MCPServerConfig = {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  workingDirectory?: string;
+  enabled: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type MCPToolInfo = {
+  id: string;
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema: Record<string, unknown>;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+};
+
+export type MCPResourceInfo = {
+  uri: string;
+  name: string;
+  title?: string;
+  description?: string;
+  mimeType?: string;
+  size?: number;
+};
+
+export type MCPPromptArgument = {
+  name: string;
+  title?: string;
+  description?: string;
+  required?: boolean;
+};
+
+export type MCPPromptInfo = {
+  name: string;
+  title?: string;
+  description?: string;
+  arguments?: MCPPromptArgument[];
+};
+
+export type MCPServerView = {
+  config: MCPServerConfig;
+  status: 'configured' | 'connecting' | 'connected' | 'disconnecting' | 'disconnected' | 'error' | string;
+  serverName?: string;
+  serverVersion?: string;
+  protocolVersion?: string;
+  lastConnectedAt?: string;
+  lastError?: string;
+  tools: MCPToolInfo[];
+  resources: MCPResourceInfo[];
+  prompts: MCPPromptInfo[];
+};
+
+const integrationService = 'github.com/xBukoPie/Agent-Hub/internal/integrations.Service';
+
+export async function listMCPServers(): Promise<MCPServerView[]> {
+  return await Call.ByName(`${integrationService}.ListMCPServers`) as MCPServerView[];
+}
+
+export async function saveMCPServer(config: MCPServerConfig): Promise<MCPServerView> {
+  return await Call.ByName(`${integrationService}.SaveMCPServer`, config) as MCPServerView;
+}
+
+export async function removeMCPServer(id: string): Promise<void> {
+  await Call.ByName(`${integrationService}.RemoveMCPServer`, id);
+}
+
+export async function connectMCPServer(id: string): Promise<MCPServerView> {
+  return await Call.ByName(`${integrationService}.ConnectMCPServer`, id) as MCPServerView;
+}
+
+export async function disconnectMCPServer(id: string): Promise<void> {
+  await Call.ByName(`${integrationService}.DisconnectMCPServer`, id);
+}
+
+export async function refreshMCPServer(id: string): Promise<MCPServerView> {
+  return await Call.ByName(`${integrationService}.RefreshMCPServer`, id) as MCPServerView;
+}

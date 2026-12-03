@@ -4,12 +4,13 @@
     ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FileAudio, Video, FolderKanban,
     GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings, Square,
-    ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Workflow, X
+    ShieldCheck, SlidersHorizontal, Sparkles, Workflow, X
   } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
   import Swarms from './lib/Swarms.svelte';
+  import Integrations from './lib/Integrations.svelte';
   import Knowledge from './lib/Knowledge.svelte';
   import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, getProjectExecutionAssociations, addConversationToProject, removeConversationFromProject, setConversationProjectContext, getConversationProjectContext, addMediaAssetToProject, removeMediaAssetFromProject, addAgentTaskToProject, removeAgentTaskFromProject, addSwarmRunToProject, removeSwarmRunFromProject, type Project, type ProjectAssociations, type ProjectExecutionAssociations } from './lib/backend';
   import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
@@ -49,11 +50,7 @@
     settings: { title: 'Settings', description: 'Configure the application experience and workspace defaults.' }
   };
 
-  const integrations = [
-    { name: 'MCP servers', detail: 'Expose external tools and resources through Model Context Protocol.', icon: Network, status: 'Not configured', tone: 'mint' },
-    { name: 'CLI agents', detail: 'Discover and work with installed command-line agent runtimes.', icon: Terminal, status: 'Not configured', tone: 'blue' },
-    { name: 'External applications', detail: 'Connect supported desktop tools and specialized workflows.', icon: Globe, status: 'Not configured', tone: 'amber' }
-  ];
+
 
   let activePage: PageId = 'chat';
   let sidebarCollapsed = false;
@@ -2780,20 +2777,7 @@
         <section class="content-page"><Swarms focusRunId={focusedSwarmRunId} /></section>
 
       {:else if activePage === 'integrations'}
-        <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> TOOL ECOSYSTEM</div><h1>Integrations</h1><p>{pageMeta.integrations.description}</p></div><button class="primary-action" onclick={() => showNotice('Integration setup will be added in the Integration Manager milestone.')}><Plus size={16} /> Add integration</button></div>
-          <div class="integration-grid">
-            {#each integrations as integration}
-              {@const Icon = integration.icon}
-              <article class="integration-card">
-                <div class="integration-card-top"><span class="integration-icon {integration.tone}"><Icon size={21} /></span><span class="status-label"><i></i>{integration.status}</span></div>
-                <h3>{integration.name}</h3><p>{integration.detail}</p>
-                <button class="integration-action" onclick={() => showNotice(integration.name + ' setup is not implemented yet.')}>Configure <ArrowRight size={14} /></button>
-              </article>
-            {/each}
-          </div>
-          <div class="info-strip"><ShieldCheck size={18} /><div><strong>Permissions stay explicit</strong><p>Connections will show what they can access, which agents can use them, and when approval is required.</p></div></div>
-        </section>
+        <Integrations />
 
       {:else if activePage === 'models'}
         <section class="content-page">
