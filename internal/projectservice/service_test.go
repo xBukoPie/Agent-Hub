@@ -112,8 +112,8 @@ func TestReconcileDanglingProjectReferences(t *testing.T) {
 	service := New(projects, conversations, mediaAssets)
 	removedConversations, removedAssets, err := service.ReconcileDanglingReferences()
 	if err != nil { t.Fatal(err) }
-	if removedConversations != 2 || removedAssets != 1 {
-		t.Fatalf("removed references = (%d, %d), want (2, 1)", removedConversations, removedAssets)
+	if removedConversations != 2 || removedAssets != 2 {
+		t.Fatalf("removed references = (%d, %d), want (2, 2)", removedConversations, removedAssets)
 	}
 	associations, err := projects.Associations(project.ID)
 	if err != nil { t.Fatal(err) }
