@@ -860,3 +860,36 @@ func TestRunStoreHistoryInfoWarnsAtConfiguredCapacityMilestones(t *testing.T) {
 		t.Fatalf("critical threshold info = %#v", info)
 	}
 }
+
+
+func TestRunStoreAutomaticRetentionProtectsCoordinatorsStillDraining(t *testing.T) {
+	store, err := OpenRunStore(filepath.Join(t.TempDir(), "runs.json"))
+	if err != nil { t.Fatal(err) }
+	if err := store.UpdateRetentionSettings(RunRetentionSettings{Enabled:true, KeepRecent:5}); err != nil { t.Fatal(err) }
+	base := time.Now().UTC()
+	protected := retentionTestRun(0, "cancelled", base)
+	if err := store.Create(protected); err != nil { t.Fatal(err) }
+	for i:=1; i<maxStoredRuns; i++ {
+		if err := store.Create(retentionTestRun(i, "completed", base.Add(time.Duration(i)*time.Second))); err != nil { t.Fatal(err) }
+	}
+	newRun := retentionTestRun(maxStoredRuns, "running", time.Now().UTC())
+	if err := store.CreateProtecting(newRun, map[string]struct{}{protected.ID:{}}); err != nil { t.Fatal(err) }
+	if _, err := store.Get(protected.ID); err != nil {
+		t.Fatalf("automatic retention removed a terminal-status run whose coordinator is still draining: %v", err)
+	}
+}
+
+func TestRunStoreAtCapacityRequiresExplicitRetentionOrManualCleanup(t *testing.T) {
+	store, err := OpenRunStore(filepath.Join(t.TempDir(), "runs.json"))
+	if err != nil { t.Fatal(err) }
+	base := time.Now().UTC()
+	for i:=0; i<maxStoredRuns; i++ {
+		if err := store.Create(retentionTestRun(i, "completed", base.Add(time.Duration(i)*time.Second))); err != nil { t.Fatal(err) }
+	}
+	if err := store.Create(retentionTestRun(maxStoredRuns, "running", time.Now().UTC())); err == nil {
+		t.Fatal("automatic cleanup should remain disabled by default")
+	}
+	info, err := store.HistoryInfo()
+	if err != nil { t.Fatal(err) }
+	if info.StoredRuns != maxStoredRuns { t.Fatalf("failed create changed history count: %d", info.StoredRuns) }
+}
