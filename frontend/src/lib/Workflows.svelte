@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { listAgentProfiles, listWorkflows, saveWorkflow, deleteWorkflow, type AgentProfile, type WorkflowDefinition, type WorkflowStep } from './backend';
+  import { onMount, onDestroy } from 'svelte';
+  import { listAgentProfiles, listWorkflows, saveWorkflow, deleteWorkflow, startWorkflowRun, listWorkflowRuns, cancelWorkflowRun, continueWorkflowRun, getWorkflowPendingToolApproval, approveWorkflowTool, rejectWorkflowTool, deleteWorkflowRun, type AgentProfile, type WorkflowDefinition, type WorkflowStep, type WorkflowRun, type WorkflowPendingToolApproval } from './backend';
 
   let workflows: WorkflowDefinition[] = [];
   let agents: AgentProfile[] = [];
@@ -10,11 +10,25 @@
   let notice = '';
   let editingId = '';
   let pendingDeleteId = '';
+  let runs: WorkflowRun[] = [];
+  let pendingApprovals: Record<string, WorkflowPendingToolApproval> = {};
+  let runError = '';
+  let runBusyId = '';
+  let pendingDeleteRunId = '';
+  let pollTimer: number | undefined;
+  $: hasActiveRun = runs.some(run => run.status === 'running' || run.status === 'queued');
   let formOpen = false;
   let draft = { name: '', description: '' };
   let steps: WorkflowStep[] = [];
 
-  onMount(() => { void load(); });
+  onMount(() => {
+    void load();
+    void loadRuns();
+    pollTimer = window.setInterval(() => void loadRuns(), 1800);
+  });
+  onDestroy(() => {
+    if (pollTimer !== undefined) window.clearInterval(pollTimer);
+  });
 
   async function load() {
     loading = true;
@@ -88,6 +102,125 @@
     } finally {
       busy = false;
     }
+  }
+
+
+  async function loadRuns() {
+    try {
+      const savedRuns = await listWorkflowRuns(30);
+      runs = savedRuns;
+      const approvals = await Promise.all(savedRuns.filter(run => run.status === 'approval_required').map(async run => {
+        try {
+          return [run.id, await getWorkflowPendingToolApproval(run.id)] as const;
+        } catch {
+          return [run.id, { pending: false }] as const;
+        }
+      }));
+      pendingApprovals = Object.fromEntries(approvals);
+    } catch (cause) {
+      runError = cause instanceof Error ? cause.message : 'Could not load workflow run history.';
+    }
+  }
+
+  async function startRun(item: WorkflowDefinition) {
+    if (runBusyId || hasActiveRun) return;
+    runBusyId = item.id;
+    runError = '';
+    try {
+      const run = await startWorkflowRun(item.id);
+      runs = [run, ...runs.filter(value => value.id !== run.id)];
+      notice = 'Started workflow: ' + item.name;
+      await loadRuns();
+    } catch (cause) {
+      runError = cause instanceof Error ? cause.message : 'Could not start workflow.';
+    } finally {
+      runBusyId = '';
+    }
+  }
+
+  async function cancelRun(run: WorkflowRun) {
+    if (runBusyId) return;
+    runBusyId = run.id;
+    runError = '';
+    try {
+      await cancelWorkflowRun(run.id);
+      await loadRuns();
+    } catch (cause) {
+      runError = cause instanceof Error ? cause.message : 'Could not cancel workflow.';
+    } finally {
+      runBusyId = '';
+    }
+  }
+
+  async function continueRun(run: WorkflowRun) {
+    if (runBusyId) return;
+    runBusyId = run.id;
+    runError = '';
+    try {
+      await continueWorkflowRun(run.id, true);
+      await loadRuns();
+    } catch (cause) {
+      runError = cause instanceof Error ? cause.message : 'Could not continue workflow.';
+    } finally {
+      runBusyId = '';
+    }
+  }
+
+  async function approveTool(run: WorkflowRun) {
+    if (runBusyId) return;
+    runBusyId = run.id;
+    runError = '';
+    try {
+      await approveWorkflowTool(run.id);
+      await loadRuns();
+    } catch (cause) {
+      runError = cause instanceof Error ? cause.message : 'Could not approve tool call.';
+    } finally {
+      runBusyId = '';
+    }
+  }
+
+  async function rejectTool(run: WorkflowRun) {
+    if (runBusyId) return;
+    runBusyId = run.id;
+    runError = '';
+    try {
+      await rejectWorkflowTool(run.id);
+      await loadRuns();
+    } catch (cause) {
+      runError = cause instanceof Error ? cause.message : 'Could not reject tool call.';
+    } finally {
+      runBusyId = '';
+    }
+  }
+
+  async function removeRun(run: WorkflowRun) {
+    if (runBusyId) return;
+    if (pendingDeleteRunId !== run.id) {
+      pendingDeleteRunId = run.id;
+      return;
+    }
+    runBusyId = run.id;
+    runError = '';
+    try {
+      await deleteWorkflowRun(run.id);
+      pendingDeleteRunId = '';
+      await loadRuns();
+    } catch (cause) {
+      runError = cause instanceof Error ? cause.message : 'Could not delete workflow run.';
+    } finally {
+      runBusyId = '';
+    }
+  }
+
+  function isTerminalRun(status: string) {
+    return ['completed', 'failed', 'blocked', 'cancelled', 'interrupted'].includes(status);
+  }
+
+  function formatRunTime(value: string) {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
   }
 
   async function remove(item: WorkflowDefinition) {
