@@ -45,6 +45,8 @@ The Wails updater service exposes the installed version and update status to the
 
 The service stages a copy of the bundled helper and the verified installer in a temporary handoff directory, writes a one-time request, starts the helper, and then quits the main application. The helper waits for the parent process to exit, independently verifies the signed manifest and installer digest using the same embedded trust root, and backs up the per-user installation to a sibling directory on the same volume. It runs the NSIS installer silently, launches the new application, and waits up to 120 seconds for the frontend to acknowledge startup over a loopback-only listener using a random one-time token. Failure restores the backup and attempts to relaunch the previous version.
 
+Windows helper tests use ephemeral signing keys to verify 2-of-3 manifest authentication and installer digest enforcement, and exercise rollback-directory creation and restoration. These tests do not replace full installer handoff testing on a real Windows desktop.
+
 The helper currently supports per-user installation paths under `%LOCALAPPDATA%\\Programs`. Machine-wide installations and custom paths outside that per-user directory are rejected rather than attempting an unprivileged or ambiguous update. Installations created by older packages without the helper must be manually reinstalled once with a complete package before they can self-update.
 
 The signed stable publishing procedure is in `scripts/publish-signed-release.ps1`. It requires a matching embedded trust root and a valid 2-of-3 signature set, verifies the manifest's payload sizes and SHA-256 hashes, and publishes immutable release assets to the canonical repository.

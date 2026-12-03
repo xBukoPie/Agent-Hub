@@ -107,22 +107,7 @@ func run() error {
 
 	keyring, err := releaseclient.LoadEmbeddedKeyring()
 	if err != nil { return fmt.Errorf("trusted publisher keys are unavailable in the update helper: %w", err) }
-	manifest, _, err := releasesecurity.VerifyManifest(request.Manifest, request.Signatures, keyring)
-	if err != nil { return fmt.Errorf("independent publisher verification failed: %w", err) }
-	if manifest.Channel != "stable" || manifest.Version != request.Version {
-		return errors.New("update handoff version or channel does not match its signed manifest")
-	}
-	var installerAsset *releasesecurity.Asset
-	for i := range manifest.Assets {
-		if manifest.Assets[i].Name == request.AssetName { installerAsset = &manifest.Assets[i]; break }
-	}
-	if installerAsset == nil { return errors.New("signed manifest does not authorize the staged installer") }
-	installerFile, err := os.Open(installerPath)
-	if err != nil { return err }
-	verifyErr := releasesecurity.VerifyAsset(installerFile, *installerAsset)
-	closeErr := installerFile.Close()
-	if verifyErr != nil { return fmt.Errorf("installer digest verification failed: %w", verifyErr) }
-	if closeErr != nil { return closeErr }
+	if err := verifyHandoff(request, installerPath, keyring); err != nil { return err }
 
 	if err := waitForParent(uint32(request.ParentPID), 5*time.Minute); err != nil {
 		return fmt.Errorf("waiting for Agent Hub to close: %w", err)
@@ -287,4 +272,31 @@ func showFailure(err error) {
 func isReparsePoint(info os.FileInfo) bool {
 	attributes, ok := info.Sys().(*syscall.Win32FileAttributeData)
 	return ok && attributes.FileAttributes&0x400 != 0
+}
+
+func verifyHandoff(request updater.HandoffRequest, installerPath string, keyring releasesecurity.Keyring) error {
+	if request.AssetName != "Agent-Hub-amd64-installer.exe" {
+		return errors.New("update handoff names an unexpected installer asset")
+	}
+	manifest, _, err := releasesecurity.VerifyManifest(request.Manifest, request.Signatures, keyring)
+	if err != nil { return fmt.Errorf("independent publisher verification failed: %w", err) }
+	if manifest.Channel != "stable" || manifest.Version != request.Version {
+		return errors.New("update handoff version or channel does not match its signed manifest")
+	}
+	var installerAsset *releasesecurity.Asset
+	for i := range manifest.Assets {
+		if manifest.Assets[i].Name == request.AssetName { installerAsset = &manifest.Assets[i]; break }
+	}
+	if installerAsset == nil { return errors.New("signed manifest does not authorize the staged installer") }
+	info, err := os.Lstat(installerPath)
+	if err != nil || !info.Mode().IsRegular() || isReparsePoint(info) {
+		return errors.New("staged installer is not a regular, non-reparse file")
+	}
+	installerFile, err := os.Open(installerPath)
+	if err != nil { return err }
+	verifyErr := releasesecurity.VerifyAsset(installerFile, *installerAsset)
+	closeErr := installerFile.Close()
+	if verifyErr != nil { return fmt.Errorf("installer digest verification failed: %w", verifyErr) }
+	if closeErr != nil { return closeErr }
+	return nil
 }
