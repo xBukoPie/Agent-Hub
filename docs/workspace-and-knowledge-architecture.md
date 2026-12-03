@@ -5,7 +5,7 @@
 - **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
 - **Decision status:** Architecture baseline approved; the first persistent Projects implementation slice is connected, pending user verification.
 - **Platform:** Windows-first, local-first, modular monolith.
-- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. Vault registration, scoped Vault access, indexing, retrieval, and Project-aware chat context are not implemented.
+- **Implementation status:** Projects support local metadata CRUD, archive/restore, archive-gated permanent deletion, and explicit conversation/media reference associations. A local Vault registry is implemented through backend services. Vault browsing, scoped access, indexing, retrieval, and Project-aware chat context are not implemented.
 
 ## Goals
 
@@ -159,6 +159,15 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 - Conversation and media references are validated when they are linked. The separate stores do not share a database transaction; source deletion and stale-reference cleanup remain follow-up lifecycle work.
 - Project-to-Vault associations and Project-aware chat execution are intentionally deferred until the Vault registry and explicit context-selection flow exist.
 
+## Current Vault registry implementation
+
+- Vault metadata is stored in a separate local SQLite database (`vaults.db`) under the application config directory.
+- Each registration stores a stable ID, display name, canonical existing directory path, creation timestamp, verification timestamp, and availability status.
+- Registration rejects missing paths and non-directories, resolves symbolic links to their canonical target, and rejects duplicate canonical roots.
+- Verification distinguishes available, missing, inaccessible, and needs-revalidation states. A changed symbolic-link/junction target is not silently accepted.
+- Unregistration deletes only the registry row; it never removes or edits the selected directory or its contents.
+- The backend service is registered with Wails. A user-facing Knowledge UI, directory picker, file browsing, Project scopes, indexing, and retrieval are not part of this checkpoint.
+
 ## Proposed implementation sequence
 
 ### Foundation (this milestone)
@@ -179,12 +188,13 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 8. [ ] Verify source deletion and stale-reference cleanup across the separate stores.
 
 ### Phase 6 — Knowledge
-1. Implement Vault registration, discovery, validation, and safe unregistration.
-2. Browse Markdown files without modifying them.
-3. Implement note reading and editing as a separately permissioned feature; retrieval remains read-only initially.
-4. Implement explicit indexing and incremental refresh.
-5. Implement scoped local search and bounded retrieval with source citations.
-6. Integrate retrieval with Chat/Agents only through explicit user-authorized operations and existing policy checks.
+1. [x] Implement the local Vault registry with path validation, verification status, and metadata-only unregistration.
+2. [ ] Add a user-facing Vault registration and management flow.
+3. [ ] Browse Markdown files without modifying them.
+4. Implement note reading and editing as a separately permissioned feature; retrieval remains read-only initially.
+5. Implement explicit indexing and incremental refresh.
+6. Implement scoped local search and bounded retrieval with source citations.
+7. Integrate retrieval with Chat/Agents only through explicit user-authorized operations and existing policy checks.
 
 ### Phase 3 — completion
 1. Connect the Knowledge workspace to real Vault registry, browsing, and status.
