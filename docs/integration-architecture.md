@@ -3,10 +3,11 @@
 ## Status
 
 - **Roadmap:** Phase 7 — Integrations.
-- **Decision status:** Architecture baseline for the first MCP integration slice.
+- **Decision status:** Phase 7 implementation completed for MCP-compatible integrations and read-only CLI discovery.
 - **Platform:** Windows-first, local-first, modular monolith.
-- **Current implementation:** The Integrations page is still a placeholder. The application has a typed tool registry, per-agent grants, approval gates, usage accounting, and audit logging, but it has no MCP client, CLI-agent integration, or external-application connector yet.
-- **First implementation target:** Manage local MCP servers over stdio, connect on explicit user action, and discover their advertised tools without executing them. Tool invocation is a separate milestone.
+- **Implemented:** Local stdio MCP server configuration and lifecycle; protocol negotiation; tool/resource/prompt discovery; dynamically registered MCP tools routed through the existing authorization service; explicit resource/prompt previews; on-demand CLI PATH detection.
+- **External application scope:** Any application that exposes a compatible MCP server can be connected through the MCP integration. Direct connectors for applications without MCP remain deferred until a specific workflow and capability contract are selected. Generic desktop automation is not supported.
+- **Limitations:** MCP configuration currently has no credential-reference or environment-variable support. CLI executables are detected but not launched. HTTP MCP transport, binary resource preview, automatic background connection, and automatic context injection are not implemented.
 
 ## Goals
 
@@ -21,24 +22,26 @@
 
 ### MCP servers
 
-MCP is the first integration target because it provides a protocol-level contract for tool discovery and invocation. The first transport is stdio, where Agent Hub launches a configured process and communicates over newline-delimited JSON-RPC. Streamable HTTP can be added later behind the same client boundary.
+MCP is the first integration target because it provides a protocol-level contract for tool discovery and invocation. The current transport is stdio, where Agent Hub launches a configured process and communicates through the SDK-managed MCP JSON-RPC transport. Streamable HTTP is not implemented yet.
 
 Use the official Go MCP SDK rather than implementing JSON-RPC, framing, protocol negotiation, pagination, and cancellation manually. Pin a stable SDK release that supports the current protocol revision and required legacy revisions; do not adopt a pre-release solely to obtain the newest feature.
 
 ### CLI agents
 
-CLI integrations are distinct from MCP servers. Discovery may identify known executables and report their installed versions, but detection alone must not launch an agent, authenticate, access files, or execute a task. Each supported CLI needs an explicit adapter describing its invocation contract, input/output handling, cancellation, and supported capabilities.
+CLI integrations are distinct from MCP servers. The current on-demand detector checks PATH for Claude Code (`claude`), OpenAI Codex CLI (`codex`), Gemini CLI (`gemini`), and OpenCode (`opencode`). It reports the resolved executable path only; it does not run `--version`, authenticate, read user files, or execute tasks. CLI task execution remains disabled until each executable has a dedicated adapter and permission contract.
 
 ### External applications
 
-Desktop applications require application-specific connectors. A detected application is not automatically controllable. Each connector must declare exactly which operations it supports and which local resources it can access. MCP servers exposed by an application should be treated as MCP integrations, not as proof that arbitrary desktop automation is available.
+Applications that expose a compatible MCP server are supported through the MCP connection manager. Their advertised tools use the same per-agent deny-by-default grants, external-data policy, usage accounting, approval gates, audit trail, output limits, and cancellation. A user-configured server name can identify the target application in the workspace. This does not imply that Agent Hub can control unrelated desktop UI or access arbitrary application data.
+
+Applications without MCP require a dedicated adapter that declares exact operations, data boundaries, and permission requirements. No generic desktop-control connector is shipped in this phase.
 
 ## MCP server configuration
 
 A saved server definition should contain only non-secret configuration:
 
 - Stable generated ID and display name.
-- Transport kind (stdio initially).
+- Transport kind (stdio only in the current implementation).
 - Executable path or executable name.
 - Argument list, stored as individual arguments rather than a shell command string.
 - Enabled/disabled state.
@@ -60,7 +63,7 @@ A saved definition is inert. Adding or editing it does not launch a process. Con
 4. **Disconnected:** The process/session has been closed or exited.
 5. **Error:** Launch, negotiation, discovery, or shutdown failed. Keep a safe diagnostic summary, not raw secrets or unbounded server output.
 
-The first slice discovers tools and displays metadata only. It does not call tools, read resources, fetch prompts, or pass server instructions into an agent context.
+The connection manager discovers tools, resources, and prompts. Tool metadata is dynamically registered through the existing tool authorization service, but each tool remains denied for every agent until explicitly granted. All remote MCP calls require user approval and are marked as external-service/external-data operations. Resource reads and prompt previews require an explicit user action, are bounded, and are displayed as untrusted content; they are not automatically inserted into Chat, Agents, or Swarm context.
 
 Use bounded connection and request timeouts, bounded protocol frames, bounded captured stderr, and cancellation-aware shutdown. A process that exits unexpectedly must transition to disconnected/error and release its session resources. Application shutdown must close all sessions and wait for managed processes to exit within a bounded interval.
 
@@ -79,7 +82,7 @@ An MCP server's tool list is untrusted metadata. It is not an authorization gran
 - Write or destructive operations require approval. A remote server's own annotations cannot weaken Agent Hub policy.
 - MCP tool output and server-provided instructions are untrusted data. They cannot change system policy, tool grants, approval state, or permissions.
 
-The existing tool registry currently registers compiled handlers. Bridging remote MCP tools requires a deliberate dynamic-adapter design with strict JSON-schema validation, per-integration lifecycle checks, output limits, and cancellation propagation. Do not bypass the registry or call MCP tools directly from the model runtime to accelerate the integration.
+Remote MCP tools use a dedicated dynamic registry path. Their input schemas are resolved locally (external schema references are not fetched) and validated before invocation. Calls go through the normal per-agent permission checks, approval tokens, policy evaluation, usage reservations, and audit logging. Disconnect, process exit, refresh removal, and application shutdown unregister dynamic tools and cancel active calls. Remote annotations are treated as untrusted hints and cannot reduce the default write-risk/approval policy.
 
 ## Permissions and data boundaries
 
@@ -103,42 +106,57 @@ For each MCP server, display:
 - Discovered tool count.
 - Explicit Connect, Disconnect, Refresh tools, Edit, and Remove actions as applicable.
 
-The add/edit flow must explain that saving a server does not connect it. The Connect action must make the configured process launch explicit. Errors should distinguish invalid configuration, executable not found, process exit, protocol negotiation failure, timeout, and tool discovery failure.
+The add/edit flow explains that saving a server does not connect it. The Connect action explicitly launches the configured process. Errors are surfaced as bounded connection or discovery diagnostics.
 
-Discovered tool details should be inspectable without granting or executing them. Per-agent permissions belong in the agent/tool permission surface and must remain independently controlled.
+Discovered tool details are inspectable without executing them. The authorization bridge registers eligible tools, but every tool starts denied for every agent. Per-agent permissions remain independently controlled.
 
 ## Implementation sequence
 
 ### Phase 7.1 — MCP connection and discovery
 
-1. Add versioned local configuration storage for MCP server definitions.
-2. Add a Wails service for list/save/enable/disable/remove/connect/disconnect/refresh operations.
-3. Use the official Go MCP SDK for stdio process transport and protocol negotiation.
-4. Capture actual process/session status and bounded diagnostics.
-5. Discover and display tools, resources, and prompts as metadata only; the first UI may expose tool metadata first and defer resource/prompt browsing.
-6. Add tests for configuration validation, persistence, process startup failure, negotiation failure, process exit, timeout, cancellation, and shutdown.
-7. Do not invoke discovered tools in this phase.
+**Status: Implemented**
+
+- Versioned local JSON configuration and Wails management APIs.
+- Explicit stdio process startup with direct argument arrays; no shell intermediary.
+- SDK-managed protocol negotiation, connection state, bounded diagnostics, discovery pagination, and process shutdown.
+- Discovery for tools, resources, and prompts.
+- Tests for configuration persistence/validation, missing executables, fake lifecycle transitions, and a real stdio MCP subprocess handshake. Windows CI verifies the package and desktop build.
 
 ### Phase 7.2 — MCP tool authorization bridge
 
-1. Define stable namespaced IDs for discovered remote tools.
-2. Add strict schema validation at the remote invocation boundary.
-3. Register remote adapters through the existing tool authorization service.
-4. Preserve per-agent deny-by-default grants, external-data policy, budget reservations, approval tokens, audit records, timeouts, and cancellation.
-5. Ensure disconnect, server removal, tool-list changes, and permission revocation prevent stale calls.
-6. Test adversarial schemas, malformed arguments/results, oversized output, disconnect races, and policy changes during approval.
+**Status: Implemented**
+
+- Namespaced tool IDs fingerprint server identity/version, tool name, description, and input schema.
+- Strict local JSON Schema resolution and validation; remote references are never fetched.
+- Dynamic adapters register only through the existing tool authorization service.
+- Every remote MCP tool is deny-by-default, marked external-service/external-data, conservatively classified as write-risk, and requires user approval on every invocation. Server annotations cannot weaken this.
+- Usage reservations, audit logging, bounded output, timeouts, and cancellation remain active.
+- Disconnect, process exit, tool-list refresh, and shutdown unregister stale tools and cancel active calls.
+- Tests cover explicit agent grants, approval, schema enforcement, external-reference rejection, and disconnect cancellation.
 
 ### Phase 7.3 — MCP resources and prompts
 
-Add read-only resource and prompt discovery with explicit user selection, bounded reads, source attribution, and untrusted-content handling. Do not automatically inject server resources or prompts into Chat, Agents, or Swarm.
+**Status: Implemented**
+
+- Explicit text-resource previews are limited to 256 KiB and reject binary content.
+- Prompt previews validate required/known arguments and are limited to 64 KiB.
+- Both preview types carry an untrusted-content notice and are never automatically inserted into Chat, Agents, or Swarm.
 
 ### Phase 7.4 — CLI agent discovery
 
-Add on-demand or startup-safe detection for a small, explicit list of supported CLI executables. Detection must not execute user tasks or silently authenticate. Each CLI requires its own adapter and permission model before execution can be enabled.
+**Status: Implemented**
+
+- On-demand PATH lookup for Claude Code, OpenAI Codex CLI, Gemini CLI, and OpenCode.
+- Detection does not execute the CLI, probe its version, authenticate, or run tasks.
+- CLI execution remains disabled until dedicated adapters and permission models are implemented.
 
 ### Phase 7.5 — External application connectors
 
-Add application-specific connectors only when there is a concrete supported workflow and a tested capability contract. Do not ship generic claims of desktop control.
+**Status: Implemented for MCP-compatible apps**
+
+- Applications that expose a compatible MCP server can be integrated through the same connection manager and governed tool bridge.
+- Applications without MCP require a separate scoped adapter after a concrete workflow is defined.
+- No generic desktop automation or unrestricted UI control is provided.
 
 ## Non-goals
 
@@ -158,7 +176,7 @@ Add application-specific connectors only when there is a concrete supported work
 - Connect launches the exact configured executable with the exact argument vector and no shell intermediary.
 - Connection status reflects the real process and negotiated MCP session.
 - Invalid configuration and protocol failures are surfaced as bounded, useful errors.
-- Discovered tool metadata is visible but cannot be invoked in this phase.
+- Discovered tools remain unavailable to agents until individually granted; every remote invocation requires user approval.
 - Disconnect and application shutdown close sessions and terminate managed processes within bounded time.
 - No Project, Vault, skill, or agent permission is inherited.
 - Windows CI covers configuration, lifecycle, cancellation, and discovery tests.

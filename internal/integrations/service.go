@@ -102,8 +102,12 @@ type boundedBuffer struct { mu sync.Mutex; data []byte }
 func (b *boundedBuffer) Write(p []byte) (int,error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.data = append(b.data,p...)
-	if len(b.data)>maxStderrBytes { b.data=append([]byte(nil),b.data[len(b.data)-maxStderrBytes:]...) }
+	if len(p)>=maxStderrBytes {
+		b.data=append(b.data[:0],p[len(p)-maxStderrBytes:]...)
+	} else {
+		b.data=append(b.data,p...)
+		if len(b.data)>maxStderrBytes { b.data=append([]byte(nil),b.data[len(b.data)-maxStderrBytes:]...) }
+	}
 	return len(p),nil
 }
 
@@ -128,6 +132,7 @@ type Service struct {
 	connector connector
 	toolAuthorization *toolregistry.Service
 	mu sync.Mutex
+	operationMu sync.Mutex
 	runtimes map[string]*runtimeState
 	closed bool
 	wg sync.WaitGroup
@@ -148,12 +153,20 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 func (s *Service) ServiceShutdown() error {
 	if s==nil { return nil }
 	s.mu.Lock()
+	if s.closed { s.mu.Unlock(); return nil }
 	s.closed=true
+	for _,state:=range s.runtimes { if state.connectCancel!=nil { state.connectCancel() } }
+	s.mu.Unlock()
+
+	// Let in-flight connect/refresh/disconnect operations observe cancellation
+	// and finish before taking ownership of the remaining sessions.
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
+	s.mu.Lock()
 	var active []session
 	var serverIDs []string
 	for id,state:=range s.runtimes {
 		serverIDs=append(serverIDs,id)
-		if state.connectCancel!=nil { state.connectCancel() }
 		if state.session!=nil { active=append(active,state.session); state.session=nil; state.status="disconnected" }
 	}
 	s.mu.Unlock()
@@ -197,8 +210,10 @@ func (s *Service) SaveMCPServer(config MCPServerConfig) (MCPServerView,error) {
 }
 
 func (s *Service) RemoveMCPServer(id string) error {
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
 	if _,ok:=s.store.Get(id); !ok { return errors.New("MCP server was not found") }
-	if err:=s.DisconnectMCPServer(id); err!=nil { return fmt.Errorf("could not stop MCP server: %w",err) }
+	if err:=s.disconnectMCPServerLocked(id); err!=nil { return fmt.Errorf("could not stop MCP server: %w",err) }
 	if err:=s.store.Delete(id); err!=nil { return err }
 	s.mu.Lock(); delete(s.runtimes,id); s.mu.Unlock()
 	s.publish(id)
@@ -206,6 +221,8 @@ func (s *Service) RemoveMCPServer(id string) error {
 }
 
 func (s *Service) ConnectMCPServer(id string) (MCPServerView,error) {
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
 	config,ok:=s.store.Get(id)
 	if !ok { return MCPServerView{},errors.New("MCP server was not found") }
 	if !config.Enabled { return MCPServerView{},errors.New("enable this MCP server before connecting") }
@@ -260,6 +277,12 @@ func (s *Service) ConnectMCPServer(id string) (MCPServerView,error) {
 }
 
 func (s *Service) DisconnectMCPServer(id string) error {
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
+	return s.disconnectMCPServerLocked(id)
+}
+
+func (s *Service) disconnectMCPServerLocked(id string) error {
 	config,ok:=s.store.Get(id); if !ok { return errors.New("MCP server was not found") }
 	s.mu.Lock()
 	state:=s.runtimeLocked(id)
@@ -281,6 +304,10 @@ func (s *Service) DisconnectMCPServer(id string) error {
 }
 
 func (s *Service) RefreshMCPServer(id string) (MCPServerView,error) {
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
+	s.mu.Lock(); closed:=s.closed; s.mu.Unlock()
+	if closed { return MCPServerView{},errors.New("integration service is shutting down") }
 	config,ok:=s.store.Get(id); if !ok { return MCPServerView{},errors.New("MCP server was not found") }
 	s.mu.Lock(); state:=s.runtimeLocked(id); active:=state.session; s.mu.Unlock()
 	if active==nil { return s.view(config),errors.New("connect the MCP server before refreshing its capabilities") }
@@ -304,6 +331,8 @@ func (s *Service) RefreshMCPServer(id string) (MCPServerView,error) {
 
 func (s *Service) monitor(id string, active session) {
 	err:=active.Wait()
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
 	s.mu.Lock()
 	if _,exists:=s.store.Get(id); !exists { s.mu.Unlock(); return }
 	state:=s.runtimeLocked(id)

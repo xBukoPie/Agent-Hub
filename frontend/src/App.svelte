@@ -1237,6 +1237,7 @@
   onMount(() => {
     let unsubscribe = () => {};
     let unsubscribeAgent = () => {};
+    let unsubscribeIntegrations = () => {};
     try {
       unsubscribe = Events.On('chat:stream', (event) => {
         const payload = event.data as { requestId?: string; chunk?: string };
@@ -1266,6 +1267,9 @@
           });
         }
       });
+      unsubscribeIntegrations = Events.On('integrations:mcp:updated', () => {
+        if (activePage === 'agents' && toolPermissionAgentId) void loadToolPermissions();
+      });
       unsubscribeAgent = Events.On('agent:task:stream', (event) => {
         const payload = event.data as { taskId?: string; chunk?: string };
         if (!payload.taskId || payload.taskId !== activeAgentTaskId || !payload.chunk) return;
@@ -1275,7 +1279,7 @@
       // Browser preview has no desktop event bridge; the normal backend check handles that mode.
     }
     void loadBackendState();
-    return () => { unsubscribe(); unsubscribeAgent(); for (const source of Object.values(mediaSources)) URL.revokeObjectURL(source); };
+    return () => { unsubscribe(); unsubscribeAgent(); unsubscribeIntegrations(); for (const source of Object.values(mediaSources)) URL.revokeObjectURL(source); };
   });
 
   function showNotice(message: string) {

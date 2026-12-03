@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Events } from '@wailsio/runtime';
-  import { Plus, Plug, RefreshCw, Power, Trash2, Pencil, X, ShieldCheck } from '@lucide/svelte';
+  import { Plus, Plug, RefreshCw, Power, Trash2, Pencil, X, ShieldCheck, Terminal, Globe } from '@lucide/svelte';
   import {
     listMCPServers, saveMCPServer, removeMCPServer, connectMCPServer,
     disconnectMCPServer, refreshMCPServer,
@@ -269,7 +269,7 @@
 
   <div class="integration-future-grid">
     <article class="cli-discovery-card"><Terminal size={18} /><div><strong>CLI agents</strong><p>Detect known coding-agent executables on PATH. Detection does not run a CLI, inspect its version, authenticate, or execute tasks.</p>{#if cliChecked}<div class="cli-agent-list">{#each cliAgents as cli}<div class="cli-agent-row"><span class:found={cli.detected} class="integration-status-dot"></span><div><strong>{cli.name}</strong><small>{cli.detected ? cli.path : cli.executable + ' not found on PATH'}</small></div><em>{cli.detected ? 'Detected · not executed' : 'Not detected'}</em></div>{/each}</div>{/if}<button class="subtle-button" disabled={cliLoading} onclick={() => void detectCLIAgents()}>{cliLoading ? 'Checking PATH…' : cliChecked ? 'Check again' : 'Detect CLI agents'}</button></div><span>Discovery only</span></article>
-    <article><Globe size={18} /><div><strong>External applications</strong><p>Application-specific workflows will be exposed through supported connectors or their MCP servers, not generic unrestricted desktop control.</p></div><span>Planned</span></article>
+    <article><Globe size={18} /><div><strong>External applications</strong><p>Applications that expose an MCP server can be connected above; their tools use the same per-agent grants and approval gate. Apps without MCP need a dedicated, scoped adapter. Generic unrestricted desktop control is not supported.</p></div><span>MCP compatible</span></article>
   </div>
 </section>
 

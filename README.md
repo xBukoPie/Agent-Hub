@@ -29,7 +29,7 @@ Chat is connected to local conversation storage, configured providers, model sel
 
 Projects use local SQLite records with create/edit/archive/restore and archive-gated permanent deletion. A Project can reference existing conversations, media assets, Vaults, Agent Task history, and Swarm Run history without copying or taking ownership of those records. Project details can open linked Agent Task and Swarm Run history directly. Chat can persist an active Project context per conversation while retaining other Project associations. Deleting a conversation, media asset, Agent Task, or Swarm Run cleans its Project references; startup reconciliation also removes dangling references. Project links are organizational metadata and do not grant execution or tool permissions.
 
-The Knowledge workspace supports local Vault registration and verification, explicit Project/Vault path scopes, scoped read-only Markdown browsing, manual indexing and refresh, and bounded local lexical search. Chat and single-agent tasks can retrieve bounded Knowledge excerpts only when the user explicitly opts in. Notes remain untrusted reference data. Note editing, semantic/vector search, automatic background indexing, and Swarm Knowledge retrieval are not implemented. MCP/CLI execution and cloud sync are also not implied.
+The Knowledge workspace supports local Vault registration and verification, explicit Project/Vault path scopes, scoped read-only Markdown browsing, manual indexing and refresh, and bounded local lexical search. Chat and single-agent tasks can retrieve bounded Knowledge excerpts only when the user explicitly opts in. Notes remain untrusted reference data. Note editing, semantic/vector search, automatic background indexing, and Swarm Knowledge retrieval are not implemented. MCP server connections and governed remote-tool execution are implemented. CLI discovery is on-demand and read-only; CLI task execution and cloud sync are not implemented.
 
 ### Backend foundation
 
@@ -82,6 +82,20 @@ Agent Hub uses a local-first media asset store. Original audio/video bytes are k
 - **Scope:** The media library remains workspace-wide. Projects can store explicit references to existing media assets without moving or duplicating their bytes. Project-to-Vault associations, the Knowledge workspace integration, and persistent Project context in Chat are implemented.
 
 See [Model Gateway Foundation](docs/model-gateway.md), [Model Routing](docs/model-routing.md), and [Multimodal Orchestration Architecture](docs/multimodal-orchestration-architecture.md) for adapter and routing details.
+
+
+### Integrations
+
+The Integrations workspace supports local MCP servers over stdio using the official Go MCP SDK. Server definitions are stored locally and remain inert until the user explicitly connects. Executables are launched directly with an argument vector; Agent Hub does not invoke a shell or persist arbitrary environment-variable values.
+
+- **MCP connection and discovery:** Save, edit, enable, connect, disconnect, refresh, and remove local MCP server definitions. The workspace displays negotiated server identity and discovered tools, resources, and prompts.
+- **Remote tool authorization:** Discovered tools are registered through the existing tool authorization service. Every remote tool starts denied for every agent, is marked as an external-service/external-data operation, and requires user approval for each call. JSON Schema input validation, bounded outputs, usage accounting, audit records, timeouts, and cancellation are preserved. Remote annotations cannot lower the approval requirement.
+- **Resources and prompts:** Users can explicitly preview advertised text resources and prompt results. Previews are bounded and labeled as untrusted. They are not automatically inserted into Chat, Agent, or Swarm context. Binary resource previews are not supported.
+- **CLI discovery:** A user-triggered PATH lookup checks for Claude Code, OpenAI Codex CLI, Gemini CLI, and OpenCode. It does not execute the programs, inspect versions, authenticate, or run tasks. CLI execution adapters are not implemented.
+- **External applications:** Applications that expose an MCP server can be connected through the same MCP workspace and security boundary. Applications without an MCP interface require a dedicated scoped adapter; generic desktop automation is not claimed.
+- **Credentials:** The first MCP configuration format does not support arbitrary environment values or credential references. Do not place secrets in command arguments.
+
+See [Integration Architecture](docs/integration-architecture.md) for implementation boundaries, security behavior, and limitations.
 
 ## Development requirements
 

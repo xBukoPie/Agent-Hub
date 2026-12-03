@@ -144,11 +144,11 @@ func newIntegrationToolAuthorization(t *testing.T) *toolregistry.Service {
 	return service
 }
 
-func waitIntegrationToolResult(t *testing.T, events <-chan toolregistry.ToolExecutionResult) toolregistry.ToolExecutionResult {
+func waitIntegrationToolResult(t *testing.T, events <-chan toolregistry.ToolExecutionResult, executionID string) toolregistry.ToolExecutionResult {
 	t.Helper()
 	timer:=time.NewTimer(4*time.Second); defer timer.Stop()
 	for { select {
-	case result:=<-events: if result.Status!="running" { return result }
+	case result:=<-events: if result.ExecutionID==executionID && result.Status=="cancelled" { return result }
 	case <-timer.C: t.Fatal("timed out waiting for MCP tool execution"); return toolregistry.ToolExecutionResult{}
 	} }
 }
@@ -181,7 +181,7 @@ func TestMCPToolBridgeRequiresAgentGrantAndApprovalAndCancelsOnDisconnect(t *tes
 	if started.Status!="running" { t.Fatalf("approved MCP tool did not start: %#v",started) }
 	select { case <-fake.callStarted: case <-time.After(2*time.Second): t.Fatal("remote MCP handler did not start") }
 	if err:=service.DisconnectMCPServer(config.ID); err!=nil { t.Fatal(err) }
-	completed:=waitIntegrationToolResult(t,events)
+	completed:=waitIntegrationToolResult(t,events,started.ExecutionID)
 	if completed.ExecutionID!=started.ExecutionID || completed.Status!="cancelled" { t.Fatalf("disconnect did not cancel remote tool call: %#v",completed) }
 	for _,definition:=range authorization.ListTools() { if definition.ID==toolID { t.Fatal("disconnect left a stale remote tool registered") } }
 	fake.callMu.Lock(); calls:=fake.calls; fake.callMu.Unlock()
@@ -224,4 +224,29 @@ func TestResourceAndPromptPreviewsRequireExplicitSelection(t *testing.T) {
 	if err!=nil || prompt.Name!="summarize" || !strings.Contains(prompt.TrustNotice,"not been inserted") { t.Fatalf("unexpected prompt preview: %#v err=%v",prompt,err) }
 	if _,err:=service.GetMCPServerPrompt(config.ID,"summarize",map[string]string{"unknown":"value"}); err==nil { t.Fatal("unknown prompt arguments must be rejected") }
 	if err:=service.DisconnectMCPServer(config.ID); err!=nil { t.Fatal(err) }
+}
+
+func TestMCPServerHelperProcess(t *testing.T) {
+	if os.Getenv("AGENTHUB_MCP_HELPER") != "1" { return }
+	server:=mcp.NewServer(&mcp.Implementation{Name:"agent-hub-stdio-test",Version:"1.0"},&mcp.ServerOptions{HasTools:true})
+	mcp.AddTool(server,&mcp.Tool{Name:"status"},func(context.Context,*mcp.CallToolRequest,struct{})(*mcp.CallToolResult,any,error){
+		return &mcp.CallToolResult{Content:[]mcp.Content{&mcp.TextContent{Text:"ready"}}},nil,nil
+	})
+	_ = server.Run(context.Background(),&mcp.StdioTransport{})
+	os.Exit(0)
+}
+
+func TestProcessConnectorNegotiatesWithRealStdioServer(t *testing.T) {
+	t.Setenv("AGENTHUB_MCP_HELPER","1")
+	executable,err:=os.Executable(); if err!=nil { t.Fatal(err) }
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
+	config:=testConfig()
+	config.Command=executable
+	config.Args=[]string{"-test.run=^TestMCPServerHelperProcess$"}
+	saved,err:=store.Save(config); if err!=nil { t.Fatal(err) }
+	service:=NewService(store)
+	view,err:=service.ConnectMCPServer(saved.ID)
+	if err!=nil { t.Fatalf("stdio MCP handshake failed: %v",err) }
+	if view.Status!="connected" || len(view.Tools)!=1 || view.Tools[0].Name!="status" { t.Fatalf("unexpected stdio MCP connection: %#v",view) }
+	if err:=service.ServiceShutdown(); err!=nil { t.Fatalf("stdio MCP shutdown failed: %v",err) }
 }
