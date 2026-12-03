@@ -82,3 +82,51 @@ func TestConversationProjectContextRequiresExistingConversationAndActiveProject(
 	if err := service.SetConversationProjectContext(second.ID, conversation.ID); err == nil { t.Fatal("expected archived Project to be rejected") }
 	if err := service.SetConversationProjectContext("", conversation.ID); err != nil { t.Fatal(err) }
 }
+
+func TestReconcileDanglingProjectReferences(t *testing.T) {
+	root := t.TempDir()
+	conversations, err := conversationstore.Open(filepath.Join(root, "conversations.db"))
+	if err != nil { t.Fatal(err) }
+	defer conversations.Close()
+	mediaAssets, err := mediaasset.Open(filepath.Join(root, "media"), 1024*1024)
+	if err != nil { t.Fatal(err) }
+	projects, err := projectstore.Open(filepath.Join(root, "projects.db"))
+	if err != nil { t.Fatal(err) }
+	defer projects.Close()
+
+	conversation, err := conversations.SaveExchange("", "provider", "model", "question", "answer", 1, 1, time.Now())
+	if err != nil { t.Fatal(err) }
+	asset, err := mediaAssets.Import("sample.wav", "audio/wav", "audio", []byte("sample audio"))
+	if err != nil { t.Fatal(err) }
+	project, err := projects.Create("Cleanup", "")
+	if err != nil { t.Fatal(err) }
+	if err := projects.AddConversation(project.ID, conversation.ID); err != nil { t.Fatal(err) }
+	if err := projects.SetConversationProjectContext(project.ID, conversation.ID); err != nil { t.Fatal(err) }
+	if err := projects.AddConversation(project.ID, "missing-conversation"); err != nil { t.Fatal(err) }
+	if err := projects.AddMediaAsset(project.ID, asset.ID); err != nil { t.Fatal(err) }
+	if err := projects.AddMediaAsset(project.ID, "missing-asset"); err != nil { t.Fatal(err) }
+
+	if err := conversations.Delete(conversation.ID); err != nil { t.Fatal(err) }
+	if err := mediaAssets.Delete(asset.ID); err != nil { t.Fatal(err) }
+
+	service := New(projects, conversations, mediaAssets)
+	removedConversations, removedAssets, err := service.ReconcileDanglingReferences()
+	if err != nil { t.Fatal(err) }
+	if removedConversations != 2 || removedAssets != 1 {
+		t.Fatalf("removed references = (%d, %d), want (2, 1)", removedConversations, removedAssets)
+	}
+	associations, err := projects.Associations(project.ID)
+	if err != nil { t.Fatal(err) }
+	if len(associations.ConversationIDs) != 0 || len(associations.MediaAssetIDs) != 0 {
+		t.Fatalf("dangling Project references remain: %#v", associations)
+	}
+	selected, err := projects.ConversationProjectContext(conversation.ID)
+	if err != nil { t.Fatal(err) }
+	if selected != "" { t.Fatalf("deleted conversation retained active Project context %q", selected) }
+
+	removedConversations, removedAssets, err = service.ReconcileDanglingReferences()
+	if err != nil { t.Fatal(err) }
+	if removedConversations != 0 || removedAssets != 0 {
+		t.Fatalf("second reconciliation was not idempotent: (%d, %d)", removedConversations, removedAssets)
+	}
+}
