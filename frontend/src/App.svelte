@@ -2250,15 +2250,17 @@
           {:else}
             <div class="project-grid">
               {#each projects as project (project.id)}
-                <article class="project-card" role="button" tabindex="0" aria-label={'Open project ' + project.name} onclick={() => void openProject(project)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openProject(project); } }}>
-                  <div class="project-card-top">
-                    <span class="project-mark mint">{project.name.slice(0, 2).toUpperCase()}</span>
-                    <span class:project-archived={!!project.archivedAt} class="project-status">{project.archivedAt ? 'ARCHIVED' : 'ACTIVE'}</span>
-                  </div>
-                  <strong>{project.name}</strong>
-                  <p>{project.description || 'No description provided.'}</p>
-                  <div class="project-card-footer"><span>Updated {new Date(project.updatedAt).toLocaleDateString()}</span><span>{project.archivedAt ? 'Archived' : 'Open project'} <ArrowRight size={12} /></span></div>
-                  <div class="project-card-actions" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                <article class="project-card">
+                  <button class="project-card-open" aria-label={'Open project ' + project.name} onclick={() => void openProject(project)}>
+                    <div class="project-card-top">
+                      <span class="project-mark mint">{project.name.slice(0, 2).toUpperCase()}</span>
+                      <span class:project-archived={!!project.archivedAt} class="project-status">{project.archivedAt ? 'ARCHIVED' : 'ACTIVE'}</span>
+                    </div>
+                    <strong>{project.name}</strong>
+                    <p>{project.description || 'No description provided.'}</p>
+                    <div class="project-card-footer"><span>Updated {new Date(project.updatedAt).toLocaleDateString()}</span><span>{project.archivedAt ? 'Archived' : 'Open project'} <ArrowRight size={12} /></span></div>
+                  </button>
+                  <div class="project-card-actions">
                     <button class="subtle-button" disabled={!backendAvailable} onclick={() => openProjectForm(project)}>Edit</button>
                     {#if project.archivedAt}
                       <button class="subtle-button" disabled={!backendAvailable} onclick={() => void restoreWorkspaceProject(project)}>Restore</button>
