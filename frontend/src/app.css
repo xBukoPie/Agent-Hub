@@ -1782,9 +1782,11 @@ html, body, #app {
 
 
 /* Persistent Projects workspace */
-.project-card { display:flex; flex-direction:column; gap:0; min-width:0; cursor:pointer; }
-.project-card:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-.project-card > p { min-height:30px; line-height:1.5; }
+.project-card { display:flex; flex-direction:column; gap:0; min-width:0; cursor:default; }
+.project-card-open { display:flex; flex:1; flex-direction:column; width:100%; padding:0; border:0; color:inherit; background:transparent; text-align:left; cursor:pointer; }
+.project-card-open:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:5px; }
+.project-card-open > strong { color:#e1eae1; font-size:13px; }
+.project-card-open p { min-height:30px; line-height:1.5; }
 .project-status { padding:4px 7px; border:1px solid #344238; border-radius:5px; color:#b8d8a0; background:rgba(143,185,109,.07); font:8px var(--mono); letter-spacing:.7px; }
 .project-status.project-archived { border-color:#45433d; color:#a59d8e; background:rgba(160,150,130,.07); }
 .project-card-footer { align-items:center; gap:8px; }
