@@ -173,6 +173,15 @@ func (s *Service) ServiceShutdown() error {
 // RunTask executes one bounded agent turn with an optional, permission-filtered
 // native tool loop. It does not delegate to other agents or execute skill resources.
 func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
+	return s.RunTaskContext(context.Background(), input)
+}
+
+// RunTaskContext executes a task under the caller's cancellation scope while
+// retaining the runtime's own per-task timeout.
+func (s *Service) RunTaskContext(parent context.Context, input RunTaskInput) (TaskResult, error) {
+	if parent == nil {
+		parent = context.Background()
+	}
 	input.TaskID = strings.TrimSpace(input.TaskID)
 	input.AgentID = strings.TrimSpace(input.AgentID)
 	input.AgentName = strings.TrimSpace(input.AgentName)
@@ -182,7 +191,16 @@ func (s *Service) RunTask(input RunTaskInput) (TaskResult, error) {
 	if err := validateInput(input); err != nil { return TaskResult{}, err }
 	if s == nil || s.skills == nil || s.generate == nil { return TaskResult{}, errors.New("agent runtime is unavailable") }
 
-	ctx, cancel := context.WithTimeout(context.Background(), taskTimeout)
+	ctx, cancel := context.WithTimeout(parent, taskTimeout)
+	if ctx.Err() != nil {
+		cancel()
+		return TaskResult{
+			TaskID: input.TaskID, AgentID: input.AgentID, AgentName: input.AgentName,
+			ProviderID: input.ProviderID, ModelID: input.ModelID,
+			Status: "cancelled", Message: "Task cancelled before runtime execution.",
+			FinishedAt: time.Now().UTC(),
+		}, nil
+	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

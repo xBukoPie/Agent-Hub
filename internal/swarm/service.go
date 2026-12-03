@@ -42,6 +42,10 @@ type TaskHistoryReader interface {
 	Get(string) (agentruntime.TaskHistoryRecord, error)
 }
 
+type contextProfileTaskRunner interface {
+	RunProfileTaskContext(context.Context, agentruntime.ProfileTaskInput) (agentruntime.TaskResult, error)
+}
+
 // Service owns the Wails-facing swarm definition and run lifecycle APIs.
 type Service struct {
 	definitions *Store
@@ -489,7 +493,7 @@ func (s *Service) execute(runID string, approveProvider bool, ctx context.Contex
 							ProviderID: record.ProviderID, ModelID: record.ModelID, Consent: true,
 						}
 						go func(nodeID, childID string, taskInput agentruntime.ProfileTaskInput) {
-							result, runErr := s.tasks.RunProfileTask(taskInput)
+							result, runErr := s.runProfileTask(ctx, taskInput)
 							results <- childExecution{nodeID: nodeID, childID: childID, result: result, err: runErr}
 							<-s.parallelSlots
 						}(approvalID, node.ChildTaskID, input)
@@ -621,7 +625,7 @@ func (s *Service) execute(runID string, approveProvider bool, ctx context.Contex
 					Auto: profile.ProviderID == "" || profile.ModelID == "",
 				}
 				go func(nodeID, taskID string, taskInput agentruntime.ProfileTaskInput) {
-					result, runErr := s.tasks.RunProfileTask(taskInput)
+					result, runErr := s.runProfileTask(ctx, taskInput)
 					results <- childExecution{nodeID: nodeID, childID: taskID, result: result, err: runErr}
 					<-s.parallelSlots
 				}(next.ID, childID, input)
@@ -683,6 +687,21 @@ func (s *Service) execute(runID string, approveProvider bool, ctx context.Contex
 			return
 		}
 	}
+}
+
+
+func (s *Service) runProfileTask(ctx context.Context, input agentruntime.ProfileTaskInput) (agentruntime.TaskResult, error) {
+	if runner, ok := s.tasks.(contextProfileTaskRunner); ok {
+		return runner.RunProfileTaskContext(ctx, input)
+	}
+	if err := ctx.Err(); err != nil {
+		return agentruntime.TaskResult{
+			TaskID: input.TaskID, AgentID: input.AgentID, Status: "cancelled",
+			Message: "Swarm run cancelled before the child task started.",
+			FinishedAt: time.Now().UTC(),
+		}, nil
+	}
+	return s.tasks.RunProfileTask(input)
 }
 
 func (s *Service) registerActiveChild(runID, childID string) {

@@ -66,6 +66,15 @@ func (s *ProfileTaskService) ServiceShutdown() error {
 }
 
 func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult, error) {
+	return s.RunProfileTaskContext(context.Background(), input)
+}
+
+// RunProfileTaskContext carries orchestration cancellation into the runtime
+// without bypassing profile resolution or task-history persistence.
+func (s *ProfileTaskService) RunProfileTaskContext(ctx context.Context, input ProfileTaskInput) (TaskResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if s == nil || s.profiles == nil || s.runtime == nil || s.history == nil {
 		return TaskResult{}, errors.New("profile task service is unavailable")
 	}
@@ -123,7 +132,7 @@ func (s *ProfileTaskService) RunProfileTask(input ProfileTaskInput) (TaskResult,
 	if err := s.history.StartOrResume(record, input.Consent); err != nil {
 		return TaskResult{}, err
 	}
-	result, runErr := s.runtime.RunTask(runInput)
+	result, runErr := s.runtime.RunTaskContext(ctx, runInput)
 	if finishErr := s.history.Finish(runInput.TaskID, result, runErr); finishErr != nil {
 		if runErr != nil {
 			return result, errors.Join(runErr, errors.New("task history could not be finalized: "+finishErr.Error()))
