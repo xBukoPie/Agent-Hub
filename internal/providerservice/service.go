@@ -507,7 +507,12 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 
 	select {
 	case s.executionGate <- struct{}{}:
-		defer func() { <-s.executionGate }()
+		gateHeld := true
+		defer func() {
+			if gateHeld {
+				<-s.executionGate
+			}
+		}()
 	case <-ctx.Done():
 		result.Status = "cancelled"
 		result.Message = "Request cancelled before it was sent."
@@ -548,6 +553,11 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		return result
 	}
 	decision, err := s.ledger.ReserveEstimate(policy, windowStart, windowEnd, estimate, consent)
+	// ReserveEstimate atomically checks and records the budget reservation.
+	// Release the execution gate before network I/O so independent agent
+	// tasks can call providers concurrently without racing the budget.
+	<-s.executionGate
+	gateHeld = false
 	if err != nil {
 		result.Message = "Could not evaluate and reserve execution usage: " + safeError(err)
 		return result
@@ -820,7 +830,12 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 	}
 	select {
 	case s.executionGate <- struct{}{}:
-		defer func(){ <-s.executionGate }()
+		gateHeld := true
+		defer func() {
+			if gateHeld {
+				<-s.executionGate
+			}
+		}()
 	case <-ctx.Done():
 		result.Status = "cancelled"; result.Message = "Request cancelled before it was sent."; return result
 	}
@@ -844,6 +859,10 @@ func (s *Service) generateChatWithTools(parent context.Context, providerID, mode
 	start, end, _, err = usageWindowBounds(string(policy.BudgetWindow), now)
 	if err != nil { result.Message = "Could not resolve current usage budget window: " + safeError(err); return result }
 	reservation, err := s.ledger.ReserveEstimate(policy, start, end, estimate, consent)
+	// The ledger reservation is atomic; do not hold the global gate while
+	// waiting for the provider response.
+	<-s.executionGate
+	gateHeld = false
 	if err != nil { result.Message = "Could not reserve estimated usage: " + safeError(err); return result }
 	if reservation.Blocked {
 		result.Status = "blocked"; result.Message = "Execution policy blocked this request: " + strings.Join(reservation.Reasons, ", "); return result

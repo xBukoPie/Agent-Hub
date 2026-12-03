@@ -452,3 +452,33 @@ func TestSwarmFailureStopsNewTasksAndCancelsRunningSiblings(t *testing.T) {
 		t.Fatalf("unexpected child executions after failure: %#v", runner.callSnapshot())
 	}
 }
+
+
+func TestCancelSwarmRunCancelsEveryActiveChild(t *testing.T) {
+	history := newTestTaskHistory()
+	runner := newTestTaskRunner(history)
+	runner.blockAll = true
+	runner.releaseAll = make(chan struct{})
+	service := newTestSwarmService(t, runner, history)
+	definition := testDefinition("cancel-parallel", []Task{
+		{ID:"a", Title:"A", AgentID:"worker", Prompt:"Wait."},
+		{ID:"b", Title:"B", AgentID:"worker", Prompt:"Wait too."},
+	})
+	if _, err := service.SaveSwarmDefinition(definition); err != nil { t.Fatal(err) }
+	run, err := service.StartSwarmRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	<-runner.started
+	<-runner.started
+	cancelled, err := service.CancelSwarmRun(run.ID)
+	if err != nil { t.Fatal(err) }
+	if cancelled.Status != "cancelled" {
+		t.Fatalf("run status = %q, want cancelled", cancelled.Status)
+	}
+	for _, node := range cancelled.Nodes {
+		if node.Status != "cancelled" {
+			t.Fatalf("active child was not cancelled: %#v", node)
+		}
+	}
+	close(runner.releaseAll)
+	if err := service.ServiceShutdown(); err != nil { t.Fatal(err) }
+}
