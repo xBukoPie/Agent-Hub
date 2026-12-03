@@ -325,6 +325,7 @@
             {/each}
           </ol>
           <div class="workflow-card-actions">
+            <button class="subtle-button" disabled={!!runBusyId || hasActiveRun} onclick={() => void startRun(item)}>{runBusyId === item.id ? 'Starting…' : 'Run'}</button>
             <button class="subtle-button" onclick={() => editWorkflow(item)}>Edit</button>
             {#if pendingDeleteId === item.id}
               <span class="workflow-delete-confirm">Delete this workflow?</span>
@@ -338,10 +339,100 @@
       {/each}
     </div>
   {/if}
+
+  <section class="workflow-runs">
+    <div class="workflow-runs-heading">
+      <div><span class="panel-kicker">EXECUTION HISTORY</span><h2>Recent runs</h2></div>
+      <button class="subtle-button" disabled={!!runBusyId} onclick={() => void loadRuns()}>Refresh</button>
+    </div>
+    {#if runError}<p class="workflow-error" role="alert">{runError}</p>{/if}
+    {#if runs.length === 0}
+      <div class="workflow-empty workflow-run-empty"><strong>No workflow runs yet</strong><p>Runs appear here after you manually start a saved workflow.</p></div>
+    {:else}
+      <div class="workflow-run-list">
+        {#each runs as run}
+          <article class="workflow-run-card">
+            <div class="workflow-run-heading">
+              <div><strong>{run.workflowName}</strong><small>{formatRunTime(run.createdAt)}</small></div>
+              <span class:run-active={run.status === 'running' || run.status === 'queued'} class:run-warning={run.status === 'approval_required'} class:run-failed={run.status === 'failed' || run.status === 'blocked'} class:run-complete={run.status === 'completed'}>{run.status.replaceAll('_', ' ')}</span>
+            </div>
+            {#if run.message}<p class="workflow-run-message">{run.message}</p>{/if}
+            <ol class="workflow-run-steps">
+              {#each run.steps as step, index}
+                <li>
+                  <span class="workflow-step-index">{String(index + 1).padStart(2, '0')}</span>
+                  <span class="workflow-run-step-title">{step.title}<small>{agents.find(agent => agent.id === step.agentId)?.name ?? step.agentId}</small></span>
+                  <span class="workflow-run-step-status">{step.status.replaceAll('_', ' ')}</span>
+                </li>
+              {/each}
+            </ol>
+            {#if run.status === 'approval_required'}
+              {#if pendingApprovals[run.id]?.pending && pendingApprovals[run.id]?.approval}
+                <div class="workflow-approval-panel">
+                  <strong>Tool approval required</strong>
+                  <p>{pendingApprovals[run.id].approval?.toolName} — {pendingApprovals[run.id].approval?.description}</p>
+                  <pre>{pendingApprovals[run.id].approval?.arguments}</pre>
+                  <div class="workflow-run-actions">
+                    <button class="primary-action" disabled={!!runBusyId} onclick={() => void approveTool(run)}>Approve this tool call</button>
+                    <button class="subtle-button danger-action" disabled={!!runBusyId} onclick={() => void rejectTool(run)}>Reject</button>
+                  </div>
+                </div>
+              {:else}
+                <div class="workflow-approval-panel">
+                  <strong>Provider consent required</strong>
+                  <p>Review the selected provider and model in the Agent Task details before continuing. Continuing explicitly approves this paused request; normal usage and budget policies still apply.</p>
+                  <button class="primary-action" disabled={!!runBusyId} onclick={() => void continueRun(run)}>Approve provider request and continue</button>
+                </div>
+              {/if}
+            {:else if run.status === 'running' || run.status === 'queued'}
+              <div class="workflow-run-actions"><button class="subtle-button danger-action" disabled={!!runBusyId} onclick={() => void cancelRun(run)}>Cancel run</button></div>
+            {/if}
+            {#if isTerminalRun(run.status)}
+              <div class="workflow-run-actions">
+                {#if pendingDeleteRunId === run.id}
+                  <span class="workflow-delete-confirm">Delete this run history?</span>
+                  <button class="subtle-button danger-action" disabled={!!runBusyId} onclick={() => void removeRun(run)}>Confirm</button>
+                  <button class="subtle-button" disabled={!!runBusyId} onclick={() => pendingDeleteRunId = ''}>Keep</button>
+                {:else}
+                  <button class="subtle-button danger-action" disabled={!!runBusyId} onclick={() => void removeRun(run)}>Delete history</button>
+                {/if}
+              </div>
+            {/if}
+          </article>
+        {/each}
+      </div>
+    {/if}
+  </section>
 </section>
 
 <style>
   .workflow-page { display:grid; gap:16px; }
+  .workflow-runs { display:grid; gap:12px; margin-top:8px; }
+  .workflow-runs-heading,.workflow-run-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .workflow-runs-heading h2 { margin:4px 0 0; color:var(--text-primary); font-size:15px; }
+  .workflow-run-list { display:grid; gap:10px; }
+  .workflow-run-card { display:grid; gap:11px; min-width:0; padding:15px; border:1px solid var(--border-subtle); border-radius:11px; background:var(--surface); }
+  .workflow-run-heading > div { display:grid; gap:4px; min-width:0; }
+  .workflow-run-heading strong { color:var(--text-primary); font-size:12px; }
+  .workflow-run-heading small,.workflow-run-message { color:var(--text-muted); font-size:10px; }
+  .workflow-run-heading > span { flex:0 0 auto; padding:4px 7px; border:1px solid var(--border-subtle); border-radius:20px; color:var(--text-muted); font-size:9px; text-transform:capitalize; }
+  .workflow-run-heading > span.run-active { color:#8fc6e7; border-color:rgba(90,160,205,.35); }
+  .workflow-run-heading > span.run-warning { color:#d9b77b; border-color:rgba(190,150,75,.4); }
+  .workflow-run-heading > span.run-failed { color:#e39a9a; border-color:rgba(190,90,90,.35); }
+  .workflow-run-heading > span.run-complete { color:#9bc9a8; border-color:rgba(100,170,120,.35); }
+  .workflow-run-message { margin:0; line-height:1.5; }
+  .workflow-run-steps { display:grid; gap:8px; margin:0; padding:10px 0; border-top:1px solid var(--line-soft); border-bottom:1px solid var(--line-soft); list-style:none; }
+  .workflow-run-steps li { display:grid; grid-template-columns:24px minmax(0,1fr) auto; align-items:center; gap:8px; }
+  .workflow-step-index { color:var(--text-muted); font:10px var(--mono); }
+  .workflow-run-step-title { display:grid; gap:3px; min-width:0; color:var(--text-secondary); font-size:10px; }
+  .workflow-run-step-title small { color:var(--text-muted); font-size:9px; }
+  .workflow-run-step-status { color:var(--text-muted); font-size:9px; text-transform:capitalize; }
+  .workflow-approval-panel { display:grid; gap:8px; padding:12px; border:1px solid rgba(190,150,75,.35); border-radius:9px; background:var(--surface-raised); }
+  .workflow-approval-panel strong { color:var(--text-primary); font-size:11px; }
+  .workflow-approval-panel p { margin:0; color:var(--text-muted); font-size:10px; line-height:1.5; }
+  .workflow-approval-panel pre { max-height:180px; overflow:auto; margin:0; padding:9px; border-radius:7px; color:var(--text-secondary); background:var(--surface); font:10px/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .workflow-run-actions { display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; }
+  .workflow-run-empty { min-height:110px; }
   .workflow-boundary { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:12px 14px; border:1px solid var(--border-subtle); border-radius:10px; background:var(--surface-raised); }
   .workflow-boundary strong { color:var(--text-primary); font-size:11px; }
   .workflow-boundary span,.workflow-empty p,.workflow-empty small { color:var(--text-muted); font-size:10px; line-height:1.5; }
