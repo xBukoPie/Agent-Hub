@@ -94,7 +94,7 @@ func (s *Store) removeExecutionAssociation(table, projectID, targetID string) er
 	project, err := s.Get(projectID)
 	if err != nil { return err }
 	if project.ArchivedAt != nil { return errors.New("restore the project before changing execution associations") }
-	column := map[string]string{"project_agent_tasks":"task_id","project_swarm_runs":"run_id"}[table]
+	column := executionAssociationColumn(table)
 	if column == "" { return errors.New("unsupported execution association") }
 	_, err = s.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE project_id=? AND %s=?", table, column), projectID, targetID)
 	if err != nil { return fmt.Errorf("remove Project execution association: %w", err) }
