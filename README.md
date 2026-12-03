@@ -41,7 +41,7 @@ Only appearance preferences are stored in the settings file. Provider API keys a
 
 See [Backend Foundation](docs/backend-foundation.md) for the architecture, storage locations, service contract, and verification steps.
 
-The planned Project and Knowledge boundaries are documented in [Workspace and Knowledge Architecture](docs/workspace-and-knowledge-architecture.md). This is an architecture contract, not a claim that Projects, Vault management, indexing, or retrieval are implemented.
+The planned Project and Knowledge boundaries are documented in [Workspace and Knowledge Architecture](docs/workspace-and-knowledge-architecture.md). The document defines the boundaries and current implementation status for Projects and Knowledge. Projects CRUD and a backend-only Vault registry are implemented; user-facing Vault management, indexing, and retrieval are not.
 
 ### Model Gateway foundation
 
