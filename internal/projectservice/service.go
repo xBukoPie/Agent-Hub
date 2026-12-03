@@ -77,6 +77,41 @@ func (s *Service) SetLifecycleMutex(mu *sync.Mutex) {
 	s.lifecycleMu = mu
 }
 
+// ReconcileDanglingReferences removes Project links whose source conversation or
+// media asset no longer exists. It runs at startup and never deletes source data.
+func (s *Service) ReconcileDanglingReferences() (int, int, error) {
+	if s == nil || s.store == nil || s.conversations == nil || s.mediaAssets == nil {
+		return 0, 0, errors.New("project reference reconciliation dependencies are unavailable")
+	}
+	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }
+	projects, err := s.store.List(true)
+	if err != nil { return 0, 0, err }
+	assets, err := s.mediaAssets.List()
+	if err != nil { return 0, 0, err }
+	availableAssets := make(map[string]struct{}, len(assets))
+	for _, asset := range assets { availableAssets[asset.ID] = struct{}{} }
+	removedConversations, removedAssets := 0, 0
+	for _, project := range projects {
+		associations, err := s.store.Associations(project.ID)
+		if err != nil { return removedConversations, removedAssets, err }
+		for _, conversationID := range associations.ConversationIDs {
+			exists, err := s.conversations.Exists(conversationID)
+			if err != nil { return removedConversations, removedAssets, err }
+			if !exists {
+				if err := s.store.RemoveConversationReferences(conversationID); err != nil { return removedConversations, removedAssets, err }
+				removedConversations++
+			}
+		}
+		for _, assetID := range associations.MediaAssetIDs {
+			if _, exists := availableAssets[assetID]; !exists {
+				if err := s.store.RemoveMediaAssetReferences(assetID); err != nil { return removedConversations, removedAssets, err }
+				removedAssets++
+			}
+		}
+	}
+	return removedConversations, removedAssets, nil
+}
+
 func (s *Service) DeleteProject(id string) error {
 	if s.lifecycleMu != nil {
 		s.lifecycleMu.Lock()
@@ -132,6 +167,7 @@ func (s *Service) GetConversationProjectContext(conversationID string) (string, 
 }
 
 func (s *Service) AddMediaAssetToProject(projectID, assetID string) error {
+	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }
 	project, err := s.store.Get(projectID)
 	if err != nil { return err }
 	if project.ArchivedAt != nil { return errors.New("restore the project before adding a media asset") }
@@ -144,5 +180,6 @@ func (s *Service) AddMediaAssetToProject(projectID, assetID string) error {
 }
 
 func (s *Service) RemoveMediaAssetFromProject(projectID, assetID string) error {
+	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }
 	return s.store.RemoveMediaAsset(projectID, assetID)
 }
