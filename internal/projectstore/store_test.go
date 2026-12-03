@@ -1,0 +1,73 @@
+package projectstore
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+)
+
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	store, err := Open(filepath.Join(t.TempDir(), "projects.db"))
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _ = store.Close() })
+	return store
+}
+
+func TestProjectLifecycleAndPersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "projects.db")
+	store, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	project, err := store.Create("  Agent Hub  ", "  Application workspace  ")
+	if err != nil { t.Fatal(err) }
+	if project.Name != "Agent Hub" || project.Description != "Application workspace" { t.Fatalf("unexpected project: %#v", project) }
+	if _, err := store.Update(project.ID, "Agent Hub v2", "Updated"); err != nil { t.Fatal(err) }
+	if _, err := store.Archive(project.ID); err != nil { t.Fatal(err) }
+	active, err := store.List(false)
+	if err != nil { t.Fatal(err) }
+	if len(active) != 0 { t.Fatalf("archived project appeared in active list: %#v", active) }
+	all, err := store.List(true)
+	if err != nil { t.Fatal(err) }
+	if len(all) != 1 || all[0].ArchivedAt == nil { t.Fatalf("archived project missing from complete list: %#v", all) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+
+	reopened, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	restored, err := reopened.Restore(project.ID)
+	if err != nil { t.Fatal(err) }
+	if restored.ArchivedAt != nil || restored.Name != "Agent Hub v2" { t.Fatalf("restore lost project data: %#v", restored) }
+}
+
+func TestProjectValidationAndDeleteRequiresArchive(t *testing.T) {
+	store := openTestStore(t)
+	if _, err := store.Create(" ", ""); err == nil { t.Fatal("expected empty name to fail") }
+	if _, err := store.Create("valid", string(make([]byte, 2001))); err == nil { t.Fatal("expected oversized description to fail") }
+	project, err := store.Create("valid", "")
+	if err != nil { t.Fatal(err) }
+	if err := store.Delete(project.ID); !errors.Is(err, ErrMustBeArchived) { t.Fatalf("expected archive guard, got %v", err) }
+	if _, err := store.Archive(project.ID); err != nil { t.Fatal(err) }
+	if err := store.Delete(project.ID); err != nil { t.Fatal(err) }
+	if _, err := store.Get(project.ID); !errors.Is(err, ErrNotFound) { t.Fatalf("expected not found after delete, got %v", err) }
+}
+
+func TestProjectAssociationsPersistAndCascadeOnlyTheirRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "projects.db")
+	store, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	project, err := store.Create("Research", "")
+	if err != nil { t.Fatal(err) }
+	if err := store.AddConversation(project.ID, "conversation-1"); err != nil { t.Fatal(err) }
+	if err := store.AddMediaAsset(project.ID, "asset-1"); err != nil { t.Fatal(err) }
+	if err := store.AddConversation(project.ID, "conversation-1"); err != nil { t.Fatal(err) }
+	associations, err := store.Associations(project.ID)
+	if err != nil { t.Fatal(err) }
+	if len(associations.ConversationIDs) != 1 || len(associations.MediaAssetIDs) != 1 { t.Fatalf("unexpected associations: %#v", associations) }
+	if _, err := store.Archive(project.ID); err != nil { t.Fatal(err) }
+	if err := store.Delete(project.ID); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	reopened, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	if _, err := reopened.Associations(project.ID); !errors.Is(err, ErrNotFound) { t.Fatalf("expected association owner to be deleted, got %v", err) }
+}
