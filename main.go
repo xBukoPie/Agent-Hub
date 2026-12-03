@@ -34,6 +34,7 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 	"github.com/xBukoPie/Agent-Hub/internal/vaultservice"
 	"github.com/xBukoPie/Agent-Hub/internal/vaultstore"
+	"github.com/xBukoPie/Agent-Hub/internal/workflows"
 )
 
 // Build the frontend first with: npm --prefix frontend run build.
@@ -241,6 +242,18 @@ func main() {
 	}
 	integrationService := integrations.NewService(integrationStore)
 	integrationService.SetToolAuthorizationService(toolAuthorizationService)
+
+	workflowStore, err := workflows.OpenStore(filepath.Join(filepath.Dir(settingsPath), "workflows.json"))
+	if err != nil {
+		logger.Error("could not open workflow definition store", "error", err)
+		_ = integrationStore.Close()
+		_ = toolAudit.Close()
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
+	workflowService := workflows.NewService(workflowStore, profileStore)
 	agentRuntimeService := agentruntime.New(skillService, func(ctx context.Context, providerID, modelID string, messages []modelgateway.Message, consent bool, onChunk func(string)) providerservice.ChatGenerationResult {
 		return providerservice.GenerateChatStream(providerService, ctx, providerID, modelID, messages, consent, onChunk)
 	}, func(name string, data any) {
@@ -315,6 +328,7 @@ func main() {
 			application.NewService(taskHistoryService),
 			application.NewService(toolAuthorizationService),
 			application.NewService(integrationService),
+			application.NewService(workflowService),
 			application.NewService(swarmService),
 		},
 		Assets: application.AssetOptions{
