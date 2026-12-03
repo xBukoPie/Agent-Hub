@@ -375,12 +375,12 @@
                 <div class="scope-picker">
                   <div class="scope-heading"><div><span class="panel-kicker">ALLOWLIST EDITOR</span><h3>Choose folders and notes</h3><p>Select a folder to include its Markdown files recursively, or select an individual note.</p></div><button class="subtle-button" disabled={treeLoading} onclick={() => void loadTree(treePath)}><RefreshCw size={13} /> Refresh</button></div>
                   <div class="tree-breadcrumb"><button onclick={() => void loadTree('.')}>Vault root</button>{#each treeSegments as segment, index}<ChevronRight size={12} /><button onclick={() => void loadTree(treeSegments.slice(0, index + 1).join('/'))}>{segment}</button>{/each}</div>
-                  <label class="scope-root"><input type="checkbox" checked={draftScopes.includes('.')} disabled={!!selectedProject?.archivedAt} onchange={(event) => toggleScope('.', event.currentTarget.checked)} /><span><strong>Allow entire Vault</strong><small>Includes every Markdown note under this root.</small></span></label>
+                  <label class="scope-root"><input type="checkbox" checked={draftScopes.includes('.')} disabled={!!selectedProject?.archivedAt} onchange={(event) => toggleScope('.', (event.currentTarget as HTMLInputElement).checked)} /><span><strong>Allow entire Vault</strong><small>Includes every Markdown note under this root.</small></span></label>
                   {#if treeLoading}<div class="tree-empty">Loading directory…</div>{:else if treeEntries.length === 0}<div class="tree-empty">No folders or Markdown notes in this directory.</div>{:else}
                     <div class="tree-list">
                       {#each treeEntries as entry (entry.relativePath)}
                         <div class="tree-entry">
-                          <input type="checkbox" aria-label={'Allow ' + entry.relativePath} checked={scopeIsSelected(entry.relativePath)} disabled={scopeIsInherited(entry.relativePath) || !!selectedProject?.archivedAt} onchange={(event) => toggleScope(entry.relativePath, event.currentTarget.checked)} />
+                          <input type="checkbox" aria-label={'Allow ' + entry.relativePath} checked={scopeIsSelected(entry.relativePath)} disabled={scopeIsInherited(entry.relativePath) || !!selectedProject?.archivedAt} onchange={(event) => toggleScope(entry.relativePath, (event.currentTarget as HTMLInputElement).checked)} />
                           {#if entry.kind === 'directory'}
                             <Folder size={15} />
                             <button class="tree-entry-name" onclick={() => void loadTree(entry.relativePath)}>{entry.name}</button>
