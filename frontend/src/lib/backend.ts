@@ -950,6 +950,50 @@ export type WorkflowPendingToolApproval = {
     arguments: string;
   };
 };
+export type WorkflowSchedule = {
+  id: string;
+  workflowId: string;
+  enabled: boolean;
+  frequency: 'daily' | 'weekly';
+  localTime: string;
+  weekdays: number[];
+  timeZone: string;
+  nextRunAt: string;
+  lastRunAt?: string;
+  lastRunId?: string;
+  lastOutcome?: string;
+  lastMessage?: string;
+};
+
+export type WorkflowScheduleInput = Omit<WorkflowSchedule, 'nextRunAt' | 'lastRunAt' | 'lastRunId' | 'lastOutcome' | 'lastMessage'>;
+export type WorkflowAutomationSettings = { runtimeMode: 'app_open' | 'background' };
+
+const workflowSchedulerService = 'github.com/xBukoPie/Agent-Hub/internal/workflows.SchedulerService';
+
+export async function listWorkflowSchedules(): Promise<WorkflowSchedule[]> {
+  return await Call.ByName(`${workflowSchedulerService}.ListWorkflowSchedules`) as WorkflowSchedule[];
+}
+
+export async function saveWorkflowSchedule(schedule: WorkflowScheduleInput): Promise<WorkflowSchedule> {
+  return await Call.ByName(`${workflowSchedulerService}.SaveWorkflowSchedule`, schedule) as WorkflowSchedule;
+}
+
+export async function setWorkflowScheduleEnabled(id: string, enabled: boolean): Promise<WorkflowSchedule> {
+  return await Call.ByName(`${workflowSchedulerService}.SetWorkflowScheduleEnabled`, id, enabled) as WorkflowSchedule;
+}
+
+export async function deleteWorkflowSchedule(id: string): Promise<void> {
+  await Call.ByName(`${workflowSchedulerService}.DeleteWorkflowSchedule`, id);
+}
+
+export async function getWorkflowAutomationSettings(): Promise<WorkflowAutomationSettings> {
+  return await Call.ByName(`${workflowSchedulerService}.GetWorkflowAutomationSettings`) as WorkflowAutomationSettings;
+}
+
+export async function updateWorkflowAutomationSettings(settings: WorkflowAutomationSettings): Promise<WorkflowAutomationSettings> {
+  return await Call.ByName(`${workflowSchedulerService}.UpdateWorkflowAutomationSettings`, settings) as WorkflowAutomationSettings;
+}
+
 
 const workflowExecutionService = 'github.com/xBukoPie/Agent-Hub/internal/workflows.ExecutionService';
 

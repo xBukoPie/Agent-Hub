@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { listAgentProfiles, listWorkflows, saveWorkflow, deleteWorkflow, startWorkflowRun, listWorkflowRuns, cancelWorkflowRun, continueWorkflowRun, getWorkflowPendingToolApproval, approveWorkflowTool, rejectWorkflowTool, deleteWorkflowRun, type AgentProfile, type WorkflowDefinition, type WorkflowStep, type WorkflowRun, type WorkflowPendingToolApproval } from './backend';
+  import { listAgentProfiles, listWorkflows, saveWorkflow, deleteWorkflow, startWorkflowRun, listWorkflowRuns, cancelWorkflowRun, continueWorkflowRun, getWorkflowPendingToolApproval, approveWorkflowTool, rejectWorkflowTool, deleteWorkflowRun, listWorkflowSchedules, saveWorkflowSchedule, setWorkflowScheduleEnabled, deleteWorkflowSchedule, getWorkflowAutomationSettings, updateWorkflowAutomationSettings, type AgentProfile, type WorkflowDefinition, type WorkflowStep, type WorkflowRun, type WorkflowPendingToolApproval, type WorkflowSchedule, type WorkflowScheduleInput, type WorkflowAutomationSettings } from './backend';
 
   let workflows: WorkflowDefinition[] = [];
   let agents: AgentProfile[] = [];
@@ -17,18 +17,37 @@
   let pendingDeleteRunId = '';
   let pollTimer: number | undefined;
   let hasActiveRun = false;
-  $: hasActiveRun = runs.some(run => run.status === 'running' || run.status === 'queued');
+  $: hasActiveRun = runs.some(run => run.status === 'running' || run.status === 'queued' || run.status === 'approval_required');
   let formOpen = false;
   let draft = { name: '', description: '' };
   let steps: WorkflowStep[] = [];
+  let schedules: WorkflowSchedule[] = [];
+  let runtimeMode: WorkflowAutomationSettings['runtimeMode'] = 'app_open';
+  let scheduleError = '';
+  let scheduleBusy = false;
+  let scheduleFormOpen = false;
+  let editingScheduleId = '';
+  let pendingDeleteScheduleId = '';
+  let schedulePollTimer: number | undefined;
+  const weekdayOptions = [
+    { value: 0, label: 'Sun' }, { value: 1, label: 'Mon' }, { value: 2, label: 'Tue' },
+    { value: 3, label: 'Wed' }, { value: 4, label: 'Thu' }, { value: 5, label: 'Fri' }, { value: 6, label: 'Sat' }
+  ];
+  let scheduleDraft: WorkflowScheduleInput = {
+    id: '', workflowId: '', enabled: true, frequency: 'daily', localTime: '09:00', weekdays: [], timeZone: 'UTC'
+  };
 
   onMount(() => {
     void load();
     void loadRuns();
+    void loadSchedules();
+    void loadAutomationSettings();
     pollTimer = window.setInterval(() => void loadRuns(), 1800);
+    schedulePollTimer = window.setInterval(() => void loadSchedules(), 15000);
   });
   onDestroy(() => {
     if (pollTimer !== undefined) window.clearInterval(pollTimer);
+    if (schedulePollTimer !== undefined) window.clearInterval(schedulePollTimer);
   });
 
   async function load() {
@@ -42,6 +61,143 @@
       error = cause instanceof Error ? cause.message : 'Could not load workflows.';
     } finally {
       loading = false;
+    }
+  }
+
+  async function loadSchedules() {
+    scheduleError = '';
+    try {
+      schedules = await listWorkflowSchedules();
+    } catch (cause) {
+      scheduleError = cause instanceof Error ? cause.message : 'Could not load workflow schedules.';
+    }
+  }
+
+  async function loadAutomationSettings() {
+    try {
+      const settings = await getWorkflowAutomationSettings();
+      runtimeMode = settings.runtimeMode;
+    } catch (cause) {
+      scheduleError = cause instanceof Error ? cause.message : 'Could not load workflow automation settings.';
+    }
+  }
+
+  function localTimeZone() {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  }
+
+  function openSchedule(item: WorkflowDefinition) {
+    editingScheduleId = '';
+    pendingDeleteScheduleId = '';
+    scheduleDraft = {
+      id: `schedule-${Date.now().toString(36)}`,
+      workflowId: item.id,
+      enabled: true,
+      frequency: 'daily',
+      localTime: '09:00',
+      weekdays: [],
+      timeZone: localTimeZone()
+    };
+    scheduleFormOpen = true;
+    scheduleError = '';
+  }
+
+  function editSchedule(schedule: WorkflowSchedule) {
+    editingScheduleId = schedule.id;
+    pendingDeleteScheduleId = '';
+    scheduleDraft = {
+      id: schedule.id,
+      workflowId: schedule.workflowId,
+      enabled: schedule.enabled,
+      frequency: schedule.frequency,
+      localTime: schedule.localTime,
+      weekdays: [...schedule.weekdays],
+      timeZone: schedule.timeZone
+    };
+    scheduleFormOpen = true;
+    scheduleError = '';
+  }
+
+  async function saveSchedule() {
+    if (scheduleBusy) return;
+    if (scheduleDraft.frequency === 'weekly' && scheduleDraft.weekdays.length === 0) {
+      scheduleError = 'Choose at least one weekday for a weekly schedule.';
+      return;
+    }
+    scheduleBusy = true;
+    scheduleError = '';
+    try {
+      const input: WorkflowScheduleInput = {
+        ...scheduleDraft,
+        weekdays: scheduleDraft.frequency === 'weekly' ? [...scheduleDraft.weekdays] : []
+      };
+      const saved = await saveWorkflowSchedule(input);
+      schedules = [...schedules.filter(item => item.id !== saved.id), saved].sort((a, b) => a.nextRunAt.localeCompare(b.nextRunAt));
+      scheduleFormOpen = false;
+      notice = editingScheduleId ? 'Schedule updated.' : 'Schedule created.';
+      editingScheduleId = '';
+    } catch (cause) {
+      scheduleError = cause instanceof Error ? cause.message : 'Could not save workflow schedule.';
+    } finally {
+      scheduleBusy = false;
+    }
+  }
+
+  async function toggleSchedule(schedule: WorkflowSchedule) {
+    if (scheduleBusy) return;
+    scheduleBusy = true;
+    scheduleError = '';
+    try {
+      const updated = await setWorkflowScheduleEnabled(schedule.id, !schedule.enabled);
+      schedules = schedules.map(item => item.id === updated.id ? updated : item);
+    } catch (cause) {
+      scheduleError = cause instanceof Error ? cause.message : 'Could not update workflow schedule.';
+    } finally {
+      scheduleBusy = false;
+    }
+  }
+
+  async function removeSchedule(schedule: WorkflowSchedule) {
+    if (scheduleBusy) return;
+    if (pendingDeleteScheduleId !== schedule.id) {
+      pendingDeleteScheduleId = schedule.id;
+      return;
+    }
+    scheduleBusy = true;
+    scheduleError = '';
+    try {
+      await deleteWorkflowSchedule(schedule.id);
+      schedules = schedules.filter(item => item.id !== schedule.id);
+      pendingDeleteScheduleId = '';
+      notice = 'Schedule deleted.';
+    } catch (cause) {
+      scheduleError = cause instanceof Error ? cause.message : 'Could not delete workflow schedule.';
+      pendingDeleteScheduleId = '';
+    } finally {
+      scheduleBusy = false;
+    }
+  }
+
+  function formatScheduleRecurrence(schedule: WorkflowSchedule) {
+    if (schedule.frequency === 'daily') return 'Daily';
+    return 'Weekly · ' + weekdayOptions.filter(day => schedule.weekdays.includes(day.value)).map(day => day.label).join(', ');
+  }
+
+  async function saveRuntimeMode() {
+    if (scheduleBusy) return;
+    scheduleBusy = true;
+    scheduleError = '';
+    try {
+      const saved = await updateWorkflowAutomationSettings({ runtimeMode });
+      runtimeMode = saved.runtimeMode;
+      notice = runtimeMode === 'background'
+        ? 'Background mode enabled. Closing the window will keep Agent Hub running in the system tray.'
+        : 'Agent Hub will exit when the main window closes.';
+    } catch (cause) {
+      scheduleError = cause instanceof Error ? cause.message : 'Could not update runtime mode.';
+      await loadAutomationSettings();
+    } finally {
+      scheduleBusy = false;
     }
   }
 
@@ -259,9 +415,73 @@
   </div>
 
   <div class="workflow-boundary">
-    <strong>Definition builder</strong>
-    <span>Manual execution is being added next. Saving a workflow does not run agents or consume model usage.</span>
+    <strong>Execution boundary</strong>
+    <span>Manual and scheduled runs use the same Agent Task runtime. Provider consent, budgets, tool permissions, and approvals still apply.</span>
   </div>
+
+  <section class="workflow-runtime-card">
+    <div>
+      <span class="panel-kicker">SCHEDULED EXECUTION</span>
+      <h2>When should schedules run?</h2>
+      <p>Choose whether schedules stop when you close the main window or continue while Agent Hub stays in the system tray.</p>
+    </div>
+    <label class="workflow-field">
+      <span>RUNTIME MODE</span>
+      <select bind:value={runtimeMode} onchange={() => void saveRuntimeMode()} disabled={scheduleBusy}>
+        <option value="app_open">While Agent Hub is open</option>
+        <option value="background">Continue in background</option>
+      </select>
+    </label>
+    <p class="workflow-runtime-note">
+      {#if runtimeMode === 'background'}
+        Closing the window hides Agent Hub to the system tray. The app must remain running; choosing Quit, signing out, or shutting down stops schedules.
+      {:else}
+        Closing the main window exits Agent Hub and stops the scheduler.
+      {/if}
+      Missed schedules are skipped. Provider and tool approvals are never granted automatically.
+    </p>
+  </section>
+
+  {#if scheduleError}<p class="workflow-error" role="alert">{scheduleError}</p>{/if}
+
+  {#if scheduleFormOpen}
+    <section class="workflow-editor schedule-editor">
+      <div class="workflow-editor-heading">
+        <div><span class="panel-kicker">{editingScheduleId ? 'EDIT SCHEDULE' : 'NEW SCHEDULE'}</span><h2>{editingScheduleId ? 'Update schedule' : 'Schedule a workflow'}</h2></div>
+        <button class="subtle-button" disabled={scheduleBusy} onclick={() => scheduleFormOpen = false}>Close</button>
+      </div>
+      <label class="workflow-field"><span>WORKFLOW</span>
+        <select bind:value={scheduleDraft.workflowId} disabled={scheduleBusy}>
+          {#each workflows as item}<option value={item.id}>{item.name}</option>{/each}
+        </select>
+      </label>
+      <div class="workflow-schedule-fields">
+        <label class="workflow-field"><span>REPEAT</span>
+          <select bind:value={scheduleDraft.frequency} disabled={scheduleBusy}>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </label>
+        <label class="workflow-field"><span>LOCAL TIME</span>
+          <input type="time" bind:value={scheduleDraft.localTime} disabled={scheduleBusy} />
+        </label>
+      </div>
+      {#if scheduleDraft.frequency === 'weekly'}
+        <fieldset class="workflow-days" disabled={scheduleBusy}>
+          <legend>RUN ON</legend>
+          {#each weekdayOptions as day}
+            <label><input type="checkbox" bind:group={scheduleDraft.weekdays} value={day.value} /> {day.label}</label>
+          {/each}
+        </fieldset>
+      {/if}
+      <p class="workflow-runtime-note">Time zone: {scheduleDraft.timeZone}. The schedule uses this local time zone and adjusts for daylight-saving changes.</p>
+      <label class="workflow-schedule-enabled"><input type="checkbox" bind:checked={scheduleDraft.enabled} disabled={scheduleBusy} /> Enable this schedule</label>
+      <div class="workflow-editor-actions">
+        <button class="primary-action" disabled={scheduleBusy || (scheduleDraft.frequency === 'weekly' && scheduleDraft.weekdays.length === 0)} onclick={() => void saveSchedule()}>{scheduleBusy ? 'Saving…' : 'Save schedule'}</button>
+        <button class="subtle-button" disabled={scheduleBusy} onclick={() => scheduleFormOpen = false}>Cancel</button>
+      </div>
+    </section>
+  {/if}
 
   {#if notice}<p class="workflow-notice" role="status">{notice}</p>{/if}
   {#if error}<p class="workflow-error" role="alert">{error}</p>{/if}
@@ -327,6 +547,7 @@
           </ol>
           <div class="workflow-card-actions">
             <button class="subtle-button" disabled={!!runBusyId || hasActiveRun} onclick={() => void startRun(item)}>{runBusyId === item.id ? 'Starting…' : 'Run'}</button>
+            <button class="subtle-button" onclick={() => openSchedule(item)}>Schedule</button>
             <button class="subtle-button" onclick={() => editWorkflow(item)}>Edit</button>
             {#if pendingDeleteId === item.id}
               <span class="workflow-delete-confirm">Delete this workflow?</span>
@@ -341,6 +562,41 @@
     </div>
   {/if}
 
+  <section class="workflow-schedules">
+    <div class="workflow-runs-heading">
+      <div><span class="panel-kicker">RECURRING AUTOMATION</span><h2>Schedules</h2></div>
+      <button class="subtle-button" disabled={scheduleBusy} onclick={() => void loadSchedules()}>Refresh</button>
+    </div>
+    {#if schedules.length === 0}
+      <div class="workflow-empty"><strong>No schedules yet</strong><p>Use Schedule on a workflow to create a daily or weekly trigger.</p></div>
+    {:else}
+      <div class="workflow-schedule-list">
+        {#each schedules as schedule}
+          <article class="workflow-schedule-card">
+            <div class="workflow-schedule-main">
+              <strong>{workflows.find(item => item.id === schedule.workflowId)?.name ?? schedule.workflowId}</strong>
+              <span>{formatScheduleRecurrence(schedule)} at {schedule.localTime}</span>
+              <small>{schedule.timeZone} · Next: {formatRunTime(schedule.nextRunAt)}</small>
+              {#if schedule.lastOutcome}<small>Last outcome: {schedule.lastOutcome.replaceAll('_', ' ')}</small>{/if}
+              {#if schedule.lastMessage}<small>{schedule.lastMessage}</small>{/if}
+            </div>
+            <div class="workflow-schedule-actions">
+              <span class:run-complete={schedule.enabled} class:run-warning={!schedule.enabled}>{schedule.enabled ? 'Enabled' : 'Paused'}</span>
+              <button class="subtle-button" disabled={scheduleBusy} onclick={() => void toggleSchedule(schedule)}>{schedule.enabled ? 'Pause' : 'Resume'}</button>
+              <button class="subtle-button" disabled={scheduleBusy} onclick={() => editSchedule(schedule)}>Edit</button>
+              {#if pendingDeleteScheduleId === schedule.id}
+                <button class="subtle-button danger-action" disabled={scheduleBusy} onclick={() => void removeSchedule(schedule)}>Confirm delete</button>
+                <button class="subtle-button" disabled={scheduleBusy} onclick={() => pendingDeleteScheduleId = ''}>Cancel</button>
+              {:else}
+                <button class="subtle-button danger-action" disabled={scheduleBusy} onclick={() => void removeSchedule(schedule)}>Delete</button>
+              {/if}
+            </div>
+          </article>
+        {/each}
+      </div>
+    {/if}
+  </section>
+
   <section class="workflow-runs">
     <div class="workflow-runs-heading">
       <div><span class="panel-kicker">EXECUTION HISTORY</span><h2>Recent runs</h2></div>
@@ -348,7 +604,7 @@
     </div>
     {#if runError}<p class="workflow-error" role="alert">{runError}</p>{/if}
     {#if runs.length === 0}
-      <div class="workflow-empty workflow-run-empty"><strong>No workflow runs yet</strong><p>Runs appear here after you manually start a saved workflow.</p></div>
+      <div class="workflow-empty workflow-run-empty"><strong>No workflow runs yet</strong><p>Runs appear here after you manually start or schedule a saved workflow.</p></div>
     {:else}
       <div class="workflow-run-list">
         {#each runs as run}
@@ -468,4 +724,29 @@
   .workflow-prompt { grid-column:1/-1; }
   .workflow-editor-actions { justify-content:space-between; flex-wrap:wrap; }
   @media(max-width:700px) { .workflow-step-fields { grid-template-columns:1fr; } .workflow-prompt { grid-column:auto; } .workflow-step-heading { align-items:flex-start; } }
+
+  .workflow-runtime-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,300px); gap:10px 18px; align-items:center; padding:16px; border:1px solid var(--border-subtle); border-radius:12px; background:var(--surface); }
+  .workflow-runtime-card h2 { margin:5px 0; color:var(--text-primary); font-size:15px; }
+  .workflow-runtime-card p { margin:0; color:var(--text-muted); font-size:11px; line-height:1.5; }
+  .workflow-runtime-card .workflow-field { margin:0; }
+  .workflow-runtime-note { grid-column:1/-1; color:var(--text-muted); font-size:10px; line-height:1.5; }
+  .workflow-schedules { display:grid; gap:12px; margin-top:8px; }
+  .workflow-schedule-list { display:grid; gap:10px; }
+  .workflow-schedule-card { display:flex; justify-content:space-between; align-items:center; gap:14px; min-width:0; padding:14px; border:1px solid var(--border-subtle); border-radius:11px; background:var(--surface); }
+  .workflow-schedule-main { display:grid; gap:4px; min-width:0; }
+  .workflow-schedule-main strong { color:var(--text-primary); font-size:12px; }
+  .workflow-schedule-main span { color:var(--text-secondary); font-size:11px; }
+  .workflow-schedule-main small { color:var(--text-muted); font-size:10px; line-height:1.4; overflow-wrap:anywhere; }
+  .workflow-schedule-actions { display:flex; align-items:center; justify-content:flex-end; gap:6px; flex-wrap:wrap; }
+  .workflow-schedule-actions > span { padding:4px 7px; border:1px solid var(--border-subtle); border-radius:20px; color:var(--text-muted); font-size:9px; }
+  .workflow-schedule-actions > span.run-complete { color:#9bc9a8; border-color:rgba(100,170,120,.35); }
+  .workflow-schedule-actions > span.run-warning { color:#d9b77b; border-color:rgba(190,150,75,.4); }
+  .schedule-editor { display:grid; gap:12px; }
+  .workflow-schedule-fields { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .workflow-days { display:flex; gap:12px; flex-wrap:wrap; margin:0; padding:10px 12px; border:1px solid var(--border-subtle); border-radius:9px; }
+  .workflow-days legend { padding:0 5px; color:var(--text-muted); font-size:9px; letter-spacing:.08em; }
+  .workflow-days label,.workflow-schedule-enabled { display:flex; align-items:center; gap:6px; color:var(--text-secondary); font-size:11px; }
+  .workflow-schedule-enabled { margin-top:2px; }
+  .workflow-editor-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  @media(max-width:700px) { .workflow-runtime-card { grid-template-columns:1fr; } .workflow-schedule-card { align-items:flex-start; flex-direction:column; } .workflow-schedule-actions { justify-content:flex-start; } .workflow-schedule-fields { grid-template-columns:1fr; } }
 </style>

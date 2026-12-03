@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/xBukoPie/Agent-Hub/internal/agentruntime"
 	"github.com/xBukoPie/Agent-Hub/internal/appservice"
@@ -41,6 +43,9 @@ import (
 //
 //go:embed all:frontend/dist
 var assets embed.FS
+
+//go:embed assets/tray-icon.png
+var trayIcon []byte
 
 func main() {
 	logger, logFile, logPath, err := logging.Open()
@@ -252,7 +257,24 @@ func main() {
 		_ = usageLedger.Close()
 		os.Exit(1)
 	}
+	workflowScheduleStore, err := workflows.OpenScheduleStore(filepath.Join(filepath.Dir(settingsPath), "workflow-schedules.json"))
+	if err != nil {
+		logger.Error("could not open workflow schedule store", "error", err)
+		_ = toolAudit.Close()
+		_ = taskHistoryStore.Close()
+		_ = conversationStore.Close()
+		_ = usageLedger.Close()
+		os.Exit(1)
+	}
 	workflowService := workflows.NewService(workflowStore, profileStore)
+	workflowService.SetScheduleReferenceChecker(workflowScheduleStore)
+	runtimeSettings, err := workflowScheduleStore.GetSettings()
+	if err != nil {
+		logger.Error("could not load workflow automation settings", "error", err)
+		os.Exit(1)
+	}
+	var backgroundMode atomic.Bool
+	backgroundMode.Store(runtimeSettings.RuntimeMode == workflows.RuntimeModeBackground)
 	workflowRunStore, err := workflows.OpenRunStore(filepath.Join(filepath.Dir(settingsPath), "workflow-runs.json"))
 	if err != nil {
 		logger.Error("could not open workflow run history", "error", err)
@@ -286,6 +308,7 @@ func main() {
 	})
 	swarmService := swarm.NewService(swarmDefinitionStore, swarmRunStore, profileStore, agentProfileTaskService, taskHistoryStore, swarmPlanGenerator)
 	workflowExecutionService := workflows.NewExecutionService(workflowStore, workflowRunStore, profileStore, agentProfileTaskService, taskHistoryStore)
+	workflowSchedulerService := workflows.NewSchedulerService(workflowScheduleStore, workflowStore, workflowExecutionService)
 	swarmService.SetProjectReferenceCleaner(projectService)
 	projectService.SetExecutionReferenceValidators(
 		func(taskID string) error { _, err := taskHistoryStore.Get(taskID); return err },
@@ -339,6 +362,7 @@ func main() {
 			application.NewService(integrationService),
 			application.NewService(workflowService),
 			application.NewService(workflowExecutionService),
+			application.NewService(workflowSchedulerService),
 			application.NewService(swarmService),
 		},
 		Assets: application.AssetOptions{
@@ -369,6 +393,45 @@ func main() {
 		MinHeight:        640,
 		BackgroundColour: application.NewRGB(12, 16, 17),
 		URL:              "/",
+	})
+
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if backgroundMode.Load() {
+			window.Hide()
+			event.Cancel()
+		}
+	})
+
+	systray := app.SystemTray.New()
+	systray.SetIcon(trayIcon)
+	systray.SetTooltip("Agent Hub")
+	menu := app.NewMenu()
+	menu.Add("Open Agent Hub").OnClick(func(_ *application.Context) {
+		window.Show()
+		window.Focus()
+	})
+	menu.AddSeparator()
+	menu.Add("Quit Agent Hub").OnClick(func(_ *application.Context) {
+		app.Quit()
+	})
+	systray.SetMenu(menu)
+	systray.OnClick(func() {
+		window.Show()
+		window.Focus()
+	})
+	if backgroundMode.Load() {
+		systray.Show()
+	} else {
+		systray.Hide()
+	}
+	workflowSchedulerService.SetRuntimeModeChanged(func(mode string) {
+		enabled := mode == workflows.RuntimeModeBackground
+		backgroundMode.Store(enabled)
+		if enabled {
+			systray.Show()
+		} else {
+			systray.Hide()
+		}
 	})
 
 	window.Center()

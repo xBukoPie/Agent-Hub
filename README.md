@@ -99,6 +99,13 @@ The Integrations workspace supports local MCP servers over stdio using the offic
 
 See [Integration Architecture](docs/integration-architecture.md) for implementation boundaries, security behavior, and limitations.
 
+### Workflow automation
+
+The Workflows workspace supports manual and recurring daily/weekly runs. Schedules use the selected local time zone, can be paused or resumed, and are persisted locally. Scheduled runs use the same Agent Task execution, provider-consent, budget, tool-approval, and audit boundaries as manual runs. Only one workflow run can be active at a time; missed or busy schedule occurrences are skipped rather than queued.
+
+The default runtime mode is **While Agent Hub is open**. Users may opt into **Continue in background**, which hides the main window to the system tray when closed. Agent Hub must remain running for schedules to execute. Choosing Quit, ending the process, signing out, or shutting down stops scheduling; missed runs are not replayed after restart. This is not a Windows service and does not start automatically at login.
+
+
 ## Development requirements
 
 - Go 1.26+
