@@ -89,6 +89,7 @@ func (s *Service) CheckForUpdates() (Status, error) {
 	if err != nil {
 		return s.fail(fmt.Errorf("trusted publisher keys are not configured; updates remain disabled: %w", err))
 	}
+	if _, err := s.validateInstallEnvironment(); err != nil { return s.fail(err) }
 	client, err := releaseclient.NewGitHubClient(keyring)
 	if err != nil { return s.fail(err) }
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -192,19 +193,9 @@ func (s *Service) DownloadAndInstallUpdate() (Status, error) {
 }
 
 func (s *Service) startHelper(installerPath string, release releaseclient.VerifiedRelease) error {
-	executable, err := os.Executable()
-	if err != nil { return fmt.Errorf("locate installed Agent Hub: %w", err) }
-	installDir := filepath.Dir(executable)
-	localPrograms := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs")
-	relativeInstall, relErr := filepath.Rel(localPrograms, installDir)
-	if os.Getenv("LOCALAPPDATA") == "" || relErr != nil || relativeInstall == "." || relativeInstall == ".." || strings.HasPrefix(relativeInstall, ".."+string(os.PathSeparator)) {
-		return errors.New("automatic updates currently support per-user installations under %LOCALAPPDATA%\\Programs; reinstall using the default per-user scope")
-	}
+	installDir, err := s.validateInstallEnvironment()
+	if err != nil { return err }
 	helperSource := filepath.Join(installDir, "Agent-Hub-update.exe")
-	info, err := os.Lstat(helperSource)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("the independent update helper is missing; reinstall Agent Hub using a complete Windows installer")
-	}
 	tempDir, err := os.MkdirTemp("", "agenthub-update-handoff-*")
 	if err != nil { return fmt.Errorf("create update handoff directory: %w", err) }
 	cleanup := true
@@ -234,6 +225,23 @@ func (s *Service) startHelper(installerPath string, release releaseclient.Verifi
 	if err := command.Start(); err != nil { return fmt.Errorf("start independent update helper: %w", err) }
 	cleanup = false
 	return nil
+}
+
+func (s *Service) validateInstallEnvironment() (string, error) {
+	executable, err := os.Executable()
+	if err != nil { return "", fmt.Errorf("locate installed Agent Hub: %w", err) }
+	installDir := filepath.Dir(executable)
+	localPrograms := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs")
+	relativeInstall, relErr := filepath.Rel(localPrograms, installDir)
+	if os.Getenv("LOCALAPPDATA") == "" || relErr != nil || relativeInstall == "." || relativeInstall == ".." || strings.HasPrefix(relativeInstall, ".."+string(os.PathSeparator)) {
+		return "", errors.New("automatic updates currently support per-user installations under %LOCALAPPDATA%\\Programs; reinstall using the default per-user scope")
+	}
+	helperSource := filepath.Join(installDir, "Agent-Hub-update.exe")
+	info, err := os.Lstat(helperSource)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("the independent update helper is missing; reinstall Agent Hub using a complete Windows installer")
+	}
+	return installDir, nil
 }
 
 func copyFile(source, destination string) error {

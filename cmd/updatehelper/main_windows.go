@@ -67,7 +67,7 @@ func run() error {
 		return errors.New("handoff directory cannot be a Windows reparse point")
 	}
 	requestInfo, err := os.Lstat(requestPath)
-	if err != nil || !requestInfo.Mode().IsRegular() || requestInfo.Mode()&os.ModeSymlink != 0 {
+	if err != nil || !requestInfo.Mode().IsRegular() || isReparsePoint(requestInfo) {
 		return errors.New("handoff request must be a regular, non-symlink file")
 	}
 
@@ -88,19 +88,17 @@ func run() error {
 	if os.Getenv("LOCALAPPDATA") == "" || relErr != nil || relativeInstall == "." || relativeInstall == ".." || strings.HasPrefix(relativeInstall, ".."+string(os.PathSeparator)) {
 		return errors.New("update helper only supports per-user installations under %LOCALAPPDATA%\\Programs")
 	}
-	if info, err := os.Lstat(installDir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+	if info, err := os.Lstat(installDir); err != nil || !info.IsDir() || isReparsePoint(info) {
 		return errors.New("installation directory is missing or is not a regular directory")
-	} else if attributes, ok := info.Sys().(*syscall.Win32FileAttributeData); ok && attributes.FileAttributes&0x400 != 0 {
-		return errors.New("installation directory cannot be a Windows reparse point")
 	}
 	appPath := filepath.Join(installDir, "Agent-Hub.exe")
-	if info, err := os.Stat(appPath); err != nil || !info.Mode().IsRegular() {
-		return errors.New("installed Agent-Hub.exe could not be located")
+	if info, err := os.Lstat(appPath); err != nil || !info.Mode().IsRegular() || isReparsePoint(info) {
+		return errors.New("installed Agent-Hub.exe could not be located as a regular file")
 	}
 	installerPath, err := filepath.Abs(request.InstallerPath)
 	if err != nil { return err }
 	if filepath.Dir(installerPath) != requestDir { return errors.New("installer must be staged beside the one-time handoff request") }
-	if info, err := os.Lstat(installerPath); err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+	if info, err := os.Lstat(installerPath); err != nil || !info.Mode().IsRegular() || isReparsePoint(info) {
 		return errors.New("staged installer is missing or is not a regular file")
 	}
 	if request.AssetName != "Agent-Hub-amd64-installer.exe" || request.ParentPID <= 0 || request.ParentPID == os.Getpid() {
@@ -228,11 +226,8 @@ func copyDirectory(source, destination string) error {
 		target := filepath.Join(destination, relative)
 		info, err := os.Lstat(current)
 		if err != nil { return err }
-		if info.Mode()&os.ModeSymlink != 0 || info.Mode()&os.ModeType != 0 && !info.IsDir() && !info.Mode().IsRegular() {
-			return fmt.Errorf("unsupported file type in installation: %s", relative)
-		}
-		if attributes, ok := info.Sys().(*syscall.Win32FileAttributeData); ok && attributes.FileAttributes&0x400 != 0 {
-			return fmt.Errorf("reparse points are not allowed in the installation backup: %s", relative)
+		if info.Mode()&os.ModeType != 0 && !info.IsDir() && !info.Mode().IsRegular() || isReparsePoint(info) {
+			return fmt.Errorf("unsupported file type or reparse point in installation: %s", relative)
 		}
 		fileCount++
 		if fileCount > 10000 { return errors.New("installation backup exceeds the 10,000-entry safety limit") }
@@ -287,4 +282,9 @@ func showFailure(err error) {
 	user32 := syscall.NewLazyDLL("user32.dll")
 	proc := user32.NewProc("MessageBoxW")
 	_, _, _ = proc.Call(0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(title)), 0x10)
+}
+
+func isReparsePoint(info os.FileInfo) bool {
+	attributes, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	return ok && attributes.FileAttributes&0x400 != 0
 }
