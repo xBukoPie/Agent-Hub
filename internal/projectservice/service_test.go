@@ -1,0 +1,47 @@
+package projectservice
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
+	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
+	"github.com/xBukoPie/Agent-Hub/internal/projectstore"
+)
+
+func TestProjectAssociationsRequireExistingSourcesAndPreserveThem(t *testing.T) {
+	root := t.TempDir()
+	conversations, err := conversationstore.Open(filepath.Join(root, "conversations.db"))
+	if err != nil { t.Fatal(err) }
+	defer conversations.Close()
+	mediaAssets, err := mediaasset.Open(filepath.Join(root, "media"), 1024*1024)
+	if err != nil { t.Fatal(err) }
+	projects, err := projectstore.Open(filepath.Join(root, "projects.db"))
+	if err != nil { t.Fatal(err) }
+	defer projects.Close()
+
+	conversation, err := conversations.SaveExchange("", "provider", "model", "question", "answer", 1, 1, time.Now())
+	if err != nil { t.Fatal(err) }
+	asset, err := mediaAssets.Import("sample.wav", "audio/wav", "audio", []byte("sample audio bytes"))
+	if err != nil { t.Fatal(err) }
+	service := New(projects, conversations, mediaAssets)
+	project, err := service.CreateProject("Research", "References")
+	if err != nil { t.Fatal(err) }
+
+	if err := service.AddConversationToProject(project.ID, "missing-conversation"); err == nil { t.Fatal("expected unknown conversation to be rejected") }
+	if err := service.AddMediaAssetToProject(project.ID, "missing-asset"); err == nil { t.Fatal("expected unknown media asset to be rejected") }
+	if err := service.AddConversationToProject(project.ID, conversation.ID); err != nil { t.Fatal(err) }
+	if err := service.AddMediaAssetToProject(project.ID, asset.ID); err != nil { t.Fatal(err) }
+
+	associations, err := service.GetProjectAssociations(project.ID)
+	if err != nil { t.Fatal(err) }
+	if len(associations.ConversationIDs) != 1 || associations.ConversationIDs[0] != conversation.ID { t.Fatalf("unexpected conversation associations: %#v", associations) }
+	if len(associations.MediaAssetIDs) != 1 || associations.MediaAssetIDs[0] != asset.ID { t.Fatalf("unexpected media associations: %#v", associations) }
+
+	if _, err := service.ArchiveProject(project.ID); err != nil { t.Fatal(err) }
+	if err := service.AddConversationToProject(project.ID, conversation.ID); err == nil { t.Fatal("expected archived project to reject new associations") }
+	if err := service.DeleteProject(project.ID); err != nil { t.Fatal(err) }
+	if _, err := conversations.Get(conversation.ID); err != nil { t.Fatalf("project deletion removed its conversation: %v", err) }
+	if _, _, err := mediaAssets.Read(asset.ID); err != nil { t.Fatalf("project deletion removed its media asset: %v", err) }
+}
