@@ -6,6 +6,7 @@ import (
 	"embed"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -130,6 +131,10 @@ func main() {
 		os.Exit(1)
 	}
 	knowledgeService := knowledge.NewService(knowledgeStore, projectStore, vaultStore)
+	knowledgeLifecycleMu := &sync.Mutex{}
+	knowledgeService.SetLifecycleMutex(knowledgeLifecycleMu)
+	projectService.SetLifecycleMutex(knowledgeLifecycleMu)
+	vaultService.SetLifecycleMutex(knowledgeLifecycleMu)
 
 	projectService.SetDeleteGuard(func(projectID string) error {
 		associated, err := knowledgeStore.HasProjectAssociations(projectID)
