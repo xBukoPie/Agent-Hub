@@ -11,8 +11,8 @@
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
   import Swarms from './lib/Swarms.svelte';
   import Knowledge from './lib/Knowledge.svelte';
-  import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, addConversationToProject, removeConversationFromProject, setConversationProjectContext, getConversationProjectContext, addMediaAssetToProject, removeMediaAssetFromProject, type Project, type ProjectAssociations } from './lib/backend';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
+  import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, getProjectExecutionAssociations, addConversationToProject, removeConversationFromProject, setConversationProjectContext, getConversationProjectContext, addMediaAssetToProject, removeMediaAssetFromProject, addAgentTaskToProject, removeAgentTaskFromProject, addSwarmRunToProject, removeSwarmRunFromProject, type Project, type ProjectAssociations, type ProjectExecutionAssociations } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -98,6 +98,11 @@
   let projectAssociationBusy = false;
   let projectConversationSelection = '';
   let projectMediaSelection = '';
+  let projectExecutionAssociations: ProjectExecutionAssociations | null = null;
+  let projectAgentTaskHistory: TaskHistorySummary[] = [];
+  let projectSwarmRunHistory: SwarmRun[] = [];
+  let projectAgentTaskSelection = '';
+  let projectSwarmRunSelection = '';
   let workspaceMediaOpen = false;
   let imageReadBusy = false;
   let notice = '';
@@ -213,6 +218,8 @@
   $: activeTitle = pageMeta[activePage].title;
   $: unlinkedProjectConversations = conversations.filter((item) => !projectAssociations?.conversationIds.includes(item.id));
   $: unlinkedProjectMediaAssets = workspaceMediaAssets.filter((item) => !projectAssociations?.mediaAssetIds.includes(item.id));
+  $: unlinkedProjectAgentTasks = projectAgentTaskHistory.filter((item) => !projectExecutionAssociations?.agentTaskIds.includes(item.taskId));
+  $: unlinkedProjectSwarmRuns = projectSwarmRunHistory.filter((item) => !projectExecutionAssociations?.swarmRunIds.includes(item.id));
   $: searchResults = navGroups.flatMap((group) => group.items).filter((item) =>
     item.label.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -1385,12 +1392,26 @@
     projectsError = '';
     activeProject = project;
     projectAssociations = null;
+    projectExecutionAssociations = null;
+    projectAgentTaskHistory = [];
+    projectSwarmRunHistory = [];
     projectDetailLoading = true;
     projectConversationSelection = '';
     projectMediaSelection = '';
+    projectAgentTaskSelection = '';
+    projectSwarmRunSelection = '';
     try {
       await loadWorkspaceMediaAssets();
-      projectAssociations = await getProjectAssociations(project.id);
+      const [associations, executionAssociations, tasks, runs] = await Promise.all([
+        getProjectAssociations(project.id),
+        getProjectExecutionAssociations(project.id),
+        listTaskHistory(100, 0),
+        listSwarmRuns(100)
+      ]);
+      projectAssociations = associations;
+      projectExecutionAssociations = executionAssociations;
+      projectAgentTaskHistory = tasks;
+      projectSwarmRunHistory = runs;
     } catch (error) {
       projectsError = error instanceof Error ? error.message : 'Could not load project details.';
     } finally {
@@ -1493,6 +1514,60 @@
       projectAssociations = await getProjectAssociations(activeProject.id);
     } catch (error) {
       showNotice(error instanceof Error ? error.message : 'Could not remove media link.');
+    } finally {
+      projectAssociationBusy = false;
+    }
+  }
+
+  async function linkAgentTaskToProject() {
+    if (!activeProject || activeProject.archivedAt || !projectAgentTaskSelection || projectAssociationBusy) return;
+    projectAssociationBusy = true;
+    try {
+      await addAgentTaskToProject(activeProject.id, projectAgentTaskSelection);
+      projectExecutionAssociations = await getProjectExecutionAssociations(activeProject.id);
+      projectAgentTaskSelection = '';
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not link Agent Task.');
+    } finally {
+      projectAssociationBusy = false;
+    }
+  }
+
+  async function unlinkAgentTaskFromProject(taskId: string) {
+    if (!activeProject || activeProject.archivedAt || projectAssociationBusy) return;
+    projectAssociationBusy = true;
+    try {
+      await removeAgentTaskFromProject(activeProject.id, taskId);
+      projectExecutionAssociations = await getProjectExecutionAssociations(activeProject.id);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not remove Agent Task link.');
+    } finally {
+      projectAssociationBusy = false;
+    }
+  }
+
+  async function linkSwarmRunToProject() {
+    if (!activeProject || activeProject.archivedAt || !projectSwarmRunSelection || projectAssociationBusy) return;
+    projectAssociationBusy = true;
+    try {
+      await addSwarmRunToProject(activeProject.id, projectSwarmRunSelection);
+      projectExecutionAssociations = await getProjectExecutionAssociations(activeProject.id);
+      projectSwarmRunSelection = '';
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not link Swarm Run.');
+    } finally {
+      projectAssociationBusy = false;
+    }
+  }
+
+  async function unlinkSwarmRunFromProject(runId: string) {
+    if (!activeProject || activeProject.archivedAt || projectAssociationBusy) return;
+    projectAssociationBusy = true;
+    try {
+      await removeSwarmRunFromProject(activeProject.id, runId);
+      projectExecutionAssociations = await getProjectExecutionAssociations(activeProject.id);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not remove Swarm Run link.');
     } finally {
       projectAssociationBusy = false;
     }
@@ -2974,6 +3049,60 @@
             {/if}
             {#if !activeProject.archivedAt}
               <div class="project-link-row"><select bind:value={projectMediaSelection} aria-label="Select media asset to link"><option value="">Select a workspace media asset</option>{#each unlinkedProjectMediaAssets as asset}<option value={asset.id}>{asset.name}</option>{/each}</select><button class="subtle-button" disabled={!projectMediaSelection || projectAssociationBusy} onclick={() => void linkMediaAssetToProject()}>Link</button></div>
+            {/if}
+          </section>
+          <section class="project-association-section">
+            <div class="project-association-heading"><strong>Agent Tasks</strong><span>{projectExecutionAssociations?.agentTaskIds.length ?? 0}</span></div>
+            {#if !projectExecutionAssociations}
+              <p class="project-association-empty">Agent Task references could not be loaded.</p>
+            {:else if projectExecutionAssociations.agentTaskIds.length === 0}
+              <p class="project-association-empty">No Agent Tasks linked yet.</p>
+            {:else}
+              {#each projectExecutionAssociations.agentTaskIds as taskId}
+                {@const task = projectAgentTaskHistory.find((item) => item.taskId === taskId)}
+                <div class="project-association-row">
+                  <span>{task ? task.agentName + ' · ' + task.status + ' · ' + task.task : 'Unavailable task · ' + taskId.slice(0, 8)}</span>
+                  <button class="subtle-button" disabled={projectAssociationBusy || !!activeProject.archivedAt} onclick={() => void unlinkAgentTaskFromProject(taskId)}>Remove</button>
+                </div>
+              {/each}
+            {/if}
+            {#if !activeProject.archivedAt}
+              <div class="project-link-row">
+                <select bind:value={projectAgentTaskSelection} aria-label="Select Agent Task to link">
+                  <option value="">Select saved Agent Task history</option>
+                  {#each unlinkedProjectAgentTasks as task}
+                    <option value={task.taskId}>{task.agentName} · {task.status} · {task.task}</option>
+                  {/each}
+                </select>
+                <button class="subtle-button" disabled={!projectAgentTaskSelection || projectAssociationBusy} onclick={() => void linkAgentTaskToProject()}>Link</button>
+              </div>
+            {/if}
+          </section>
+          <section class="project-association-section">
+            <div class="project-association-heading"><strong>Swarm Runs</strong><span>{projectExecutionAssociations?.swarmRunIds.length ?? 0}</span></div>
+            {#if !projectExecutionAssociations}
+              <p class="project-association-empty">Swarm Run references could not be loaded.</p>
+            {:else if projectExecutionAssociations.swarmRunIds.length === 0}
+              <p class="project-association-empty">No Swarm Runs linked yet.</p>
+            {:else}
+              {#each projectExecutionAssociations.swarmRunIds as runId}
+                {@const run = projectSwarmRunHistory.find((item) => item.id === runId)}
+                <div class="project-association-row">
+                  <span>{run ? run.definitionName + ' · ' + run.status + ' · ' + run.id.slice(0, 8) : 'Unavailable run · ' + runId.slice(0, 8)}</span>
+                  <button class="subtle-button" disabled={projectAssociationBusy || !!activeProject.archivedAt} onclick={() => void unlinkSwarmRunFromProject(runId)}>Remove</button>
+                </div>
+              {/each}
+            {/if}
+            {#if !activeProject.archivedAt}
+              <div class="project-link-row">
+                <select bind:value={projectSwarmRunSelection} aria-label="Select Swarm Run to link">
+                  <option value="">Select saved Swarm Run history</option>
+                  {#each unlinkedProjectSwarmRuns as run}
+                    <option value={run.id}>{run.definitionName} · {run.status} · {run.id.slice(0, 8)}</option>
+                  {/each}
+                </select>
+                <button class="subtle-button" disabled={!projectSwarmRunSelection || projectAssociationBusy} onclick={() => void linkSwarmRunToProject()}>Link</button>
+              </div>
             {/if}
           </section>
         {/if}
