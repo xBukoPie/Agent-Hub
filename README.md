@@ -41,6 +41,8 @@ Only appearance preferences are stored in the settings file. Provider API keys a
 
 See [Backend Foundation](docs/backend-foundation.md) for the architecture, storage locations, service contract, and verification steps.
 
+The planned Project and Knowledge boundaries are documented in [Workspace and Knowledge Architecture](docs/workspace-and-knowledge-architecture.md). This is an architecture contract, not a claim that Projects, Vault management, indexing, or retrieval are implemented.
+
 ### Model Gateway foundation
 
 The provider-neutral gateway package is present under `internal/modelgateway`:
