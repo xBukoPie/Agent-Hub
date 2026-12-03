@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -17,6 +18,7 @@ type Service struct {
 	conversations *conversationstore.Store
 	mediaAssets *mediaasset.Store
 	deleteGuard func(string) error
+	lifecycleMu *sync.Mutex
 }
 
 func New(store *projectstore.Store, conversations *conversationstore.Store, mediaAssets *mediaasset.Store) *Service {
@@ -63,7 +65,15 @@ func (s *Service) SetDeleteGuard(guard func(string) error) {
 	s.deleteGuard = guard
 }
 
+func (s *Service) SetLifecycleMutex(mu *sync.Mutex) {
+	s.lifecycleMu = mu
+}
+
 func (s *Service) DeleteProject(id string) error {
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
+	}
 	if s.deleteGuard != nil {
 		if err := s.deleteGuard(strings.TrimSpace(id)); err != nil {
 			return err
