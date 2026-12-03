@@ -144,29 +144,41 @@ func (s *AssociationStore) ListForProject(projectID string) ([]ProjectVaultAssoc
 	if err != nil {
 		return nil, fmt.Errorf("list Project Vault associations: %w", err)
 	}
-	defer rows.Close()
 	items := make([]ProjectVaultAssociation, 0)
 	for rows.Next() {
 		var item ProjectVaultAssociation
 		var created, updated string
 		if err := rows.Scan(&item.ProjectID, &item.VaultID, &created, &updated); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		item.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
 		if err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		item.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated)
 		if err != nil {
-			return nil, err
-		}
-		item.Scopes, err = s.scopes(item.ProjectID, item.VaultID)
-		if err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	// Fetch child scope rows only after releasing the one-connection result set.
+	for i := range items {
+		items[i].Scopes, err = s.scopes(items[i].ProjectID, items[i].VaultID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }
 
 func (s *AssociationStore) SetScopes(projectID, vaultID string, scopes []string) (ProjectVaultAssociation, error) {
