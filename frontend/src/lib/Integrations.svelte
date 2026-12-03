@@ -5,7 +5,8 @@
   import {
     listMCPServers, saveMCPServer, removeMCPServer, connectMCPServer,
     disconnectMCPServer, refreshMCPServer,
-    type MCPServerView, type MCPServerConfig
+    type MCPServerView, type MCPServerConfig, type MCPResourcePreview, type MCPPromptPreview,
+    readMCPResource, getMCPServerPrompt
   } from './backend';
 
   let servers: MCPServerView[] = [];
@@ -16,6 +17,10 @@
   let editingId = '';
   let pendingRemoveId = '';
   let expandedId = '';
+  let resourcePreview: MCPResourcePreview | null = null;
+  let promptPreview: MCPPromptPreview | null = null;
+  let previewBusy = '';
+  let promptArgs: Record<string, string> = {};
   let draft = { name: '', command: '', argsText: '', workingDirectory: '', enabled: true };
 
   async function loadServers() {
@@ -114,6 +119,42 @@
     servers = servers.map((item) => item.config.id === server.config.id ? server : item);
   }
 
+
+  function promptArgKey(serverId: string, promptName: string, argumentName: string) {
+    return serverId + ':' + promptName + ':' + argumentName;
+  }
+
+  function setPromptArg(serverId: string, promptName: string, argumentName: string, value: string) {
+    promptArgs = { ...promptArgs, [promptArgKey(serverId, promptName, argumentName)]: value };
+  }
+
+  async function previewResource(server: MCPServerView, resource: MCPServerView['resources'][number]) {
+    previewBusy = server.config.id + ':' + resource.uri;
+    error = '';
+    try {
+      resourcePreview = await readMCPResource(server.config.id, resource.uri);
+      promptPreview = null;
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'Could not preview MCP resource.';
+    } finally { previewBusy = ''; }
+  }
+
+  async function previewPrompt(server: MCPServerView, prompt: MCPServerView['prompts'][number]) {
+    previewBusy = server.config.id + ':' + prompt.name;
+    error = '';
+    const args: Record<string, string> = {};
+    for (const argument of prompt.arguments ?? []) {
+      const value = promptArgs[promptArgKey(server.config.id, prompt.name, argument.name)];
+      if (value !== undefined) args[argument.name] = value;
+    }
+    try {
+      promptPreview = await getMCPServerPrompt(server.config.id, prompt.name, args);
+      resourcePreview = null;
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'Could not preview MCP prompt.';
+    } finally { previewBusy = ''; }
+  }
+
   function statusLabel(status: string) {
     return status.replaceAll('_', ' ');
   }
@@ -189,13 +230,13 @@
               {#if server.resources.length}
                 <h3>Resources · {server.resources.length}</h3>
                 {#each server.resources as resource}
-                  <div class="integration-capability"><strong>{resource.title || resource.name}</strong><small>{resource.uri}{resource.mimeType ? ' · ' + resource.mimeType : ''}</small><p>{resource.description || 'No description provided.'}</p></div>
+                  <div class="integration-capability"><strong>{resource.title || resource.name}</strong><small>{resource.uri}{resource.mimeType ? ' · ' + resource.mimeType : ''}</small><p>{resource.description || 'No description provided.'}</p><button class="subtle-button" disabled={previewBusy === server.config.id + ':' + resource.uri} onclick={() => void previewResource(server, resource)}>{previewBusy === server.config.id + ':' + resource.uri ? 'Reading…' : 'Preview text'}</button></div>
                 {/each}
               {/if}
               {#if server.prompts.length}
                 <h3>Prompts · {server.prompts.length}</h3>
                 {#each server.prompts as prompt}
-                  <div class="integration-capability"><strong>{prompt.title || prompt.name}</strong><small>{prompt.name}</small><p>{prompt.description || 'No description provided.'}</p>{#if prompt.arguments?.length}<p>Arguments: {prompt.arguments.map((arg) => arg.name + (arg.required ? ' (required)' : '')).join(', ')}</p>{/if}</div>
+                  <div class="integration-capability"><strong>{prompt.title || prompt.name}</strong><small>{prompt.name}</small><p>{prompt.description || 'No description provided.'}</p>{#each prompt.arguments ?? [] as arg}<label class="prompt-argument">{arg.name}{arg.required ? ' · required' : ''}<input value={promptArgs[promptArgKey(server.config.id, prompt.name, arg.name)] ?? ''} oninput={(event) => setPromptArg(server.config.id, prompt.name, arg.name, event.currentTarget.value)} maxlength="4096" /></label>{/each}<button class="subtle-button" disabled={previewBusy === server.config.id + ':' + prompt.name} onclick={() => void previewPrompt(server, prompt)}>{previewBusy === server.config.id + ':' + prompt.name ? 'Previewing…' : 'Preview prompt'}</button></div>
                 {/each}
               {/if}
             </details>
@@ -203,6 +244,15 @@
         </article>
       {/each}
     </div>
+  {/if}
+
+
+  {#if resourcePreview || promptPreview}
+    <section class="integration-preview">
+      <div class="integration-form-heading"><div><span class="panel-kicker">EXTERNAL CONTENT PREVIEW</span><h2>{resourcePreview ? resourcePreview.uri : promptPreview?.name}</h2></div><button class="icon-button" aria-label="Close preview" onclick={() => { resourcePreview = null; promptPreview = null; }}><X size={16} /></button></div>
+      <p>{resourcePreview?.trustNotice || promptPreview?.trustNotice}</p>
+      {#if resourcePreview}<pre>{resourcePreview.text}</pre>{:else if promptPreview}<pre>{JSON.stringify(promptPreview.content, null, 2)}</pre>{/if}
+    </section>
   {/if}
 
   <div class="integration-future-grid">
@@ -254,6 +304,12 @@
   .integration-capability p { margin:2px 0; }
   .integration-capability code { display:block; max-height:90px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:8px; border-radius:6px; background:var(--surface); color:var(--text-secondary); font-size:10px; }
   .integration-capability em { font-style:normal; color:var(--accent); }
+  .prompt-argument { display:grid; gap:4px; color:var(--text-muted); font-size:10px; }
+  .prompt-argument input { max-width:420px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--surface); color:var(--text-primary); padding:7px 8px; font:inherit; }
+  .integration-preview { display:grid; gap:10px; padding:16px; border:1px solid var(--border-subtle); border-radius:12px; background:var(--surface-raised); }
+  .integration-preview h2 { margin:4px 0 0; font-size:14px; overflow-wrap:anywhere; }
+  .integration-preview p { margin:0; color:var(--text-muted); font-size:11px; }
+  .integration-preview pre { max-height:360px; overflow:auto; margin:0; padding:12px; border-radius:8px; background:var(--surface); color:var(--text-secondary); white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; }
   .integration-future-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
   .integration-future-grid article { display:flex; gap:10px; align-items:flex-start; padding:14px; border:1px solid var(--border-subtle); border-radius:12px; color:var(--text-muted); }
   .integration-future-grid article :global(svg) { flex:0 0 auto; margin-top:2px; }

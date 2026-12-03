@@ -40,6 +40,8 @@ type session interface {
 	ListTools(context.Context, *mcp.ListToolsParams) (*mcp.ListToolsResult, error)
 	ListResources(context.Context, *mcp.ListResourcesParams) (*mcp.ListResourcesResult, error)
 	ListPrompts(context.Context, *mcp.ListPromptsParams) (*mcp.ListPromptsResult, error)
+	ReadResource(context.Context, *mcp.ReadResourceParams) (*mcp.ReadResourceResult, error)
+	GetPrompt(context.Context, *mcp.GetPromptParams) (*mcp.GetPromptResult, error)
 	CallTool(context.Context, *mcp.CallToolParams) (*mcp.CallToolResult, error)
 }
 
@@ -341,6 +343,62 @@ func (s *Service) publish(id string) {
 }
 
 
+
+func (s *Service) ReadMCPResource(serverID, uri string) (MCPResourcePreview, error) {
+	if strings.TrimSpace(uri)=="" || len(uri)>2048 { return MCPResourcePreview{},errors.New("a valid resource URI is required") }
+	if _,ok:=s.store.Get(serverID); !ok { return MCPResourcePreview{},errors.New("MCP server was not found") }
+	s.mu.Lock()
+	state:=s.runtimeLocked(serverID)
+	active:=state.session
+	allowed:=false
+	for _,item:=range state.resources { if item.URI==uri { allowed=true; break } }
+	s.mu.Unlock()
+	if active==nil || !s.sessionIsCurrent(serverID,active) { return MCPResourcePreview{},errors.New("connect the MCP server before reading a resource") }
+	if !allowed { return MCPResourcePreview{},errors.New("resource URI was not advertised by this MCP server") }
+	ctx,cancel:=context.WithTimeout(context.Background(),discoveryTimeout); defer cancel()
+	result,err:=active.ReadResource(ctx,&mcp.ReadResourceParams{URI:uri})
+	if err!=nil { return MCPResourcePreview{},fmt.Errorf("read MCP resource: %s",safeError(err)) }
+	if result==nil || len(result.Contents)==0 { return MCPResourcePreview{},errors.New("MCP server returned no resource content") }
+	var builder strings.Builder
+	mimeType:=""
+	for _,content:=range result.Contents {
+		if content==nil { continue }
+		if len(content.Blob)>0 { return MCPResourcePreview{},errors.New("binary MCP resource preview is not supported") }
+		if mimeType=="" { mimeType=truncate(content.MIMEType,120) }
+		if builder.Len()+len(content.Text)>256*1024 { return MCPResourcePreview{},errors.New("MCP resource preview exceeds the 256 KiB limit") }
+		builder.WriteString(content.Text)
+	}
+	if builder.Len()==0 { return MCPResourcePreview{},errors.New("MCP resource contains no previewable text") }
+	if !s.sessionIsCurrent(serverID,active) { return MCPResourcePreview{},errors.New("MCP server disconnected while reading the resource") }
+	return MCPResourcePreview{URI:uri,MIMEType:mimeType,Text:builder.String(),TrustNotice:"Untrusted content from an external MCP server. It has not been sent to an agent."},nil
+}
+
+func (s *Service) GetMCPServerPrompt(serverID, name string, arguments map[string]string) (MCPPromptPreview, error) {
+	if strings.TrimSpace(name)=="" || len(name)>128 { return MCPPromptPreview{},errors.New("a valid prompt name is required") }
+	if _,ok:=s.store.Get(serverID); !ok { return MCPPromptPreview{},errors.New("MCP server was not found") }
+	s.mu.Lock()
+	state:=s.runtimeLocked(serverID)
+	active:=state.session
+	var promptCopy MCPPromptInfo
+	foundPrompt:=false
+	for i:=range state.prompts { if state.prompts[i].Name==name { promptCopy=state.prompts[i]; promptCopy.Arguments=append([]MCPPromptArgument(nil),state.prompts[i].Arguments...); foundPrompt=true; break } }
+	s.mu.Unlock()
+	if active==nil || !s.sessionIsCurrent(serverID,active) { return MCPPromptPreview{},errors.New("connect the MCP server before previewing a prompt") }
+	if !foundPrompt { return MCPPromptPreview{},errors.New("prompt was not advertised by this MCP server") }
+	if len(arguments)>64 { return MCPPromptPreview{},errors.New("prompt accepts at most 64 arguments") }
+	allowed:=make(map[string]bool,len(promptCopy.Arguments))
+	for _,arg:=range promptCopy.Arguments { allowed[arg.Name]=true; if arg.Required { if _,ok:=arguments[arg.Name]; !ok { return MCPPromptPreview{},fmt.Errorf("required prompt argument %q is missing",arg.Name) } } }
+	for key,value:=range arguments { if !allowed[key] { return MCPPromptPreview{},fmt.Errorf("unknown prompt argument %q",key) }; if len(value)>4096 { return MCPPromptPreview{},errors.New("prompt argument exceeds 4096 bytes") } }
+	ctx,cancel:=context.WithTimeout(context.Background(),discoveryTimeout); defer cancel()
+	result,err:=active.GetPrompt(ctx,&mcp.GetPromptParams{Name:name,Arguments:arguments})
+	if err!=nil { return MCPPromptPreview{},fmt.Errorf("get MCP prompt: %s",safeError(err)) }
+	if result==nil { return MCPPromptPreview{},errors.New("MCP server returned no prompt content") }
+	encoded,err:=json.Marshal(result)
+	if err!=nil || len(encoded)>64*1024 { return MCPPromptPreview{},errors.New("MCP prompt preview is invalid or exceeds 64 KiB") }
+	if !s.sessionIsCurrent(serverID,active) { return MCPPromptPreview{},errors.New("MCP server disconnected while previewing the prompt") }
+	return MCPPromptPreview{Name:name,Description:truncate(result.Description,2048),Content:encoded,TrustNotice:"Untrusted prompt content from an external MCP server. It has not been inserted into Chat or Agent context."},nil
+}
+
 func (s *Service) syncDynamicTools(serverID string, active session, tools []MCPToolInfo) []MCPToolInfo {
 	s.mu.Lock()
 	state:=s.runtimeLocked(serverID)
@@ -421,7 +479,7 @@ func compileJSONSchemaValidator(raw json.RawMessage) (func(json.RawMessage) erro
 	resolved,err:=schema.Resolve(nil)
 	if err!=nil { return nil,fmt.Errorf("MCP tool schema could not be safely resolved: %w",err) }
 	return func(input json.RawMessage) error {
-		decoder:=json.NewDecoder(bytes.NewReader(input)); decoder.UseNumber()
+		decoder:=json.NewDecoder(bytes.NewReader(input))
 		var value any
 		if err:=decoder.Decode(&value); err!=nil { return errors.New("tool input must be valid JSON") }
 		var trailing any

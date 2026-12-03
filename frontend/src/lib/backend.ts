@@ -1342,3 +1342,25 @@ export async function disconnectMCPServer(id: string): Promise<void> {
 export async function refreshMCPServer(id: string): Promise<MCPServerView> {
   return await Call.ByName(`${integrationService}.RefreshMCPServer`, id) as MCPServerView;
 }
+
+export type MCPResourcePreview = {
+  uri: string;
+  mimeType?: string;
+  text: string;
+  trustNotice: string;
+};
+
+export type MCPPromptPreview = {
+  name: string;
+  description?: string;
+  content: unknown;
+  trustNotice: string;
+};
+
+export async function readMCPResource(serverId: string, uri: string): Promise<MCPResourcePreview> {
+  return await Call.ByName(`${integrationService}.ReadMCPResource`, serverId, uri) as MCPResourcePreview;
+}
+
+export async function getMCPServerPrompt(serverId: string, name: string, argumentsMap: Record<string, string>): Promise<MCPPromptPreview> {
+  return await Call.ByName(`${integrationService}.GetMCPServerPrompt`, serverId, name, argumentsMap) as MCPPromptPreview;
+}

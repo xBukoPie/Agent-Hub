@@ -112,3 +112,17 @@ type MCPServerView struct {
 	Resources []MCPResourceInfo `json:"resources"`
 	Prompts []MCPPromptInfo `json:"prompts"`
 }
+
+type MCPResourcePreview struct {
+	URI string `json:"uri"`
+	MIMEType string `json:"mimeType,omitempty"`
+	Text string `json:"text"`
+	TrustNotice string `json:"trustNotice"`
+}
+
+type MCPPromptPreview struct {
+	Name string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Content json.RawMessage `json:"content"`
+	TrustNotice string `json:"trustNotice"`
+}

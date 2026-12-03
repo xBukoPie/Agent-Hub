@@ -28,6 +28,8 @@ type fakeSession struct {
 	calls int
 	blockCalls bool
 	callStarted chan struct{}
+	resourceResult *mcp.ReadResourceResult
+	promptResult *mcp.GetPromptResult
 	callMu sync.Mutex
 }
 
@@ -37,6 +39,8 @@ func (f *fakeSession) InitializeResult() *mcp.InitializeResult { return f.info }
 func (f *fakeSession) ListTools(context.Context,*mcp.ListToolsParams)(*mcp.ListToolsResult,error){ return &mcp.ListToolsResult{Tools:f.tools},nil }
 func (f *fakeSession) ListResources(context.Context,*mcp.ListResourcesParams)(*mcp.ListResourcesResult,error){ return &mcp.ListResourcesResult{Resources:f.resources},nil }
 func (f *fakeSession) ListPrompts(context.Context,*mcp.ListPromptsParams)(*mcp.ListPromptsResult,error){ return &mcp.ListPromptsResult{Prompts:f.prompts},nil }
+func (f *fakeSession) ReadResource(context.Context,*mcp.ReadResourceParams)(*mcp.ReadResourceResult,error){ return f.resourceResult,nil }
+func (f *fakeSession) GetPrompt(context.Context,*mcp.GetPromptParams)(*mcp.GetPromptResult,error){ return f.promptResult,nil }
 func (f *fakeSession) CallTool(ctx context.Context,_ *mcp.CallToolParams)(*mcp.CallToolResult,error){
 	f.callMu.Lock(); f.calls++; started:=f.callStarted; block:=f.blockCalls; f.callMu.Unlock()
 	if started!=nil { select { case <-started: default: close(started) } }
@@ -48,7 +52,7 @@ type fakeConnector struct { value session; err error }
 func (f fakeConnector) Connect(context.Context,MCPServerConfig)(session,error){ return f.value,f.err }
 
 func testConfig() MCPServerConfig {
-	return MCPServerConfig{ID:"0123456789abcdef0123456789abcdef",Name:"Test server",Command:"node",Args:[]string{"server.js"},Enabled:true}
+	return MCPServerConfig{Name:"Test server",Command:"node",Args:[]string{"server.js"},Enabled:true}
 }
 
 func TestStorePersistsValidatedDefinitionsWithoutLaunching(t *testing.T) {
@@ -63,11 +67,11 @@ func TestStorePersistsValidatedDefinitionsWithoutLaunching(t *testing.T) {
 }
 
 func TestConfigRejectsInvalidArgumentsAndWorkingDirectory(t *testing.T) {
-	item:=testConfig(); item.Args=[]string{"ok\x00bad"}
+	item:=testConfig(); item.ID="0123456789abcdef0123456789abcdef"; item.Args=[]string{"ok\x00bad"}
 	if err:=item.Validate(); err==nil { t.Fatal("NUL argument must be rejected") }
-	item=testConfig(); item.WorkingDirectory="relative/path"
+	item=testConfig(); item.ID="0123456789abcdef0123456789abcdef"; item.WorkingDirectory="relative/path"
 	if err:=item.Validate(); err==nil { t.Fatal("relative working directory must be rejected") }
-	item=testConfig(); item.Args=make([]string,maxArgumentCount+1)
+	item=testConfig(); item.ID="0123456789abcdef0123456789abcdef"; item.Args=make([]string,maxArgumentCount+1)
 	if err:=item.Validate(); err==nil { t.Fatal("too many arguments must be rejected") }
 }
 
@@ -197,4 +201,27 @@ func TestCompileJSONSchemaValidatorEnforcesRemoteSchema(t *testing.T) {
 func TestCompileJSONSchemaValidatorRejectsExternalReferences(t *testing.T) {
 	_,err:=compileJSONSchemaValidator(json.RawMessage(`{"type":"object","$ref":"https://example.invalid/schema.json"}`))
 	if err==nil { t.Fatal("external JSON Schema references must not be fetched or accepted") }
+}
+
+func TestResourceAndPromptPreviewsRequireExplicitSelection(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"integrations.json")); if err!=nil { t.Fatal(err) }
+	config,err:=store.Save(testConfig()); if err!=nil { t.Fatal(err) }
+	fake:=&fakeSession{
+		wait:make(chan struct{}),
+		info:&mcp.InitializeResult{ProtocolVersion:"2026-07-28",Capabilities:&mcp.ServerCapabilities{Resources:&mcp.ResourceCapabilities{},Prompts:&mcp.PromptCapabilities{}}},
+		resources:[]*mcp.Resource{{URI:"notes://readme",Name:"Readme",MIMEType:"text/plain"}},
+		prompts:[]*mcp.Prompt{{Name:"summarize",Description:"A sample prompt.",Arguments:[]*mcp.PromptArgument{{Name:"topic",Required:true}}}},
+		resourceResult:&mcp.ReadResourceResult{Contents:[]*mcp.ResourceContents{{URI:"notes://readme",MIMEType:"text/plain",Text:"External note content."}}},
+		promptResult:&mcp.GetPromptResult{Description:"Preview only",Messages:[]*mcp.PromptMessage{{Role:"user",Content:&mcp.TextContent{Text:"Summarize the selected topic."}}}},
+	}
+	service:=NewService(store); service.connector=fakeConnector{value:fake}
+	if _,err:=service.ConnectMCPServer(config.ID); err!=nil { t.Fatal(err) }
+	resource,err:=service.ReadMCPResource(config.ID,"notes://readme")
+	if err!=nil || resource.Text!="External note content." || !strings.Contains(resource.TrustNotice,"Untrusted") { t.Fatalf("unexpected resource preview: %#v err=%v",resource,err) }
+	if _,err:=service.ReadMCPResource(config.ID,"notes://not-advertised"); err==nil { t.Fatal("unadvertised resource URI must be rejected") }
+	if _,err:=service.GetMCPServerPrompt(config.ID,"summarize",nil); err==nil { t.Fatal("required prompt argument must be enforced") }
+	prompt,err:=service.GetMCPServerPrompt(config.ID,"summarize",map[string]string{"topic":"project notes"})
+	if err!=nil || prompt.Name!="summarize" || !strings.Contains(prompt.TrustNotice,"not been inserted") { t.Fatalf("unexpected prompt preview: %#v err=%v",prompt,err) }
+	if _,err:=service.GetMCPServerPrompt(config.ID,"summarize",map[string]string{"unknown":"value"}); err==nil { t.Fatal("unknown prompt arguments must be rejected") }
+	if err:=service.DisconnectMCPServer(config.ID); err!=nil { t.Fatal(err) }
 }
