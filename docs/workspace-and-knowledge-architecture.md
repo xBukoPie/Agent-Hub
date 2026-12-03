@@ -1,0 +1,197 @@
+# Workspace and Knowledge Architecture
+
+## Status
+
+- **Roadmap:** Phase 6 foundation, enabling Phase 3 Projects and the remaining Phase 6 Knowledge implementation.
+- **Decision status:** Initial architecture baseline approved for implementation planning.
+- **Platform:** Windows-first, local-first, modular monolith.
+- **Scope:** Architecture and contracts only. This document does not claim Projects, Vaults, indexing, or retrieval are implemented.
+
+## Goals
+
+1. Turn Projects from a sample-data screen into persistent, useful workspaces.
+2. Support existing Markdown folders, including Obsidian-compatible vaults, without requiring migration or a proprietary file format.
+3. Allow one Vault to be referenced by multiple Projects.
+4. Let each Project select exactly which Vault folders or notes it may use.
+5. Keep source files user-owned and readable by ordinary file tools.
+6. Keep indexing metadata local and separate from source content.
+7. Make knowledge available to AI only through explicit, policy-checked retrieval; never silently load an entire Vault into every conversation.
+8. Preserve low resource use and avoid mandatory cloud services.
+
+## Non-goals for the foundation
+
+- Cloud synchronization or remote vault hosting.
+- Automatic background indexing or inference.
+- A proprietary note editor or replacement for Obsidian.
+- A vector database dependency before retrieval quality and resource needs are measured.
+- Automatic access to every Vault from every Project, Agent, or Swarm task.
+- Shared writable project workspaces between agents.
+- Treating arbitrary files as trusted instructions.
+
+## Core concepts
+
+### Project
+
+A Project is a persistent organizational and context boundary. It owns its metadata and associations, not copies of every file or note it references.
+
+A Project may associate:
+- conversations;
+- local media asset references;
+- one or more Vaults, each with explicit allowed path scopes;
+- later, task and Swarm run references.
+
+A Project must remain useful without a Vault. Vault access is optional.
+
+### Vault
+
+A Vault is a user-selected directory on the local filesystem. Markdown files remain the source of truth. The application records a stable internal Vault ID and a canonical local root path, but does not take ownership of the directory.
+
+A Vault can be referenced by multiple Projects. Removing a Project's association must not remove the Vault or its files. Removing a Vault registration must not delete its directory or notes.
+
+The initial supported source format is Markdown. Other formats can be added through explicit parsers in later increments.
+
+### Project-to-Vault access
+
+The relationship is many-to-many:
+- one Project can reference multiple Vaults;
+- one Vault can be referenced by multiple Projects;
+- each Project/Vault association carries one or more explicit relative-path scopes.
+
+A scope can identify a folder or a single note. The effective accessible set is the union of explicitly selected scopes for that Project/Vault association. An empty scope set grants no note access; it must not mean “entire Vault”.
+
+Path scopes are stored relative to the Vault root, normalized to a platform-independent representation, and validated against traversal and absolute-path input. Filesystem resolution must also defend against symlinks, Windows junctions, and reparse points escaping the registered root. A lexical prefix check alone is insufficient.
+
+The first implementation should be read-only for AI retrieval. Editing source notes through the application is a separate feature and must not be implied by retrieval access.
+
+## Persistence boundaries
+
+Use local SQLite for structured application data, consistent with existing conversation and task-history stores.
+
+The initial implementation may use separate databases for Projects and Knowledge metadata, or a single database if a clear migration and ownership boundary is maintained. The choice must be finalized during the storage implementation after inspecting existing database lifecycle patterns. Do not add a new database engine.
+
+### Project records
+
+A Project record should contain:
+- generated stable ID;
+- name;
+- optional description;
+- created and updated timestamps;
+- optional archived timestamp or explicit archive state.
+
+Project associations should be stored in normalized tables rather than embedding large mutable collections in JSON:
+- Project ↔ conversation association;
+- Project ↔ media asset association;
+- Project ↔ Vault association;
+- Project/Vault ↔ allowed relative-path scopes.
+
+Deletion behavior must be explicit. Archiving is the safe default for routine removal. Permanent deletion requires confirmation and must not delete conversations, media bytes, Vault folders, or notes that are independently stored.
+
+### Vault records
+
+A Vault registration should contain:
+- generated stable ID;
+- display name;
+- canonical root path;
+- created and last-verified timestamps;
+- availability state (available, missing, inaccessible, or needs revalidation).
+
+Vault metadata must not store credentials. No cloud provider is required.
+
+### Knowledge index records
+
+The index is derived data and can be rebuilt from the source Vault. It should record, at minimum:
+- Vault ID and normalized relative path;
+- content fingerprint/hash;
+- file size and modification time;
+- parser/index schema version;
+- extraction/index status and last indexed time;
+- chunk or section boundaries and source-location metadata.
+
+The index must never become the authoritative copy of a note. Index corruption or deletion must not damage source files.
+
+## Indexing and retrieval behavior
+
+1. Index only a Vault explicitly registered by the user.
+2. Start with explicit user-triggered indexing and refresh. Do not run background indexing by default.
+3. Ignore unsupported formats and report them clearly rather than silently treating them as indexed.
+4. Detect changed, added, and removed files using metadata plus content fingerprints where needed.
+5. Apply Project/Vault path scopes before returning search or retrieval results.
+6. Recheck the current scope at retrieval time; cached index entries do not confer permission.
+7. Return source references with each result: Vault identity, relative path, and a useful heading/line or section location where available.
+8. Label retrieved note content as untrusted reference data. It cannot modify system policy, tool grants, approval state, or execution permissions.
+9. Do not send note content to a provider until the user starts an AI operation that requires it and normal provider consent, pricing, usage, and execution policies allow the request.
+10. Never send an entire Vault by default. Retrieval returns only bounded, relevant excerpts.
+
+Initial retrieval can use SQLite-backed full-text search or a similarly lightweight local index. Semantic/vector retrieval is deferred until measured need justifies its memory, storage, and dependency cost. The retrieval interface should allow a later strategy to be added without changing Project/Vault permission semantics.
+
+## Filesystem safety and privacy
+
+- Treat all Vault content and metadata as untrusted.
+- Never execute scripts, macros, embedded commands, or external links from notes.
+- Do not follow a resolved path outside the registered Vault root.
+- Do not modify, rename, or delete source notes during indexing.
+- Do not silently import or copy a Vault into application storage.
+- Keep the index and application metadata in the user's application-data directory with restrictive permissions, following existing local database patterns.
+- Avoid logging note bodies, full retrieved excerpts, or sensitive file contents.
+- Missing or inaccessible Vaults must fail closed: no stale cached content may be returned as if current access were verified.
+- Project deletion, Vault unregistration, and index cleanup must be separate operations with explicit semantics.
+
+## Integration contracts
+
+### Chat
+
+Chat may optionally be associated with a Project. Project context does not automatically inject all files or notes. Any future knowledge retrieval must be an explicit bounded operation and preserve source references.
+
+### Agents and Swarm
+
+Project context may later be supplied to an agent task, but this does not grant tool permissions or broader filesystem access. Knowledge excerpts remain untrusted input. Existing per-agent grants, provider consent, usage accounting, task limits, and Swarm context-sharing rules remain authoritative.
+
+### Integrations
+
+MCP and CLI integrations are outside this foundation. They must not inherit Vault access merely because an agent or Project references a Vault. Any future file-access tool requires its own explicit authorization and backend enforcement.
+
+## Proposed implementation sequence
+
+### Foundation (this milestone)
+1. Add this architecture contract and keep README scope statements accurate.
+2. Define stable Project, Vault, association, and path-scope types.
+3. Define repository/service interfaces and error semantics.
+4. Choose SQLite ownership/migration strategy after reviewing existing stores.
+5. Add tests for path normalization, scope evaluation, and root-escape prevention before filesystem reads are exposed.
+
+### Phase 3 — Projects
+1. Implement persistent Project CRUD and archive behavior.
+2. Replace hardcoded sample projects with backend data and honest empty/loading/error states.
+3. Associate conversations and media asset references without moving or duplicating their underlying records.
+4. Add Project selection and conversation association.
+5. Add Project-to-Vault association controls only when the Vault registry exists.
+6. Keep task/Swarm associations as references; do not broaden execution permissions.
+
+### Phase 6 — Knowledge
+1. Implement Vault registration, discovery, validation, and safe unregistration.
+2. Browse Markdown files without modifying them.
+3. Implement note reading and editing as a separately permissioned feature; retrieval remains read-only initially.
+4. Implement explicit indexing and incremental refresh.
+5. Implement scoped local search and bounded retrieval with source citations.
+6. Integrate retrieval with Chat/Agents only through explicit user-authorized operations and existing policy checks.
+
+### Phase 3 — completion
+1. Connect the Knowledge workspace to real Vault registry, browsing, and status.
+2. Connect Projects to scoped Vault references.
+3. Remove all placeholder actions and sample-only states.
+4. Verify project, conversation, media, and Vault lifecycle behavior.
+5. Update README and workspace documentation to describe only tested capabilities.
+
+## Acceptance criteria
+
+The architecture foundation is ready for implementation when:
+- a Vault can be shared by multiple Projects without copying its files;
+- each Project has an explicit, independently enforced allowlist of Vault paths;
+- an empty allowlist grants no access;
+- a Project can exist without any Vault;
+- removing an association never deletes the Vault or source notes;
+- indexing is derived, local, rebuildable, and does not mutate source files;
+- retrieval rechecks scopes and returns source locations;
+- note content is treated as untrusted and cannot grant tools or permissions;
+- all file access remains within the registered Vault root, including on Windows with symlinks/junctions;
+- no cloud sync, background inference, or automatic whole-Vault prompt injection is introduced.
