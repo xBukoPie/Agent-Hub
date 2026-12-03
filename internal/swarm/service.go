@@ -435,6 +435,33 @@ func (s *Service) ListSwarmRuns(limit int) ([]Run, error) {
 	return s.runs.List(limit)
 }
 
+func (s *Service) DeleteSwarmRun(runID string) error {
+	if s == nil || s.runs == nil { return errors.New("swarm run storage is unavailable") }
+	runID = strings.TrimSpace(runID)
+	if runID == "" { return errors.New("swarm run ID is required") }
+	s.mu.Lock()
+	active := s.running[runID]
+	s.mu.Unlock()
+	if active { return errors.New("cannot delete a swarm run while its coordinator is active") }
+	return s.runs.Delete(runID)
+}
+
+func (s *Service) GetRunRetentionSettings() (RunRetentionSettings, error) {
+	if s == nil || s.runs == nil { return RunRetentionSettings{}, errors.New("swarm run storage is unavailable") }
+	return s.runs.GetRetentionSettings()
+}
+
+func (s *Service) UpdateRunRetentionSettings(settings RunRetentionSettings) (RunRetentionSettings, error) {
+	if s == nil || s.runs == nil { return RunRetentionSettings{}, errors.New("swarm run storage is unavailable") }
+	if err := s.runs.UpdateRetentionSettings(settings); err != nil { return RunRetentionSettings{}, err }
+	return settings, nil
+}
+
+func (s *Service) GetRunHistoryInfo() (RunHistoryInfo, error) {
+	if s == nil || s.runs == nil { return RunHistoryInfo{}, errors.New("swarm run storage is unavailable") }
+	return s.runs.HistoryInfo()
+}
+
 func (s *Service) launch(runID string, approveProvider bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
