@@ -9,3 +9,5 @@ bin/
 !.env.example
 .DS_Store
 !frontend/dist/.gitkeep
+build/windows/nsis/wails_tools.nsh
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe

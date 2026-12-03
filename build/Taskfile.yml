@@ -1,0 +1,33 @@
+version: '3'
+
+tasks:
+  check:metadata:
+    summary: Checks that application and package metadata stay in sync
+    cmds:
+      - node scripts/check-package-metadata.mjs
+
+  build:frontend:
+    summary: Installs frontend dependencies, checks the frontend, and builds it
+    deps:
+      - task: check:metadata
+    dir: frontend
+    cmds:
+      - npm ci
+      - npm run check
+      - npm run {{.BUILD_COMMAND}}
+    vars:
+      BUILD_COMMAND: '{{if eq .DEV "true"}}build:dev{{else}}build{{end}}'
+      DEV: '{{.DEV | default "false"}}'
+
+  dev:frontend:
+    summary: Runs the Vite development server
+    dir: frontend
+    cmds:
+      - npm ci
+      - npm run dev -- --port {{.VITE_PORT}} --strictPort
+
+  update:build-assets:
+    summary: Generates Wails platform metadata and NSIS helper files
+    dir: build
+    cmds:
+      - wails3 update build-assets -name "{{.APP_NAME}}" -binaryname "{{.APP_NAME}}" -config config.yml -dir .

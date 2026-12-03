@@ -1,0 +1,38 @@
+# Wails 3 build configuration for Agent Hub.
+version: '3'
+
+info:
+  companyName: "xBukoPie"
+  productName: "Agent Hub"
+  productIdentifier: "io.github.xbukopie.agenthub"
+  description: "A unified workspace for AI models, agents, and tools."
+  copyright: "Copyright (c) 2026 xBukoPie"
+  comments: "Windows-first desktop workspace."
+  version: "0.1.0"
+
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir:
+      - .git
+      - node_modules
+      - frontend
+      - bin
+    file:
+      - .DS_Store
+      - .gitignore
+      - .gitkeep
+    watched_extension:
+      - "*.go"
+      - "*.js"
+      - "*.ts"
+    git_ignore: true
+  executes:
+    - cmd: wails3 build DEV=true
+      type: blocking
+    - cmd: wails3 task common:dev:frontend
+      type: background
+    - cmd: wails3 task run
+      type: primary

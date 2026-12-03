@@ -1,0 +1,28 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds Agent Hub for Windows x64
+    deps:
+      - task: common:build:frontend
+        vars:
+          DEV: '{{.DEV | default "false"}}'
+      - task: common:update:build-assets
+    cmds:
+      - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.ROOT_DIR}}\\{{.BIN_DIR}}' | Out-Null"
+      - go build {{.BUILD_FLAGS}} -o "{{.ROOT_DIR}}\\{{.BIN_DIR}}\\{{.APP_NAME}}.exe" .
+    vars:
+      DEV: '{{.DEV | default "false"}}'
+      BUILD_FLAGS: '{{if eq .DEV "true"}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui"{{end}}'
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: 0
+
+  run:
+    summary: Runs the Windows executable
+    cmds:
+      - '"{{.ROOT_DIR}}\\{{.BIN_DIR}}\\{{.APP_NAME}}.exe"'
