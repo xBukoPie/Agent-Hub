@@ -99,3 +99,18 @@ func TestUnregisterLeavesVaultDirectoryUntouched(t *testing.T) {
 	if err != nil { t.Fatalf("unregister removed the source note: %v", err) }
 	if string(got) != string(original) { t.Fatalf("source note changed: %q", got) }
 }
+
+func TestDistinctCaseSensitiveDirectoriesRemainDistinctOnNonWindows(t *testing.T) {
+	if runtime.GOOS == "windows" { t.Skip("Windows directory paths are case-insensitive") }
+	parent := t.TempDir()
+	upper := filepath.Join(parent, "Notes")
+	lower := filepath.Join(parent, "notes")
+	if err := os.Mkdir(upper, 0o700); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(lower, 0o700); err != nil { t.Fatal(err) }
+
+	store, err := Open(filepath.Join(t.TempDir(), "vaults.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	if _, err := store.Register("Upper", upper); err != nil { t.Fatal(err) }
+	if _, err := store.Register("Lower", lower); err != nil { t.Fatalf("case-distinct directory should remain registrable: %v", err) }
+}
