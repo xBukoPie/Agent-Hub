@@ -452,11 +452,6 @@ func (s *Service) DeleteSwarmRun(runID string) error {
 	return s.runs.Delete(runID)
 }
 
-func (s *Service) GetRunRetentionSettings() (RunRetentionSettings, error) {
-	if s == nil || s.runs == nil { return RunRetentionSettings{}, errors.New("swarm run storage is unavailable") }
-	return s.runs.GetRetentionSettings()
-}
-
 func (s *Service) UpdateRunRetentionSettings(settings RunRetentionSettings) (RunRetentionSettings, error) {
 	if s == nil || s.runs == nil { return RunRetentionSettings{}, errors.New("swarm run storage is unavailable") }
 	if err := s.runs.UpdateRetentionSettings(settings); err != nil { return RunRetentionSettings{}, err }
