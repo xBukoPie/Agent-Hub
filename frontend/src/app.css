@@ -1821,3 +1821,12 @@ html, body, #app {
   .project-detail-actions { justify-content:stretch; }
   .project-detail-actions > button { flex:1; justify-content:center; }
 }
+
+
+/* Explicit, per-operation Project Knowledge controls. */
+.knowledge-context-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 10px;border:1px solid var(--line,#303b35);border-radius:8px;background:#111916}
+.knowledge-context-controls label{display:flex;align-items:center;gap:7px;color:var(--muted,#9aa79d);font-size:10px}
+.knowledge-context-controls input[type=checkbox],.agent-task-auto input[type=checkbox]{accent-color:#a6c98c}
+.knowledge-context-controls select,.knowledge-context-controls input:not([type=checkbox]){min-width:150px;max-width:220px;padding:7px 9px;border:1px solid #344239;border-radius:6px;background:#0d1411;color:#e2ebe3;font:inherit;font-size:10px}
+.knowledge-context-controls small,.knowledge-context-note{flex-basis:100%;color:#89968d;font-size:9px;line-height:1.5}
+.knowledge-context-note{margin-top:-5px}
