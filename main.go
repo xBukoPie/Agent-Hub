@@ -249,6 +249,7 @@ func main() {
 		}
 	})
 	chatService.SetMediaAssetStore(mediaAssetStore)
+	chatService.SetKnowledgeSearcher(knowledgeService)
 
 	app = application.New(application.Options{
 		Name:        "Agent Hub",
