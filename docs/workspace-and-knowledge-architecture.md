@@ -207,7 +207,7 @@ MCP and CLI integrations are outside this foundation. They must not inherit Vaul
 5. [x] Add persistent Project selection to Chat and associate newly created conversations.
 6. [x] Implement backend Project-to-Vault associations and per-association path scopes.
 7. [x] Add Project-to-Vault association controls in the Knowledge workspace and Project details navigation (user-tested).
-8. [ ] Keep task/Swarm associations as references; do not broaden execution permissions.
+8. [x] Add Project details controls for Agent Task and Swarm Run history references; keep them organizational only and do not broaden execution permissions.
 9. [x] Clean Project references on conversation/media deletion and reconcile dangling references at startup.
 
 ### Phase 6 — Knowledge
@@ -247,4 +247,4 @@ The architecture foundation is ready for implementation when:
 - Archived Projects reject additions and removals. Permanently deleting an archived Project cascades only its association rows; it does not delete task or run history.
 - A Swarm Run link is independent of its child Agent Task links. Linking a parent run does not automatically associate its child tasks.
 - These links are organizational metadata only. They do not activate Project context, retrieve Knowledge, grant Vault access, or transfer tool/credential permissions.
-- Backend APIs and persistence are implemented in this checkpoint. Project details UI controls and task/run-side navigation remain pending.
+- Backend APIs, persistence, and Project details controls for linking/unlinking Agent Task and Swarm Run history are implemented. These links are organizational only and do not grant Knowledge, Vault, tool, credential, or execution permissions. Task/run-side navigation remains pending.
