@@ -25,24 +25,24 @@ const (
 )
 
 type IndexStatus struct {
-	IndexedFiles int \`json:"indexedFiles"\`
-	IndexedBytes int64 \`json:"indexedBytes"\`
-	LastRefreshedAt *time.Time \`json:"lastRefreshedAt,omitempty"\`
-	LastAdded int \`json:"lastAdded"\`
-	LastUpdated int \`json:"lastUpdated"\`
-	LastUnchanged int \`json:"lastUnchanged"\`
-	LastRemoved int \`json:"lastRemoved"\`
-	SchemaVersion int \`json:"schemaVersion"\`
+	IndexedFiles int `json:"indexedFiles"`
+	IndexedBytes int64 `json:"indexedBytes"`
+	LastRefreshedAt *time.Time `json:"lastRefreshedAt,omitempty"`
+	LastAdded int `json:"lastAdded"`
+	LastUpdated int `json:"lastUpdated"`
+	LastUnchanged int `json:"lastUnchanged"`
+	LastRemoved int `json:"lastRemoved"`
+	SchemaVersion int `json:"schemaVersion"`
 }
 
 type IndexResult struct {
-	IndexedFiles int \`json:"indexedFiles"\`
-	IndexedBytes int64 \`json:"indexedBytes"\`
-	Added int \`json:"added"\`
-	Updated int \`json:"updated"\`
-	Unchanged int \`json:"unchanged"\`
-	Removed int \`json:"removed"\`
-	RefreshedAt time.Time \`json:"refreshedAt"\`
+	IndexedFiles int `json:"indexedFiles"`
+	IndexedBytes int64 `json:"indexedBytes"`
+	Added int `json:"added"`
+	Updated int `json:"updated"`
+	Unchanged int `json:"unchanged"`
+	Removed int `json:"removed"`
+	RefreshedAt time.Time `json:"refreshedAt"`
 }
 
 type indexRecord struct {
