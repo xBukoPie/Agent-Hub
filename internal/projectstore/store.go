@@ -58,6 +58,11 @@ func Open(path string) (*Store, error) {
 			created_at TEXT NOT NULL, PRIMARY KEY(project_id, conversation_id),
 			FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
 		)`,
+		`CREATE TABLE IF NOT EXISTS conversation_project_contexts (
+			conversation_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+		)`,
 		`CREATE TABLE IF NOT EXISTS project_media_assets (
 			project_id TEXT NOT NULL, media_asset_id TEXT NOT NULL,
 			created_at TEXT NOT NULL, PRIMARY KEY(project_id, media_asset_id),
@@ -139,18 +144,25 @@ func (s *Store) Restore(id string) (Project, error) {
 func (s *Store) setArchived(id string, archived bool) (Project, error) {
 	id = strings.TrimSpace(id)
 	if id == "" { return Project{}, ErrNotFound }
-	var result sql.Result
-	var err error
+	tx, err := s.db.Begin()
+	if err != nil { return Project{}, err }
+	defer tx.Rollback()
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	var result sql.Result
 	if archived {
-		result, err = s.db.Exec(`UPDATE projects SET archived_at=COALESCE(archived_at,?), updated_at=? WHERE id=?`, stamp, stamp, id)
+		result, err = tx.Exec(`UPDATE projects SET archived_at=COALESCE(archived_at,?), updated_at=? WHERE id=?`, stamp, stamp, id)
+		if err == nil {
+			// Archived Projects are no longer eligible as active Chat context.
+			_, err = tx.Exec("DELETE FROM conversation_project_contexts WHERE project_id=?", id)
+		}
 	} else {
-		result, err = s.db.Exec(`UPDATE projects SET archived_at=NULL, updated_at=? WHERE id=?`, stamp, id)
+		result, err = tx.Exec(`UPDATE projects SET archived_at=NULL, updated_at=? WHERE id=?`, stamp, id)
 	}
 	if err != nil { return Project{}, fmt.Errorf("change project archive state: %w", err) }
 	count, err := result.RowsAffected()
 	if err != nil { return Project{}, err }
 	if count == 0 { return Project{}, ErrNotFound }
+	if err := tx.Commit(); err != nil { return Project{}, err }
 	return s.Get(id)
 }
 
@@ -175,8 +187,56 @@ func (s *Store) AddConversation(projectID, conversationID string) error {
 	return s.addAssociation("project_conversations", "conversation_id", projectID, conversationID)
 }
 
+// SetConversationProjectContext stores one active Project context per conversation.
+// Conversation membership remains many-to-many; changing context does not unlink older associations.
+func (s *Store) SetConversationProjectContext(projectID, conversationID string) error {
+	projectID, conversationID = strings.TrimSpace(projectID), strings.TrimSpace(conversationID)
+	if conversationID == "" { return errors.New("conversation ID is required") }
+	tx, err := s.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	if projectID == "" {
+		if _, err := tx.Exec("DELETE FROM conversation_project_contexts WHERE conversation_id=?", conversationID); err != nil { return err }
+		return tx.Commit()
+	}
+	var archived sql.NullString
+	if err := tx.QueryRow("SELECT archived_at FROM projects WHERE id=?", projectID).Scan(&archived); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil { return err }
+	if archived.Valid { return errors.New("restore the project before selecting it as Chat context") }
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := tx.Exec(`INSERT INTO project_conversations(project_id,conversation_id,created_at) VALUES(?,?,?) ON CONFLICT(project_id,conversation_id) DO NOTHING`, projectID, conversationID, stamp); err != nil {
+		return fmt.Errorf("associate conversation with Project: %w", err)
+	}
+	if _, err := tx.Exec(`INSERT INTO conversation_project_contexts(conversation_id,project_id,updated_at) VALUES(?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET project_id=excluded.project_id,updated_at=excluded.updated_at`, conversationID, projectID, stamp); err != nil {
+		return fmt.Errorf("save conversation Project context: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ConversationProjectContext(conversationID string) (string, error) {
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" { return "", errors.New("conversation ID is required") }
+	var projectID string
+	err := s.db.QueryRow("SELECT project_id FROM conversation_project_contexts WHERE conversation_id=?", conversationID).Scan(&projectID)
+	if errors.Is(err, sql.ErrNoRows) { return "", nil }
+	if err != nil { return "", fmt.Errorf("load conversation Project context: %w", err) }
+	return projectID, nil
+}
+
 func (s *Store) RemoveConversation(projectID, conversationID string) error {
-	return s.removeAssociation("project_conversations", "conversation_id", projectID, conversationID)
+	projectID, conversationID = strings.TrimSpace(projectID), strings.TrimSpace(conversationID)
+	if projectID == "" || conversationID == "" { return errors.New("project and conversation IDs are required") }
+	if _, err := s.Get(projectID); err != nil { return err }
+	var archived int
+	if err := s.db.QueryRow("SELECT CASE WHEN archived_at IS NULL THEN 0 ELSE 1 END FROM projects WHERE id=?", projectID).Scan(&archived); err != nil { return err }
+	if archived != 0 { return errors.New("restore the project before changing its associations") }
+	tx, err := s.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM conversation_project_contexts WHERE conversation_id=? AND project_id=?", conversationID, projectID); err != nil { return err }
+	if _, err := tx.Exec("DELETE FROM project_conversations WHERE project_id=? AND conversation_id=?", projectID, conversationID); err != nil { return err }
+	return tx.Commit()
 }
 
 func (s *Store) AddMediaAsset(projectID, assetID string) error {
