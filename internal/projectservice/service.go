@@ -54,10 +54,18 @@ func (s *Service) UpdateProject(id, name, description string) (projectstore.Proj
 }
 
 func (s *Service) ArchiveProject(id string) (projectstore.Project, error) {
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
+	}
 	return s.store.Archive(id)
 }
 
 func (s *Service) RestoreProject(id string) (projectstore.Project, error) {
+	if s.lifecycleMu != nil {
+		s.lifecycleMu.Lock()
+		defer s.lifecycleMu.Unlock()
+	}
 	return s.store.Restore(id)
 }
 
