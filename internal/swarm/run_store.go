@@ -18,9 +18,15 @@ const (
 	runStoreSchemaVersion = 1
 	maxRunStoreBytes = 32 << 20
 	maxStoredRuns = 100
+	DefaultRetainedTerminalRuns = 50
+	RunHistoryWarningThreshold = 80
+	RunHistoryCriticalThreshold = 90
 )
 
-var (\n\tErrRunNotFound = errors.New("swarm run not found")\n\tErrRunNotTerminal = errors.New("only terminal swarm runs can be deleted")\n)
+var (
+	ErrRunNotFound = errors.New("swarm run not found")
+	ErrRunNotTerminal = errors.New("only terminal swarm runs can be deleted")
+)
 
 type RunNode struct {
 	TaskID string `json:"taskId"`
@@ -48,9 +54,28 @@ type Run struct {
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
 
+type RunRetentionSettings struct {
+	Enabled bool `json:"enabled"`
+	KeepRecent int `json:"keepRecent"`
+}
+
+func DefaultRunRetentionSettings() RunRetentionSettings {
+	return RunRetentionSettings{Enabled:false, KeepRecent:DefaultRetainedTerminalRuns}
+}
+
+type RunHistoryInfo struct {
+	StoredRuns int `json:"storedRuns"`
+	Limit int `json:"limit"`
+	WarningThreshold int `json:"warningThreshold"`
+	CriticalThreshold int `json:"criticalThreshold"`
+	WarningLevel string `json:"warningLevel"`
+	Retention RunRetentionSettings `json:"retention"`
+}
+
 type runDocument struct {
 	SchemaVersion int `json:"schemaVersion"`
 	Runs []Run `json:"runs"`
+	Retention RunRetentionSettings `json:"retention"`
 }
 
 // RunStore persists bounded parent-run state separately from child task history.
@@ -321,6 +346,12 @@ func (s *RunStore) loadLocked() (runDocument, error) {
 	}
 	if doc.Runs == nil {
 		doc.Runs = []Run{}
+	}
+	if doc.Retention.KeepRecent == 0 {
+		doc.Retention = DefaultRunRetentionSettings()
+	}
+	if err := validateRunRetentionSettings(doc.Retention); err != nil {
+		return runDocument{}, err
 	}
 	if len(doc.Runs) > maxStoredRuns {
 		return runDocument{}, errors.New("swarm run history contains too many records")
