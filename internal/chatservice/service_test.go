@@ -14,6 +14,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/xBukoPie/Agent-Hub/internal/conversationstore"
+	"github.com/xBukoPie/Agent-Hub/internal/mediaasset"
+	"github.com/xBukoPie/Agent-Hub/internal/projectstore"
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
 	"github.com/xBukoPie/Agent-Hub/internal/executionpolicy"
 	"github.com/xBukoPie/Agent-Hub/internal/knowledge"
@@ -400,5 +402,44 @@ func TestSendMessageWithKnowledgeRequiresProjectAndQuery(t *testing.T) {
 	_, err = service.SendMessageWithKnowledge("invalid-knowledge", "", "provider", "model", "Question", nil, nil, false, "", "", "project-a", "")
 	if err == nil || !strings.Contains(err.Error(), "Project and enter a Knowledge search query") {
 		t.Fatalf("expected Project/query validation error, got %v", err)
+	}
+}
+
+func TestDeletingConversationAndMediaAssetCleansProjectReferences(t *testing.T) {
+	root := t.TempDir()
+	conversations, err := conversationstore.Open(filepath.Join(root, "conversations.db"))
+	if err != nil { t.Fatal(err) }
+	defer conversations.Close()
+	projects, err := projectstore.Open(filepath.Join(root, "projects.db"))
+	if err != nil { t.Fatal(err) }
+	defer projects.Close()
+	assets, err := mediaasset.Open(filepath.Join(root, "media"), 1024*1024)
+	if err != nil { t.Fatal(err) }
+
+	conversation, err := conversations.SaveExchange("", "provider", "model", "question", "answer", 1, 1, time.Now())
+	if err != nil { t.Fatal(err) }
+	asset, err := assets.Import("sample.wav", "audio/wav", "audio", []byte("sample audio"))
+	if err != nil { t.Fatal(err) }
+	project, err := projects.Create("Linked", "")
+	if err != nil { t.Fatal(err) }
+	if err := projects.SetConversationProjectContext(project.ID, conversation.ID); err != nil { t.Fatal(err) }
+	if err := projects.AddMediaAsset(project.ID, asset.ID); err != nil { t.Fatal(err) }
+
+	service := New(conversations, nil)
+	service.SetMediaAssetStore(assets)
+	service.SetProjectReferenceCleaner(projects)
+	if err := service.DeleteConversation(conversation.ID); err != nil { t.Fatal(err) }
+	if err := service.DeleteMediaAsset(asset.ID); err != nil { t.Fatal(err) }
+
+	associations, err := projects.Associations(project.ID)
+	if err != nil { t.Fatal(err) }
+	if len(associations.ConversationIDs) != 0 || len(associations.MediaAssetIDs) != 0 {
+		t.Fatalf("deleted sources retained Project references: %#v", associations)
+	}
+	selected, err := projects.ConversationProjectContext(conversation.ID)
+	if err != nil { t.Fatal(err) }
+	if selected != "" { t.Fatalf("deleted conversation retained active Project context %q", selected) }
+	if _, _, err := assets.Read(asset.ID); !errors.Is(err, mediaasset.ErrNotFound) {
+		t.Fatalf("deleted media asset still exists or returned unexpected error: %v", err)
 	}
 }
