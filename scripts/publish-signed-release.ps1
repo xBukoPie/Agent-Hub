@@ -44,6 +44,12 @@ if ($keyring.epoch -lt 1 -or $keyring.keys.Count -ne 3) {
 
 $manifestFile = (Resolve-Path $ManifestPath).Path
 $signatureFile = (Resolve-Path $SignaturesPath).Path
+if ([IO.Path]::GetFileName($manifestFile) -cne "release-manifest.json") {
+  throw "Manifest must be named release-manifest.json so the updater can locate it."
+}
+if ([IO.Path]::GetFileName($signatureFile) -cne "release-manifest.signatures.json") {
+  throw "Signature set must be named release-manifest.signatures.json so the updater can locate it."
+}
 $manifest = Get-Content $manifestFile -Raw | ConvertFrom-Json
 if ($manifest.version -ne $version -or $manifest.channel -ne "stable") {
   throw "The signed manifest must match tag $Tag and use the stable channel."
