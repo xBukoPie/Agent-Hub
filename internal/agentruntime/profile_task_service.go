@@ -8,6 +8,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/xBukoPie/Agent-Hub/internal/skills"
+	"github.com/xBukoPie/Agent-Hub/internal/knowledge"
 )
 
 var ErrProfileModelRequired = errors.New("the agent profile must define a provider and model, or the task must supply an override")
@@ -23,14 +24,21 @@ type ProfileTaskInput struct {
 	ModelID string `json:"modelId,omitempty"`
 	Consent bool `json:"consent"`
 	Auto bool `json:"auto,omitempty"`
+	KnowledgeProjectID string `json:"knowledgeProjectId,omitempty"`
+	KnowledgeQuery string `json:"knowledgeQuery,omitempty"`
 }
 
 // ProfileTaskService resolves saved profile configuration and persists the
 // lifecycle and result of each task before returning it to the frontend.
+type KnowledgeSearcher interface {
+	SearchProjectKnowledge(projectID, query string, limit int) (knowledge.KnowledgeSearchResponse, error)
+}
+
 type ProfileTaskService struct {
 	profiles *ProfileStore
 	runtime *Service
 	history *TaskHistoryStore
+	knowledge KnowledgeSearcher
 	mu sync.Mutex
 	wg sync.WaitGroup
 	closed bool
@@ -38,6 +46,11 @@ type ProfileTaskService struct {
 
 func NewProfileTaskService(profiles *ProfileStore, runtime *Service, history *TaskHistoryStore) *ProfileTaskService {
 	return &ProfileTaskService{profiles: profiles, runtime: runtime, history: history}
+}
+
+// SetKnowledgeSearcher injects the local service that enforces Project/Vault scopes.
+func (s *ProfileTaskService) SetKnowledgeSearcher(searcher KnowledgeSearcher) {
+	s.knowledge = searcher
 }
 
 func (s *ProfileTaskService) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
@@ -106,6 +119,25 @@ func (s *ProfileTaskService) RunProfileTaskContext(ctx context.Context, input Pr
 	} else if (providerID == "") != (modelID == "") {
 		return TaskResult{}, errors.New("automatic approval retries must pin both provider and model IDs")
 	}
+	knowledgeProjectID := strings.TrimSpace(input.KnowledgeProjectID)
+	knowledgeQuery := strings.TrimSpace(input.KnowledgeQuery)
+	var knowledgeReferences []knowledge.KnowledgeSearchResult
+	if (knowledgeProjectID == "") != (knowledgeQuery == "") {
+		return TaskResult{}, errors.New("select a Project and enter a Knowledge search query together")
+	}
+	if knowledgeProjectID != "" {
+		if s.knowledge == nil {
+			return TaskResult{}, errors.New("Project Knowledge retrieval is unavailable")
+		}
+		search, searchErr := s.knowledge.SearchProjectKnowledge(knowledgeProjectID, knowledgeQuery, 8)
+		if searchErr != nil {
+			return TaskResult{}, errors.New("search Project Knowledge: " + searchErr.Error())
+		}
+		if len(search.Results) == 0 {
+			return TaskResult{}, errors.New("no current indexed Knowledge notes matched that query; build or refresh the Project's Vault index, or change the search query")
+		}
+		knowledgeReferences = search.Results
+	}
 	runInput := RunTaskInput{
 		TaskID: strings.TrimSpace(input.TaskID),
 		AgentID: profile.ID,
@@ -117,6 +149,7 @@ func (s *ProfileTaskService) RunProfileTaskContext(ctx context.Context, input Pr
 		SkillNames: append([]string(nil), profile.SkillNames...),
 		Consent: input.Consent,
 		Auto: input.Auto,
+		KnowledgeReferences: knowledgeReferences,
 	}
 	if err := validateInput(runInput); err != nil {
 		return TaskResult{}, err
