@@ -1830,3 +1830,8 @@ html, body, #app {
 .knowledge-context-controls select,.knowledge-context-controls input:not([type=checkbox]){min-width:150px;max-width:220px;padding:7px 9px;border:1px solid #344239;border-radius:6px;background:#0d1411;color:#e2ebe3;font:inherit;font-size:10px}
 .knowledge-context-controls small,.knowledge-context-note{flex-basis:100%;color:#89968d;font-size:9px;line-height:1.5}
 .knowledge-context-note{margin-top:-5px}
+
+.knowledge-opt-in{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.knowledge-project-select{display:flex;align-items:center;gap:7px;min-width:0}
+.knowledge-project-select>span{color:#89968d;font-size:9px;letter-spacing:.08em;white-space:nowrap}
+.knowledge-project-select select{min-width:150px;max-width:240px}
