@@ -69,21 +69,28 @@ The utility provides three commands:
 - `sign`: adds one detached signature to a manifest. It verifies that the private key matches an active key in the supplied keyring and rejects duplicate, unknown, revoked, or invalid existing signatures. The first signature is an intermediate file; the second distinct signer completes the threshold.
 - `verify`: verifies the manifest and the complete 2-of-3 signature set.
 
-Passphrases are read from standard input, never from command-line arguments or environment variables. The executable refuses interactive terminal input to prevent terminal echo. Pipe the passphrase from a trusted password manager or a secure prompt helper. Do not use a literal password in a command, script, shell history, environment variable, or CI secret. A secure PowerShell prompt can be used as follows; the plaintext exists briefly in process memory while it is piped:
+Passphrases are read from standard input, never from command-line arguments or environment variables. The executable refuses interactive terminal input to prevent terminal echo. Pipe the passphrase from a trusted password manager or a secure prompt helper. Do not use a literal password in a command, script, shell history, environment variable, or CI secret. This PowerShell helper prompts without displaying the passphrase; the plaintext exists briefly in process memory while it is piped:
 
 ```powershell
+function Invoke-ReleaseKey {
+  param([Parameter(Mandatory)][string[]]$ToolArgs)
+
+  $secure = Read-Host "Signing passphrase" -AsSecureString
+  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+  try {
+    $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+    $plain | & go run ./cmd/releasekey @ToolArgs --passphrase-stdin
+    if ($LASTEXITCODE -ne 0) { throw "releasekey failed with exit code $LASTEXITCODE" }
+  }
+  finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+    $plain = $null
+    $secure.Dispose()
+  }
+}
+
 New-Item -ItemType Directory -Force .\release-keys | Out-Null
-$secure = Read-Host "Signing passphrase" -AsSecureString
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-try {
-  $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-  $plain | go run ./cmd/releasekey keygen --id key-a --private-out .\release-keys\key-a.private.json --public-out .\release-keys\key-a.public.json --passphrase-stdin
-}
-finally {
-  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-  $plain = $null
-  $secure.Dispose()
-}
+Invoke-ReleaseKey -ToolArgs @("keygen", "--id", "key-a", "--private-out", ".\release-keys\key-a.private.json", "--public-out", ".\release-keys\key-a.public.json")
 ```
 
 Create each key on its own trusted offline device and use a different passphrase for each key. On Windows, place private-key files on an encrypted volume with access restricted to the key custodian; file mode bits alone do not establish Windows ACL isolation. Keep the public-key records separate from private-key files. The repository ignores the conventional `release-keys/` directory and `*.private.json` files as an additional accidental-commit safeguard, not as a substitute for offline custody.
@@ -97,7 +104,7 @@ To sign, first prepare the exact canonical manifest and the current trusted keyr
 Each signer independently runs the command below with their own encrypted private-key file and passphrase. Use the secure prompt helper above for each signer; the second signer uses the signature file produced by the first signer:
 
 ```powershell
-$plain | go run ./cmd/releasekey sign --manifest .\release-manifest.json --key .\key-a.private.json --keyring .\trusted-keys.json --signatures .\release-manifest.signatures.json --passphrase-stdin
+Invoke-ReleaseKey -ToolArgs @("sign", "--manifest", ".\release-manifest.json", "--key", ".\release-keys\key-a.private.json", "--keyring", ".\trusted-keys.json", "--signatures", ".\release-manifest.signatures.json")
 ```
 
 Verify the completed signature set before publishing:
