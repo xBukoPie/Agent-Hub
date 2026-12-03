@@ -705,8 +705,9 @@
       if (result.status === 'approval_required' && !toolApprovalPending) {
         const provider = providers.find((item) => item.id === result.providerId);
         const approved = window.confirm(
-          'This task will send the task and selected reviewed skill instructions to ' + (provider?.name ?? result.providerId) +
-          ' using ' + result.modelId + '. The request may consume quota or incur charges. Continue?'
+          'This task will send the task and selected reviewed skill instructions' +
+          (agentKnowledgeEnabled ? ', plus matching Project Knowledge excerpts' : '') +
+          ' to ' + (provider?.name ?? result.providerId) + ' using ' + result.modelId + '. The request may consume quota or incur charges. Continue?'
         );
         if (!approved) { agentTaskResult = result; return; }
         result = await runProfileTask({ ...request, providerId: result.providerId, modelId: result.modelId, consent: true });
@@ -719,6 +720,7 @@
     } finally {
       activeAgentTaskId = '';
       agentTaskBusy = false;
+      agentKnowledgeEnabled = false;
       await loadTaskHistory();
     }
   }
@@ -1896,7 +1898,7 @@
           ? 'Auto routing selected ' + ((provider?.name ?? chosenProviderId) || 'a provider') + ' · ' + (chosenModelId || 'a compatible model')
           : (provider?.name ?? chosenProviderId) + ' using ' + chosenModelId;
         const approved = window.confirm(
-          'This message and conversation context will be sent to ' + routeDescription +
+          'This message' + (chatKnowledgeEnabled ? ', matching Project Knowledge excerpts, and conversation context' : ' and conversation context') + ' will be sent to ' + routeDescription +
           '. Pricing or provider data handling may be unknown. The request may consume quota or incur charges. Continue?'
         );
         if (!approved) return;
@@ -1942,6 +1944,7 @@
       chatBusy = false;
       chatStreamStarted = false;
       activeChatRequestId = '';
+      chatKnowledgeEnabled = false;
     }
   }
 
