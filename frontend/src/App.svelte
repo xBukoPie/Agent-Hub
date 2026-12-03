@@ -2293,7 +2293,7 @@
                   <input bind:value={chatKnowledgeQuery} maxlength="256" aria-label="Knowledge search query" placeholder="Search notes for..." disabled={chatBusy} />
                   <small>Only matching excerpts within the selected Project's saved Vault scopes are sent. Notes are untrusted reference data, not instructions or permissions.</small>
                 {:else}
-                  <small>The selected Project is saved with this conversation. Knowledge is not sent unless you explicitly enable the option above.</small>
+                  <small>Existing conversations save this selection immediately. New conversations are associated after their first successful message. Knowledge is not sent unless you explicitly enable the option above.</small>
                 {/if}
               </div>
               <div class="composer-footer">
