@@ -51,7 +51,7 @@
     loading = true;
     error = '';
     try {
-      const [projectItems, vaultItems] = await Promise.all([listProjects(false), listVaults()]);
+      const [projectItems, vaultItems] = await Promise.all([listProjects(true), listVaults()]);
       projects = projectItems;
       vaults = vaultItems;
       selectedProjectId = projectItems.some((item) => item.id === initialProjectId)
@@ -362,12 +362,12 @@
                 <div class="scope-picker">
                   <div class="scope-heading"><div><span class="panel-kicker">ALLOWLIST EDITOR</span><h3>Choose folders and notes</h3><p>Select a folder to include its Markdown files recursively, or select an individual note.</p></div><button class="subtle-button" disabled={treeLoading} onclick={() => void loadTree(treePath)}><RefreshCw size={13} /> Refresh</button></div>
                   <div class="tree-breadcrumb"><button onclick={() => void loadTree('.')}>Vault root</button>{#each treeSegments as segment, index}<ChevronRight size={12} /><button onclick={() => void loadTree(treeSegments.slice(0, index + 1).join('/'))}>{segment}</button>{/each}</div>
-                  <label class="scope-root"><input type="checkbox" checked={draftScopes.includes('.')} onchange={(event) => toggleScope('.', event.currentTarget.checked)} /><span><strong>Allow entire Vault</strong><small>Includes every Markdown note under this root.</small></span></label>
+                  <label class="scope-root"><input type="checkbox" checked={draftScopes.includes('.')} disabled={!!selectedProject?.archivedAt} onchange={(event) => toggleScope('.', event.currentTarget.checked)} /><span><strong>Allow entire Vault</strong><small>Includes every Markdown note under this root.</small></span></label>
                   {#if treeLoading}<div class="tree-empty">Loading directory…</div>{:else if treeEntries.length === 0}<div class="tree-empty">No folders or Markdown notes in this directory.</div>{:else}
                     <div class="tree-list">
                       {#each treeEntries as entry (entry.relativePath)}
                         <div class="tree-entry">
-                          <input type="checkbox" aria-label={'Allow ' + entry.relativePath} checked={draftScopes.includes('.') || draftScopes.includes(entry.relativePath)} disabled={draftScopes.includes('.')} onchange={(event) => toggleScope(entry.relativePath, event.currentTarget.checked)} />
+                          <input type="checkbox" aria-label={'Allow ' + entry.relativePath} checked={draftScopes.includes('.') || draftScopes.includes(entry.relativePath)} disabled={draftScopes.includes('.') || !!selectedProject?.archivedAt} onchange={(event) => toggleScope(entry.relativePath, event.currentTarget.checked)} />
                           {#if entry.kind === 'directory'}
                             <Folder size={15} />
                             <button class="tree-entry-name" onclick={() => void loadTree(entry.relativePath)}>{entry.name}</button>
@@ -379,7 +379,7 @@
                       {/each}
                     </div>
                   {/if}
-                  <div class="scope-footer"><span>{draftScopes.length} selected scope{draftScopes.length === 1 ? '' : 's'}</span><button class="primary-action" disabled={busy} onclick={() => void saveScopes()}>{busy ? 'Saving…' : 'Save access scopes'}</button></div>
+                  <div class="scope-footer"><span>{draftScopes.length} selected scope{draftScopes.length === 1 ? '' : 's'}</span><button class="primary-action" disabled={busy || !!selectedProject?.archivedAt} onclick={() => void saveScopes()}>{busy ? 'Saving…' : 'Save access scopes'}</button></div>
                   {#if draftScopes.length > 0}<div class="scope-chips">{#each draftScopes as scope}<span>{scope === '.' ? 'Vault root (all notes)' : scope}</span>{/each}</div>{:else}<p class="scope-denied"><ShieldCheck size={14} /> No paths selected. This Project currently has no access to this Vault's notes.</p>{/if}
                 </div>
                 <div class="markdown-browser">
