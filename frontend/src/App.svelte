@@ -10,6 +10,7 @@
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
   import Swarms from './lib/Swarms.svelte';
+  import Knowledge from './lib/Knowledge.svelte';
   import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, addConversationToProject, removeConversationFromProject, addMediaAssetToProject, removeMediaAssetFromProject, type Project, type ProjectAssociations } from './lib/backend';
   import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
@@ -87,6 +88,7 @@
   let editingProjectId = '';
   let projectDraft = { name: '', description: '' };
   let activeProject: Project | null = null;
+  let knowledgeProjectId = '';
   let projectAssociations: ProjectAssociations | null = null;
   let projectDetailLoading = false;
   let projectAssociationBusy = false;
@@ -2278,19 +2280,7 @@
         </section>
 
       {:else if activePage === 'knowledge'}
-        <section class="content-page">
-          <div class="page-heading-row"><div><div class="eyebrow"><span></span> LOCAL-FIRST CONTEXT</div><h1>Knowledge</h1><p>{pageMeta.knowledge.description}</p></div><button class="primary-action" onclick={() => showNotice('Vault creation will be added with the Knowledge System.')}><Plus size={16} /> New vault</button></div>
-          <div class="knowledge-overview">
-            <div class="knowledge-main-card"><div class="card-icon mint"><BookOpen size={20} /></div><span class="panel-kicker">DEFAULT KNOWLEDGE SPACE</span><h2>Personal vault</h2><p>A local Markdown-based knowledge space. Existing vaults will be supported without forcing migration.</p><div class="vault-meta"><span><FileText size={14} /> 0 indexed notes</span><span><Database size={14} /> Local storage</span></div><button class="text-action" onclick={() => showNotice('The local vault is a visual placeholder in this milestone.')}>Open vault <ArrowRight size={15} /></button></div>
-            <div class="knowledge-side-card"><span class="panel-kicker">RETRIEVAL STATUS</span><div class="retrieval-state"><span class="status-dot muted"></span><strong>Not initialized</strong></div><p>Indexing and retrieval will be configured when the knowledge engine is implemented.</p><div class="mini-divider"></div><div class="side-stat"><span>Sync provider</span><strong>Not connected</strong></div><div class="side-stat"><span>Last indexed</span><strong>—</strong></div></div>
-          </div>
-          <div class="section-toolbar"><span>KNOWLEDGE SOURCES</span><button class="subtle-button" onclick={() => showNotice('Source filters are a preview control.')}><SlidersHorizontal size={15} /> Filters</button></div>
-          <div class="source-grid">
-            <div class="source-card"><span class="source-icon"><FileText size={18} /></span><strong>Markdown notes</strong><p>Notes and linked documents inside a vault.</p><small>LOCAL SOURCE</small></div>
-            <div class="source-card"><span class="source-icon"><FolderKanban size={18} /></span><strong>Project files</strong><p>Files explicitly included in a project context.</p><small>PROJECT SOURCE</small></div>
-            <div class="source-card"><span class="source-icon"><Cloud size={18} /></span><strong>Cloud locations</strong><p>Optional synchronized sources with visible permissions.</p><small>OPTIONAL SOURCE</small></div>
-          </div>
-        </section>
+        <Knowledge backendAvailable={backendAvailable} initialProjectId={knowledgeProjectId} />
 
       {:else if activePage === 'agents'}
         <section class="content-page">
@@ -2898,6 +2888,11 @@
             {/if}
           </section>
         {/if}
+        <section class="project-association-section">
+          <div class="project-association-heading"><strong>Vault access</strong><span>LOCAL</span></div>
+          <p class="project-association-empty">Manage this Project's registered Vaults and choose exactly which folders or Markdown notes it may read. Access is denied until scopes are explicitly selected.</p>
+          <button class="subtle-button" onclick={() => { knowledgeProjectId = activeProject!.id; activeProject = null; projectAssociations = null; navigate('knowledge'); }}>Manage Vault access <ArrowRight size={14} /></button>
+        </section>
         <div class="provider-dialog-actions project-detail-actions">
           {#if activeProject.archivedAt}
             <button class="subtle-button" disabled={projectAssociationBusy} onclick={() => void restoreWorkspaceProject(activeProject!)}>Restore</button>
