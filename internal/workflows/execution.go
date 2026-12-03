@@ -37,6 +37,7 @@ type ExecutionService struct {
 	tasks ProfileTaskRunner
 	history TaskHistoryReader
 	mu sync.Mutex
+	startMu sync.Mutex
 	stateMu sync.Mutex
 	running map[string]bool
 	cancels map[string]context.CancelFunc
@@ -71,6 +72,11 @@ func (s *ExecutionService) ServiceShutdown() error {
 
 func (s *ExecutionService) StartWorkflowRun(workflowID string)(Run,error){
 	if s==nil||s.definitions==nil||s.runs==nil||s.profiles==nil{return Run{},errors.New("workflow execution service is unavailable")}
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	active,activeErr:=s.HasActiveRun()
+	if activeErr!=nil{return Run{},activeErr}
+	if active{return Run{},errors.New("another workflow run is active or waiting for approval")}
 	definition,err:=s.definitions.Get(strings.TrimSpace(workflowID));if err!=nil{return Run{},err}
 	if err:=definition.Validate();err!=nil{return Run{},err}
 	for _,step:=range definition.Steps{if _,err:=s.profiles.Get(step.AgentID);err!=nil{return Run{},fmt.Errorf("workflow step %q references unavailable Agent profile %q: %w",step.ID,step.AgentID,err)}}
@@ -143,10 +149,24 @@ func (s *ExecutionService) RejectWorkflowTool(runID string)(Run,error){
 	return s.runs.Get(run.ID)
 }
 
+func (s *ExecutionService) HasActiveRun()(bool,error){
+	if s==nil||s.runs==nil{return false,errors.New("workflow run store is unavailable")}
+	items,err:=s.runs.List(MaxStoredRuns);if err!=nil{return false,err}
+	for _,run:=range items{if activeWorkflowRunStatus(run.Status){return true,nil}}
+	return false,nil
+}
+
+func activeWorkflowRunStatus(status string)bool{
+	return status=="queued"||status=="running"||status=="approval_required"
+}
+
 func (s *ExecutionService) launch(runID string,approveProvider bool)error{
 	s.mu.Lock();defer s.mu.Unlock()
 	if s.closed{return errors.New("workflow service is shutting down")}
 	if s.running[runID]{return errors.New("workflow run is already active")}
+	for activeID:=range s.running{if activeID!=runID{return errors.New("another workflow run is already active")}}
+	items,err:=s.runs.List(MaxStoredRuns);if err!=nil{return err}
+	for _,run:=range items{if run.ID!=runID&&activeWorkflowRunStatus(run.Status){return errors.New("another workflow run is active or waiting for approval")}}
 	ctx,cancel:=context.WithCancel(context.Background())
 	s.running[runID]=true;s.cancels[runID]=cancel;s.wg.Add(1)
 	go s.execute(runID,approveProvider,ctx)

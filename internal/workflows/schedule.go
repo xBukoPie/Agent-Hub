@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	_ "time/tzdata"
 )
 
 const (
@@ -108,11 +109,24 @@ func NextOccurrence(after time.Time, schedule WorkflowSchedule) (time.Time, erro
 		if candidate.Hour() != hour || candidate.Minute() != minute {
 			continue
 		}
+		candidate = earliestWallClockOccurrence(candidate, location, date.Year(), date.Month(), date.Day(), hour, minute)
 		if candidate.After(after) {
 			return candidate, nil
 		}
 	}
 	return time.Time{}, fmt.Errorf("%w: could not calculate the next occurrence", ErrInvalidSchedule)
+}
+
+func earliestWallClockOccurrence(candidate time.Time, location *time.Location, year int, month time.Month, day, hour, minute int) time.Time {
+	earliest := candidate
+	// A repeated wall-clock time during the autumn DST transition must run once.
+	for probe := candidate.Add(-3 * time.Hour); !probe.After(candidate); probe = probe.Add(time.Minute) {
+		local := probe.In(location)
+		if local.Year() == year && local.Month() == month && local.Day() == day && local.Hour() == hour && local.Minute() == minute && probe.Before(earliest) {
+			earliest = probe
+		}
+	}
+	return earliest
 }
 
 func cloneSchedule(schedule WorkflowSchedule) WorkflowSchedule {

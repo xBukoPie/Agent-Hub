@@ -113,3 +113,18 @@ func TestRunStoreRejectsDeletionOfActiveRunsAndRecoversInterrupted(t *testing.T)
 	if err:=store.Delete(run.ID);err!=nil{t.Fatal(err)}
 	if err:=service.ServiceStartup(context.Background(),application.ServiceOptions{});err==nil{t.Fatal("expected missing dependencies to be rejected")}
 }
+
+func TestWorkflowExecutionRejectsNewRunWhileAnotherRunWaitsForApproval(t *testing.T) {
+	definition := validDefinition()
+	tasks := &executionTasks{approval: true, outputs: map[string]string{}}
+	service, _ := newExecutionTestService(t, definition, tasks, &dynamicExecutionHistory{records: executionHistory{}, tasks: tasks})
+	first, err := service.StartWorkflowRun(definition.ID)
+	if err != nil { t.Fatal(err) }
+	got := awaitRun(t, service, first.ID)
+	if got.Status != "approval_required" { t.Fatalf("first workflow status = %q, want approval_required", got.Status) }
+	active, err := service.HasActiveRun()
+	if err != nil || !active { t.Fatalf("HasActiveRun() = %v, %v; want true", active, err) }
+	if _, err := service.StartWorkflowRun(definition.ID); err == nil {
+		t.Fatal("second workflow started while the first was waiting for approval")
+	}
+}
