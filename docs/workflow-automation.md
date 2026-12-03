@@ -15,7 +15,7 @@ Workflow Automation is a reusable, explicit orchestration layer above individual
 
 ## Initial foundation
 
-The first implementation increment establishes validated, versioned, local workflow definitions. Definitions are limited to 50 records, 10 sequential steps per workflow, 16 KiB per prompt, and 128 KiB per complete definition. Storage uses restrictive local file permissions and atomic replacement.
+The first implementation increment establishes validated, versioned, local workflow definitions and a Wails service for managing them. The Workflows workspace can create, edit, reorder, and delete sequential Agent-profile steps. Saving a definition does not execute agents or consume model usage. Definitions are limited to 50 records, 10 sequential steps per workflow, 16 KiB per prompt, and 128 KiB per complete definition. Storage uses restrictive local file permissions and atomic replacement.
 
 ## Deliberate non-goals for the initial foundation
 

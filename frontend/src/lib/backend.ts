@@ -880,6 +880,39 @@ export function onToolExecutionUpdated(handler: (result: ToolExecutionResult) =>
 }
 
 
+export type WorkflowStep = {
+  id: string;
+  title: string;
+  agentId: string;
+  prompt: string;
+};
+
+export type WorkflowDefinition = {
+  id: string;
+  name: string;
+  description?: string;
+  steps: WorkflowStep[];
+};
+
+const workflowService = 'github.com/xBukoPie/Agent-Hub/internal/workflows.Service';
+
+export async function listWorkflows(): Promise<WorkflowDefinition[]> {
+  return await Call.ByName(`${workflowService}.ListWorkflows`) as WorkflowDefinition[];
+}
+
+export async function getWorkflow(id: string): Promise<WorkflowDefinition> {
+  return await Call.ByName(`${workflowService}.GetWorkflow`, id) as WorkflowDefinition;
+}
+
+export async function saveWorkflow(definition: WorkflowDefinition): Promise<WorkflowDefinition> {
+  return await Call.ByName(`${workflowService}.SaveWorkflow`, definition) as WorkflowDefinition;
+}
+
+export async function deleteWorkflow(id: string): Promise<void> {
+  await Call.ByName(`${workflowService}.DeleteWorkflow`, id);
+}
+
+
 export type SwarmTask = {
   id: string;
   title: string;

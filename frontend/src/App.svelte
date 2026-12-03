@@ -10,12 +10,13 @@
   import { Events } from '@wailsio/runtime';
   import { listSkillResources, readSkillResource, type SkillResource, type SkillResourceContent } from './lib/skillResources';
   import Swarms from './lib/Swarms.svelte';
+  import Workflows from './lib/Workflows.svelte';
   import Integrations from './lib/Integrations.svelte';
   import Knowledge from './lib/Knowledge.svelte';
   import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, getProjectExecutionAssociations, addConversationToProject, removeConversationFromProject, setConversationProjectContext, getConversationProjectContext, addMediaAssetToProject, removeMediaAssetFromProject, addAgentTaskToProject, removeAgentTaskFromProject, addSwarmRunToProject, removeSwarmRunFromProject, type Project, type ProjectAssociations, type ProjectExecutionAssociations } from './lib/backend';
   import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition } from './lib/backend';
 
-  type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'integrations' | 'models' | 'activity' | 'settings';
+  type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'workflows' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
 
   const navGroups: { label: string; items: NavItem[] }[] = [
@@ -26,7 +27,8 @@
     ]},
     { label: 'Execution', items: [
       { id: 'agents', label: 'Agents', icon: Bot },
-      { id: 'swarms', label: 'Swarm workspace', icon: Workflow }
+      { id: 'swarms', label: 'Swarm workspace', icon: Workflow },
+      { id: 'workflows', label: 'Workflows', icon: Workflow }
     ]},
     { label: 'Ecosystem', items: [
       { id: 'integrations', label: 'Integrations', icon: Plug },
@@ -44,6 +46,7 @@
     knowledge: { title: 'Knowledge', description: 'Local-first notes and sources for relevant project context.' },
     agents: { title: 'Agents', description: 'Manage reusable agent profiles, responsibilities, and permissions.' },
     swarms: { title: 'Swarm workspace', description: 'Coordinate independent agents through one visible task space.' },
+    workflows: { title: 'Workflows', description: 'Build reusable, ordered sequences of agent tasks.' },
     integrations: { title: 'Integrations', description: 'Connect the tools and environments that extend agent execution.' },
     models: { title: 'Models', description: 'Explore providers, model capabilities, and routing preferences.' },
     activity: { title: 'Activity', description: 'Review the events and decisions across the workspace.' },
@@ -2779,6 +2782,9 @@
 
       {:else if activePage === 'swarms'}
         <section class="content-page"><Swarms focusRunId={focusedSwarmRunId} /></section>
+
+      {:else if activePage === 'workflows'}
+        <Workflows />
 
       {:else if activePage === 'integrations'}
         <Integrations />
