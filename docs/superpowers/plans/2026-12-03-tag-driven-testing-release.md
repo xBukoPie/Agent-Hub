@@ -33,6 +33,6 @@
 
 - [x] Review the workflow trigger, permissions, version checks, package commands, and release command.
 - [x] Commit the tag-only workflow and update the README and distribution architecture.
-- [ ] Confirm the normal repository verification workflow passes for the final commit.
+- [x] Confirm normal repository verification passed: Windows CI run 47123205666.
 - [ ] Exercise the release workflow only after the owner explicitly pushes a matching version tag; no tag or release is created in this implementation.
 - [ ] Local installation, upgrade, rollback, uninstall, signing, and custom-icon validation remain separate follow-up work.
