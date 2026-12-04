@@ -112,6 +112,11 @@ func GenerateAutomaticChatStream(
 		)
 		result.ProviderID = candidate.ProviderID
 		result.ModelID = candidate.Model.Ref.ID
+		if result.ModelUnavailable {
+			if markErr := s.markModelUnavailable(candidate.ProviderID, candidate.Model.Ref.ID); markErr != nil && s.logger != nil {
+				s.logger.Warn("could not persist model unavailability evidence", "provider_id", candidate.ProviderID, "model_id", candidate.Model.Ref.ID, "error", markErr)
+			}
+		}
 
 		if result.Status == "generated" {
 			if index > 0 {

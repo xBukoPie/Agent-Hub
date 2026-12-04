@@ -242,6 +242,33 @@ func TestAutomaticChatFallsBackOnCloudflareModelPlanRestriction(t *testing.T) {
 	}
 }
 
+func TestAutomaticChatPersistsModelPlanRestrictionAcrossRequests(t *testing.T) {
+	service, factory := newFallbackTestService(t,
+		[]string{"a-restricted", "b-available"},
+		map[string]int{"a-restricted": 1}, false,
+	)
+	factory.failureStatuses["a-restricted"] = 403
+	factory.failureMessages["a-restricted"] = "Model @cf/example is not available on the Workers Free plan. Upgrade to access this model."
+	first := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceBalance,
+		[]modelgateway.Message{{Role: modelgateway.RoleUser, Content: "First request"}}, false, nil, "", "")
+	if first.Status != "generated" || first.ModelID != "b-available" {
+		t.Fatalf("first request = %#v", first)
+	}
+	models, err := service.ListProviderModels("local")
+	if err != nil { t.Fatal(err) }
+	if len(models) != 2 || models[0].Availability != modelgateway.AvailabilityUnavailable {
+		t.Fatalf("model-specific restriction was not persisted in catalog: %#v", models)
+	}
+	second := GenerateAutomaticChatStream(service, context.Background(), modelrouter.PreferenceBalance,
+		[]modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Second request"}}, false, nil, "", "")
+	if second.Status != "generated" || second.ModelID != "b-available" {
+		t.Fatalf("second request = %#v", second)
+	}
+	if factory.calls["a-restricted"] != 1 {
+		t.Fatalf("restricted model was retried after persisted unavailability: %#v", factory.calls)
+	}
+}
+
 func TestAutomaticRetryClassifierDoesNotTreatGenericForbiddenAsModelUnavailable(t *testing.T) {
 	if isRetryableAutomaticError(fallbackTestAPIError{status: 403, message: "Invalid API token"}) {
 		t.Fatal("generic HTTP 403 must not trigger fallback")
