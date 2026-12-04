@@ -315,39 +315,6 @@ func (s *Service) markModelUnavailable(providerID, modelID string) error {
 	return s.updateModelStatus(providerID, modelID, modelgateway.ModelStatusUnavailable)
 }
 
-	provider, ok := s.get(providerID)
-	if !ok {
-		return nil
-	}
-	fingerprint, err := s.providerCatalogFingerprint(provider)
-	if err != nil {
-		return err
-	}
-	s.catalogMu.Lock()
-	entry, ok := s.catalogCache[providerID]
-	if !ok || entry.fingerprint != fingerprint {
-		s.catalogMu.Unlock()
-		return nil
-	}
-	models := cloneModelCatalog(entry.models)
-	found := false
-	for i := range models {
-		if models[i].Ref.ID == modelID && string(models[i].Ref.ProviderID) == providerID {
-			models[i].Availability = modelgateway.AvailabilityUnavailable
-			found = true
-			break
-		}
-	}
-	if found {
-		entry.models = models
-		s.catalogCache[providerID] = entry
-	}
-	s.catalogMu.Unlock()
-	if !found {
-		return nil
-	}
-	return s.persistModelCatalogs()
-}
 
 func (s *Service) invalidateModelCatalog(providerID string) {
 	s.catalogMu.Lock()
