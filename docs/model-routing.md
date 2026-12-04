@@ -16,8 +16,10 @@ may store an override; an empty override means inherit the global default.
 3. Rank only eligible candidates using the selected preference.
 4. Execute through the normal provider service, preserving consent, budget,
    and usage checks.
-5. For eligible known-free models, retry a bounded number of times only on
-   retryable failures before any response text has streamed.
+5. For eligible known-free models, exhaust the ranked candidate list on
+   retryable failures, provided no response text has streamed. Stop on user
+   cancellation, approval/policy/budget decisions, request deadlines, or
+   non-retryable failures.
 
 Provider identity is not a ranking preference. Any connected provider can
 supply a candidate.
@@ -65,26 +67,33 @@ handling and the configured execution policy can still require approval.
 Manual provider/model selection remains available. Approval retries are pinned to
 the exact provider/model shown to the user, and the candidate is rediscovered
 before execution so current capability and pricing metadata are rechecked.
-Automatic routing can try up to three known-free candidates in ranked order.
-Fallback is allowed only for retryable provider failures (HTTP 408, 425, 429,
-5xx, qualifying network timeouts, or incomplete transport responses) and only
-when the failed attempt emitted no text. Client errors, cancellation, request
-deadlines, approval/policy/budget rejections, and other non-retryable failures
-stop the sequence. If any partial text has streamed, fallback stops rather than
-mixing responses that the UI cannot retract. Every attempt is independently
-usage-accounted and rechecks current provider enablement, execution policy,
-catalog eligibility, and pricing. Paid or unknown-priced models are never
-automatic fallback targets. Approval remains pinned to the exact provider/model
-shown in the approval prompt; approving one candidate does not silently approve
-another. Successful fallback is disclosed in the generation result, and the
-actual selected provider/model is returned with the saved chat result. Trusted
-benchmark ingestion remains future work. Provider model catalogs are cached in
-memory for five minutes. Cache
-entries are scoped to the provider's current configuration and credential
-fingerprint, and invalidated when a provider is saved, enabled or disabled,
-deleted, or the service starts. A manual connection test forces a fresh catalog
-request; ordinary model listing and Auto routing reuse a fresh cache entry.
-Failed refreshes do not fall back to stale catalog data. The current OpenAI-compatible and
+Automatic routing exhausts all ranked, eligible known-free candidates rather than
+stopping after a fixed attempt count. Fallback is allowed only for retryable
+provider failures (HTTP 408, 425, 429, 5xx, qualifying network timeouts,
+incomplete transport responses, and a specifically identified model-plan
+restriction) and only when the failed attempt emitted no text. A generic HTTP
+403 is not retryable. A Cloudflare model-specific Workers Free plan restriction
+marks that model unavailable in the persisted local catalog so subsequent
+requests do not repeatedly select it. An explicit model-catalog refresh or a
+provider configuration/credential change can clear that observation. Client
+errors, cancellation, request deadlines, approval/policy/budget rejections, and
+other non-retryable failures stop the sequence. If any partial text has
+streamed, fallback stops rather than mixing responses that the UI cannot
+retract. Every attempt is independently usage-accounted and rechecks current
+provider enablement, execution policy, catalog eligibility, and pricing. Paid
+or unknown-priced models are never automatic fallback targets. Approval remains
+pinned to the exact provider/model shown in the approval prompt; approving one
+candidate does not silently approve another. When all eligible candidates fail,
+the user receives an explicit exhaustion message. Successful fallback is
+disclosed in the generation result, and the actual selected provider/model is
+returned with the saved chat result. Trusted benchmark ingestion remains future
+work. Provider model catalogs are persisted locally across application
+restarts. Cache entries are scoped to the provider's current configuration and
+one-way credential fingerprint; configuration changes, credential rotation,
+and explicit refreshes invalidate or replace the cached catalog. Startup loads
+valid cached catalogs without contacting providers. First-time discovery and
+explicit **Refresh models** actions perform network discovery. Failed refreshes
+do not fall back to stale catalog data. The current OpenAI-compatible and
 Cloudflare model-list adapters report pricing as unknown, so they require
 approval rather than being assumed free.
 

@@ -150,7 +150,7 @@ Removing a provider also requests deletion of its associated stored credential. 
 ### Current limitations
 
 - The configured provider adapters expose OpenAI-compatible and Cloudflare Workers AI APIs; arbitrary provider-specific protocols and authentication flows are not covered by the current adapters.
-- Provider connection status and model availability test results are session-local. The application does not continuously probe providers or models in the background.
+- Provider connection-test results and explicit model-generation test results are session-local. They are not repeated automatically at startup, and the application does not continuously probe providers or models in the background. A specifically identified model-plan restriction returned during a user-requested automatic generation is persisted as an unavailable catalog observation; an explicit catalog refresh or provider configuration/credential change can clear it.
 - Provider catalogs do not reliably expose pricing, quotas, or every capability. Missing metadata remains unknown, and unknown pricing requires approval.
 - Cloudflare Workers AI currently supports text chat only. It rejects image, audio, and video attachments.
 - The OpenAI-compatible adapter supports image input and WAV/MP3 audio input, but not native video transport. Video remains local-only and cannot be submitted from Chat.
@@ -193,7 +193,7 @@ The catalog supports model-name/ID search and availability/pricing filters. Capa
 
 ### Automatic discovery and batch testing
 
-When the provider list loads or is refreshed, Agent Hub automatically discovers models for every enabled provider. Discovery runs sequentially to avoid unnecessary request bursts. Each provider's discovered model list is shown in its own collapsible section, with a per-provider count and a manual refresh option. The catalog overview reports the total discovered model count across configured providers.
+When the provider list loads, Agent Hub restores valid persisted catalogs for enabled providers. A valid cached catalog is used across application restarts without contacting the provider. First-time discovery, a provider configuration/credential change, or an explicit **Refresh models** action performs network discovery. Refreshes run sequentially to avoid unnecessary request bursts. Each provider's model list is shown in its own collapsible section, with a per-provider count and a manual refresh option. The catalog overview reports the total discovered model count across configured providers.
 
 The **Test all discovered models** action runs a sequential availability test across discovered models belonging to enabled providers. A single confirmation explains that each test sends a generation request and may consume quota or incur charges. Progress is displayed, and the user can stop the batch after the current request finishes. Disabled providers are excluded from batch tests.
 
