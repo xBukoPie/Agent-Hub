@@ -15,7 +15,7 @@ This checklist is a release gate, not a claim that these tests have already pass
 Open **Command Prompt (cmd.exe)**, change to the directory where you cloned Agent Hub, and run these commands. Replace the example directory with your actual clone path.
 
 ```bat
-cd /d C:\\path\\to\\Agent-Hub
+cd /d C:\path\to\Agent-Hub
 git status --short --branch
 git pull --ff-only origin main
 go version
@@ -39,16 +39,16 @@ The package build additionally requires the Wails v3.0.0 CLI and NSIS. Install/c
 
 ```bat
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
-set "PATH=%PATH%;%USERPROFILE%\\go\\bin"
+set "PATH=%PATH%;%USERPROFILE%\go\bin"
 wails3 package GOOS=windows INSTALL_SCOPE=user
 ```
 
 After a successful package build, confirm the three files exist:
 
 ```bat
-dir bin\\Agent-Hub.exe
-dir bin\\Agent-Hub-update.exe
-dir bin\\Agent-Hub-amd64-installer.exe
+dir bin\Agent-Hub.exe
+dir bin\Agent-Hub-update.exe
+dir bin\Agent-Hub-amd64-installer.exe
 ```
 
 The hosted package workflow is the verified reference for the package command and required build environment. If your local Wails/NSIS setup differs, do not interpret a local packaging failure as proof that the source tests failed.
@@ -120,7 +120,7 @@ These tests require a provisioned production trust root and two independent sign
 From CMD, run the PowerShell measurement script after building the package and closing any existing Agent Hub instance:
 
 ```bat
-powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\measure-windows-runtime.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\measure-windows-runtime.ps1
 ```
 
 The script launches the built app, measures time until its main window handle is available, samples the main process working set after five seconds, reports the three package sizes, and closes only the process it launched. It does not measure WebView2 child processes or substitute for testing on the target low-end device.
