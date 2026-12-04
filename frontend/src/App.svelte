@@ -276,6 +276,9 @@
       usageWindow = executionPolicy.budgetWindow;
       await Promise.all([loadProviders(), loadUsageOverview(usageWindow), loadSkillData(), loadAgentProfiles(), loadTaskHistory(), loadWorkspaceMediaAssets(), loadProjects()]);
       await loadConversations();
+      // Check the signed GitHub release channel once after desktop startup.
+      // Failures remain visible in Settings without interrupting the workspace.
+      void checkApplicationUpdates(true);
     } catch {
       backendAvailable = false;
       backendStatus = 'Preview mode';
@@ -1266,6 +1269,7 @@
   }
 
   onMount(() => {
+    let updateCheckTimer: ReturnType<typeof setInterval> | undefined;
     let unsubscribe = () => {};
     let unsubscribeAgent = () => {};
     let unsubscribeIntegrations = () => {};
@@ -1319,17 +1323,28 @@
       // Browser preview has no desktop event bridge; the normal backend check handles that mode.
     }
     void loadBackendState();
+    // Recheck at a low frequency while the desktop app is running. No model
+    // probes or update downloads occur in the background.
+    updateCheckTimer = setInterval(() => {
+      if (backendAvailable && !updateChecking && !updateInstalling) {
+        void checkApplicationUpdates(true);
+      }
+    }, 6 * 60 * 60 * 1000);
     void confirmUpdateStartup().catch(() => {});
     void getUpdateStatus().then((status) => updateStatus = status).catch(() => {});
-    return () => { unsubscribe(); unsubscribeAgent(); unsubscribeIntegrations(); unsubscribeUpdateStatus(); unsubscribeUpdateProgress(); for (const source of Object.values(mediaSources)) URL.revokeObjectURL(source); };
+    return () => { if (updateCheckTimer) clearInterval(updateCheckTimer); unsubscribe(); unsubscribeAgent(); unsubscribeIntegrations(); unsubscribeUpdateStatus(); unsubscribeUpdateProgress(); for (const source of Object.values(mediaSources)) URL.revokeObjectURL(source); };
   });
 
-  async function checkApplicationUpdates() {
+  async function checkApplicationUpdates(silent = false) {
     if (!backendAvailable || updateChecking || updateInstalling) return;
+    const previousAvailableVersion = updateStatus.state === 'update-available' ? updateStatus.latestVersion : '';
     updateChecking = true;
     updateProgress = { downloaded: 0, total: 0, bytesPerSecond: 0, etaSeconds: 0 };
     try {
       updateStatus = await checkForUpdates();
+      if (updateStatus.state === 'update-available' && updateStatus.latestVersion && updateStatus.latestVersion !== previousAvailableVersion) {
+        showNotice('Agent Hub ' + updateStatus.latestVersion + ' is available. Review it in Settings → Updates.');
+      }
     } catch (error) {
       updateStatus = { ...updateStatus, state: 'error', canInstall: false, message: error instanceof Error ? error.message : 'Update check failed.' };
     } finally {
