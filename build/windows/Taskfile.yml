@@ -10,8 +10,9 @@ tasks:
       - task: common:build:frontend
         vars:
           DEV: '{{.DEV | default "false"}}'
-      - task: common:update:build-assets
     cmds:
+      - wails3 generate icons -input "{{.ROOT_DIR}}/build/appicon.png" -windowsfilename "{{.ROOT_DIR}}/build/windows/icon.ico"
+      - task: common:update:build-assets
       - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.ROOT_DIR}}\{{.BIN_DIR}}' | Out-Null"
       - go build {{.BUILD_FLAGS}} -o "{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe" .
       - go build {{.BUILD_FLAGS}} -o "{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}-update.exe" ./cmd/updatehelper

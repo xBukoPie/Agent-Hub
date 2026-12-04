@@ -1862,3 +1862,74 @@ html, body, #app {
 .sidebar-chat-action:hover{background:#26312a;color:#e1e9df}
 .sidebar-chat-action.danger:hover{color:#e6a69b}
 .sidebar-chat-action:disabled{opacity:.4;cursor:not-allowed}
+
+
+/* Adaptive desktop window layout for restored, compact, and full-screen sizes. */
+html, body, #app { height: 100%; min-height: 0; }
+body { min-height: 100dvh; }
+.app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
+.sidebar { height: 100%; min-height: 0; max-height: 100dvh; overflow: hidden; }
+.navigation { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.main-area { height: 100%; min-height: 0; overflow: hidden; }
+.page-scroll { min-height: 0; overscroll-behavior: contain; }
+.chat-page { padding: clamp(16px, 3.5vh, 42px) clamp(12px, 3vw, 40px) 22px; }
+.chat-panel { width: min(100%, 900px); }
+.chat-panel-header, .chat-controls { flex-wrap: wrap; }
+.chat-controls, .chat-controls > * { min-width: 0; }
+.composer-wrap, .chat-transcript, .chat-messages { min-width: 0; }
+.brand-mark { overflow: hidden; background: transparent; }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+@media (max-width: 1120px) {
+  .sidebar { width: 220px; min-width: 220px; }
+  .app-shell.collapsed .sidebar { width: 68px; min-width: 68px; }
+  .topbar { padding-inline: 18px; }
+  .chat-page { padding-inline: 22px; }
+  .chat-panel { padding: 14px; }
+}
+@media (max-width: 900px) {
+  .app-shell:not(.collapsed) .sidebar { width: 68px; min-width: 68px; padding-inline: 9px; }
+  .app-shell:not(.collapsed) .brand-copy, .app-shell:not(.collapsed) .workspace-copy,
+  .app-shell:not(.collapsed) .workspace-switch > svg, .app-shell:not(.collapsed) .nav-group-label,
+  .app-shell:not(.collapsed) .nav-item span:nth-child(2), .app-shell:not(.collapsed) .nav-preview,
+  .app-shell:not(.collapsed) .sidebar-chat-history, .app-shell:not(.collapsed) .local-status span:last-child,
+  .app-shell:not(.collapsed) .profile-copy, .app-shell:not(.collapsed) .profile-more { display: none; }
+  .app-shell:not(.collapsed) .workspace-switch, .app-shell:not(.collapsed) .new-chat-button,
+  .app-shell:not(.collapsed) .nav-item { justify-content: center; padding-inline: 0; }
+  .app-shell:not(.collapsed) .nav-group { align-items: center; }
+  .app-shell:not(.collapsed) .nav-item.active::before { left: -9px; }
+  .app-shell:not(.collapsed) .sidebar-toggle { margin-inline: auto; }
+  .chat-page { padding: 18px 14px; }
+  .chat-panel-header { align-items: flex-start; }
+  .chat-controls { width: 100%; }
+}
+@media (max-width: 680px) {
+  .sidebar, .app-shell.collapsed .sidebar, .app-shell:not(.collapsed) .sidebar { width: 56px; min-width: 56px; padding-inline: 6px; }
+  .topbar { height: 52px; min-height: 52px; padding-inline: 10px; }
+  .breadcrumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar-actions { gap: 4px; }
+  .search-trigger { min-width: 34px; width: 34px; padding: 0; justify-content: center; }
+  .search-trigger span, .search-trigger kbd { display: none; }
+  .chat-page { padding: 12px 9px 14px; }
+  .chat-panel { padding: 11px; border-radius: 11px; }
+  .chat-panel-header { flex-direction: column; align-items: stretch; gap: 9px; }
+  .chat-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .chat-controls > * { width: 100%; }
+  .control-chip { width: 100%; justify-content: space-between; }
+  .composer-footer { flex-wrap: wrap; align-items: flex-start; }
+  .composer-tools { flex-wrap: wrap; min-width: 0; }
+  .send-button { margin-left: auto; }
+  .suggestion-grid { grid-template-columns: minmax(0, 1fr); }
+  .knowledge-opt-in, .knowledge-project-select { flex-wrap: wrap; }
+}
+@media (max-height: 640px) {
+  .sidebar { padding-top: 10px; padding-bottom: 8px; }
+  .workspace-switch { margin-top: 12px; }
+  .navigation { gap: 10px; margin-top: 14px; }
+  .sidebar-bottom { gap: 8px; padding-top: 8px; }
+  .chat-page { padding-top: 10px; padding-bottom: 10px; }
+  .welcome-block { margin-bottom: 12px; }
+  .welcome-block h1 { margin-top: 8px; font-size: clamp(25px, 4vh, 38px); }
+  .prompt-area { padding-block: 12px; }
+  .chat-panel { padding-block: 11px; }
+  .composer-wrap textarea { max-height: 110px; }
+}

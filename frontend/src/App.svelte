@@ -2211,7 +2211,7 @@
 <div class:collapsed={sidebarCollapsed} class:compact={compactMode} class:reduce-motion={reduceMotion} class:hints-hidden={!showHints} class="app-shell">
   <aside class="sidebar" aria-label="Primary navigation">
     <div class="brand-row">
-      <div class="brand-mark"><span>A</span><i></i></div>
+      <div class="brand-mark"><img src="/agenthub-icon.png" alt="" /></div>
       {#if !sidebarCollapsed}
         <div class="brand-copy">
           <strong>agent<span>hub</span></strong>
