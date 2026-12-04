@@ -48,7 +48,7 @@ func TestSendMessageSupportsAutomaticRoutingAndPersistsSelectedModel(t *testing.
 	defer store.Close()
 	service := New(store, provider)
 
-	preflight, err := service.SendMessageAuto("auto-preflight", "", "", "", "Use automatic routing.", false)
+	preflight, err := service.SendMessage("auto-preflight", "", "", "", "Use automatic routing.", false)
 	if err != nil { t.Fatal(err) }
 	if preflight.Status != "approval_required" || preflight.SelectedProviderID != "auto-provider" || preflight.SelectedModelID != "chat-model" {
 		t.Fatalf("automatic preflight = %#v", preflight)

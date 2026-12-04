@@ -443,6 +443,10 @@ export async function setConversationRoutingPreference(id: string, preference: R
   return await Call.ByName(`${chatService}.SetRoutingPreference`, id, preference) as Conversation;
 }
 
+export async function renameConversation(id: string, title: string): Promise<Conversation> {
+  return await Call.ByName(`${chatService}.RenameConversation`, id, title) as Conversation;
+}
+
 export async function deleteConversation(id: string): Promise<void> {
   await Call.ByName(`${chatService}.DeleteConversation`, id);
 }

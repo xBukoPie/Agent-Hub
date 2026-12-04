@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/xBukoPie/Agent-Hub/internal/modelrouter"
 
@@ -359,6 +360,21 @@ func (s *Store) SaveExchangeWithMediaAssets(conversationID, providerID, modelID,
 	if err != nil { return Conversation{}, fmt.Errorf("save assistant message: %w", err) }
 	if err := tx.Commit(); err != nil { return Conversation{}, fmt.Errorf("commit conversation exchange: %w", err) }
 	return s.Get(conversationID)
+}
+
+// Rename updates only the conversation title; message history remains unchanged.
+func (s *Store) Rename(id, title string) (Conversation, error) {
+	id = strings.TrimSpace(id)
+	title = strings.TrimSpace(title)
+	if id == "" { return Conversation{}, ErrNotFound }
+	if title == "" { return Conversation{}, errors.New("conversation title is required") }
+	if utf8.RuneCountInString(title) > 120 { return Conversation{}, errors.New("conversation title must be 120 characters or fewer") }
+	result, err := s.db.Exec("UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?", title, time.Now().UTC().Format(time.RFC3339Nano), id)
+	if err != nil { return Conversation{}, fmt.Errorf("rename conversation: %w", err) }
+	count, err := result.RowsAffected()
+	if err != nil { return Conversation{}, err }
+	if count == 0 { return Conversation{}, ErrNotFound }
+	return s.Get(id)
 }
 
 func (s *Store) Delete(id string) error {

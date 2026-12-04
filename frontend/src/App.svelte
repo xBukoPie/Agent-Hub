@@ -14,7 +14,7 @@
   import Integrations from './lib/Integrations.svelte';
   import Knowledge from './lib/Knowledge.svelte';
   import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, getProjectExecutionAssociations, addConversationToProject, removeConversationFromProject, setConversationProjectContext, getConversationProjectContext, addMediaAssetToProject, removeMediaAssetFromProject, addAgentTaskToProject, removeAgentTaskFromProject, addSwarmRunToProject, removeSwarmRunFromProject, type Project, type ProjectAssociations, type ProjectExecutionAssociations } from './lib/backend';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition, getUpdateStatus, checkForUpdates, downloadAndInstallUpdate, confirmUpdateStartup, type UpdateStatus } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, renameConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition, getUpdateStatus, checkForUpdates, downloadAndInstallUpdate, confirmUpdateStartup, type UpdateStatus } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'workflows' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -1657,6 +1657,38 @@
     }
   }
 
+  async function renameSavedConversation(id: string, currentTitle: string) {
+    if (!backendAvailable || chatBusy) return;
+    const proposed = window.prompt('Rename conversation', currentTitle);
+    if (proposed === null || !proposed.trim()) return;
+    try {
+      const updated = await renameConversation(id, proposed.trim());
+      conversations = conversations.map((item) => item.id === id ? { ...item, title: updated.title, updatedAt: updated.updatedAt } : item);
+      if (activeConversationId === id && activeConversation) activeConversation = { ...activeConversation, title: updated.title, updatedAt: updated.updatedAt };
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not rename conversation.');
+    }
+  }
+
+  async function deleteSavedConversation(id: string, title: string) {
+    if (!backendAvailable || chatBusy || !window.confirm('Delete "' + title + '" and its saved messages? This cannot be undone.')) return;
+    try {
+      await deleteConversation(id);
+      conversations = conversations.filter((item) => item.id !== id);
+      if (activeConversationId === id) {
+        activeConversationId = '';
+        activeConversation = null;
+        chatMessages = [];
+        chatProjectId = '';
+        chatKnowledgeEnabled = false;
+        chatKnowledgeQuery = '';
+        composer = '';
+      }
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Could not delete conversation.');
+    }
+  }
+
   async function openConversation(id: string) {
     if (!backendAvailable || chatBusy) return;
     try {
@@ -2208,6 +2240,23 @@
         </div>
       {/each}
     </nav>
+
+    {#if !sidebarCollapsed}
+      <section class="sidebar-chat-history" aria-label="Saved chats">
+        <div class="sidebar-chat-heading">CHATS <span>{conversations.length}</span></div>
+        {#if conversations.length === 0}
+          <p class="sidebar-chat-empty">Saved conversations will appear here.</p>
+        {:else}
+          {#each conversations as conversation (conversation.id)}
+            <div class:active={activeConversationId === conversation.id} class="sidebar-chat-row">
+              <button class="sidebar-chat-open" title={conversation.title} onclick={() => void openConversation(conversation.id)}>{conversation.title}</button>
+              <button class="sidebar-chat-action" aria-label="Rename {conversation.title}" title="Rename" disabled={chatBusy} onclick={() => void renameSavedConversation(conversation.id, conversation.title)}>R</button>
+              <button class="sidebar-chat-action danger" aria-label="Delete {conversation.title}" title="Delete" disabled={chatBusy} onclick={() => void deleteSavedConversation(conversation.id, conversation.title)}>×</button>
+            </div>
+          {/each}
+        {/if}
+      </section>
+    {/if}
 
     <div class="sidebar-bottom">
       {#if !sidebarCollapsed}

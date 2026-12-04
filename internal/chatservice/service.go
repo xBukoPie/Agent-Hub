@@ -230,6 +230,12 @@ func (s *Service) GetConversation(id string) (conversationstore.Conversation, er
 	return s.store.Get(id)
 }
 
+func (s *Service) RenameConversation(id, title string) (conversationstore.Conversation, error) {
+	if s == nil || s.store == nil { return conversationstore.Conversation{}, errors.New("conversation store is unavailable") }
+	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }
+	return s.store.Rename(id, title)
+}
+
 func (s *Service) DeleteConversation(id string) error {
 	if s == nil || s.store == nil { return errors.New("conversation store is unavailable") }
 	if s.lifecycleMu != nil { s.lifecycleMu.Lock(); defer s.lifecycleMu.Unlock() }

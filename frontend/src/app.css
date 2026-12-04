@@ -1847,3 +1847,18 @@ html, body, #app {
 .update-release-notes{margin:10px 0;padding:9px 11px;border:1px solid var(--line,#303b35);border-radius:8px;background:#111916;color:var(--muted,#9aa79d);font-size:11px;line-height:1.6}
 .update-release-notes summary{cursor:pointer;color:#d8e3d9;font-weight:600}
 .update-release-notes p{white-space:pre-wrap;margin:8px 0 0}
+
+
+/* Persistent conversation history in the primary sidebar. */
+.sidebar-chat-history{padding:12px 10px 10px;border-top:1px solid var(--line,#303b35);min-height:0;max-height:34%;overflow:auto}
+.sidebar-chat-heading{display:flex;justify-content:space-between;align-items:center;padding:0 7px 8px;color:var(--muted,#89968d);font-size:9px;font-weight:700;letter-spacing:.12em}
+.sidebar-chat-heading span{font-variant-numeric:tabular-nums}
+.sidebar-chat-empty{margin:0;padding:4px 7px;color:var(--muted,#89968d);font-size:10px;line-height:1.5}
+.sidebar-chat-row{display:flex;align-items:center;gap:3px;min-width:0;margin:2px 0;padding:2px;border:1px solid transparent;border-radius:7px}
+.sidebar-chat-row.active{background:rgba(166,201,140,.08);border-color:rgba(166,201,140,.18)}
+.sidebar-chat-open{flex:1;min-width:0;overflow:hidden;border:0;background:transparent;color:#c9cfc9;text-align:left;text-overflow:ellipsis;white-space:nowrap;padding:6px 5px;font:inherit;font-size:10px;cursor:pointer}
+.sidebar-chat-row.active .sidebar-chat-open{color:#e4eddf}
+.sidebar-chat-action{flex:0 0 auto;width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:#8d9a91;font-size:10px;cursor:pointer}
+.sidebar-chat-action:hover{background:#26312a;color:#e1e9df}
+.sidebar-chat-action.danger:hover{color:#e6a69b}
+.sidebar-chat-action:disabled{opacity:.4;cursor:not-allowed}

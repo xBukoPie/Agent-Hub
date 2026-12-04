@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,19 @@ func TestStorePersistsConversationAcrossReopen(t *testing.T) {
 	}
 	list, err := reopened.List(10)
 	if err != nil || len(list) != 1 || list[0].ID != id { t.Fatalf("list = %#v, %v", list, err) }
+}
+
+func TestRenameConversationPersistsTitle(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "conversations.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	saved, err := store.SaveExchange("", "provider-a", "model-a", "Hello", "Hi", 1, 1, time.Now())
+	if err != nil { t.Fatal(err) }
+	renamed, err := store.Rename(saved.ID, "Project planning")
+	if err != nil { t.Fatal(err) }
+	if renamed.Title != "Project planning" || len(renamed.Messages) != 2 { t.Fatalf("renamed conversation = %#v", renamed) }
+	if _, err := store.Rename(saved.ID, "   "); err == nil { t.Fatal("empty title should be rejected") }
+	if _, err := store.Rename(saved.ID, strings.Repeat("x", 121)); err == nil { t.Fatal("overlong title should be rejected") }
 }
 
 func TestDeleteConversationCascadesMessages(t *testing.T) {
