@@ -10,6 +10,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/xBukoPie/Agent-Hub/internal/modelgateway"
+
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 )
 
@@ -164,4 +166,29 @@ func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
 	if secondRequests.Load() != 2 {
 		t.Fatalf("re-enabled provider received %d catalog requests, want 2", secondRequests.Load())
 	}
+}
+
+func TestRuntimeModelStatusPersistsAcrossRestart(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" { http.NotFound(w, r); return }
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"model-runtime-status"}]}`))
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "providers.json")
+	credentials := memoryCredentials{"status-provider": "stable-key"}
+	first := New(providerconfig.NewStore(configPath), credentials, nil)
+	if err := first.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := first.SaveProvider(SaveProviderInput{ID:"status-provider", Name:"Status Provider", BaseURL:server.URL+"/v1", Enabled:true}); err != nil { t.Fatal(err) }
+	if _, err := first.ListProviderModels("status-provider"); err != nil { t.Fatal(err) }
+	if err := first.updateModelStatus("status-provider", "model-runtime-status", modelgateway.ModelStatusExhausted); err != nil { t.Fatal(err) }
+
+	second := New(providerconfig.NewStore(configPath), credentials, nil)
+	if err := second.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	models, err := second.ListProviderModels("status-provider")
+	if err != nil { t.Fatal(err) }
+	if len(models) != 1 { t.Fatalf("restored catalog has %d models, want 1", len(models)) }
+	if models[0].Status != modelgateway.ModelStatusExhausted { t.Fatalf("restored status = %q, want exhausted", models[0].Status) }
+	if models[0].Availability != modelgateway.AvailabilityUnknown { t.Fatalf("restored availability = %q, want unknown for runtime exhaustion", models[0].Availability) }
 }
