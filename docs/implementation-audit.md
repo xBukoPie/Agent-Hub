@@ -78,7 +78,7 @@ A production release must remain blocked until all of the following are true:
 
 - Previous baseline CI passed at commit `75574bdf`.
 - The full Go, release-script, Svelte/TypeScript and production frontend checks passed at commit `db4f7e52` in workflow run [47265311296](https://github.com/xBukoPie/Agent-Hub/actions/runs/47265311296).
-- A Windows packaging attempt at an earlier icon revision failed because the PNG asset was malformed. The asset was replaced; a successful package run against the corrected icon and latest source is still required.
+- The first Windows packaging attempt found a malformed PNG source; that source was replaced and locally decoded successfully. The next packaging attempt then exposed Wails' default macOS icon output path on a Windows runner. The build now disables macOS icon generation for this Windows-only target and ignores the generated Windows .ico; a successful package run is still required.
 - Local Windows desktop acceptance and target-device runtime measurements remain outstanding.
 
 ## Development guidance

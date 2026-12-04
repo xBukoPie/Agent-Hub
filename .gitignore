@@ -12,6 +12,9 @@ bin/
 build/windows/nsis/wails_tools.nsh
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 
+# Generated Windows icon from the shared app icon source.
+build/windows/icon.ico
+
 # Wails-generated assets for other target platforms
 build/darwin/
 build/ios/

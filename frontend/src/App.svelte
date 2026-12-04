@@ -3136,7 +3136,7 @@
 
 {#if helpOpen}
   <div class="overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) helpOpen = false; }}>
-    <section class="command-palette help-dialog" role="dialog" aria-modal="true" aria-label="Agent Hub help">
+    <div class="command-palette help-dialog" role="dialog" aria-modal="true" aria-label="Agent Hub help">
       <div class="command-input">
         <CircleHelp size={18} />
         <strong>Agent Hub help</strong>
@@ -3154,7 +3154,7 @@
           <a class="command-result" href="https://github.com/xBukoPie/Agent-Hub/tree/main/docs" target="_blank" rel="noreferrer"><BookOpen size={16} /><span>Read project documentation</span><ArrowUpRight size={14} /></a>
         </div>
       </div>
-    </section>
+    </div>
   </div>
 {/if}
 
