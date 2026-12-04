@@ -124,16 +124,6 @@ func (s *Service) providerModels(ctx context.Context, provider providerconfig.Pr
 				}
 			}
 		}
-		if adapterErr != nil && forceRefresh {
-			// A failed explicit refresh must not leave an older entry available
-			// to a later automatic-routing request.
-			s.catalogMu.Lock()
-			if entry, ok := s.catalogCache[provider.ID]; ok && entry.fingerprint == fingerprint {
-				delete(s.catalogCache, provider.ID)
-			}
-			s.catalogMu.Unlock()
-		}
-
 		s.catalogMu.Lock()
 		delete(s.catalogFlights, flightKey)
 		close(flight.done)

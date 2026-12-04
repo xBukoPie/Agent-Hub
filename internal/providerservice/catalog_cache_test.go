@@ -42,6 +42,30 @@ func TestProviderModelCatalogPersistsAcrossServiceRestart(t *testing.T) {
 	}
 }
 
+func TestFailedExplicitRefreshPreservesPreviouslyCachedCatalog(t *testing.T) {
+	var requests atomic.Int32
+	fail := atomic.Bool{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" { http.NotFound(w, r); return }
+		requests.Add(1)
+		if fail.Load() { http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable); return }
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"last-known-model"}]}`))
+	}))
+	defer server.Close()
+	service := New(providerconfig.NewStore(filepath.Join(t.TempDir(), "providers.json")), memoryCredentials{}, nil)
+	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := service.SaveProvider(SaveProviderInput{ID:"provider", Name:"Provider", BaseURL:server.URL+"/v1", Enabled:true}); err != nil { t.Fatal(err) }
+	if models, err := service.ListProviderModels("provider"); err != nil || len(models) != 1 { t.Fatalf("initial catalog = %#v, %v", models, err) }
+	fail.Store(true)
+	if _, err := service.RefreshProviderModels("provider"); err == nil { t.Fatal("explicit refresh should report the provider failure") }
+	models, err := service.ListProviderModels("provider")
+	if err != nil || len(models) != 1 || models[0].Ref.ID != "last-known-model" {
+		t.Fatalf("failed refresh should preserve last-known catalog: %#v, %v", models, err)
+	}
+	if requests.Load() != 2 { t.Fatalf("provider requests = %d, want initial discovery plus explicit refresh", requests.Load()) }
+}
+
 func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
 	var firstRequests atomic.Int32
 	firstServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

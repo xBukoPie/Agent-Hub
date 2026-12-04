@@ -92,8 +92,8 @@ restarts. Cache entries are scoped to the provider's current configuration and
 one-way credential fingerprint; configuration changes, credential rotation,
 and explicit refreshes invalidate or replace the cached catalog. Startup loads
 valid cached catalogs without contacting providers. First-time discovery and
-explicit **Refresh models** actions perform network discovery. Failed refreshes
-do not fall back to stale catalog data. The current OpenAI-compatible and
+explicit **Refresh models** actions perform network discovery. A failed explicit refresh reports its error but preserves the last-known catalog
+for later use; it never silently reports that stale data was freshly refreshed. The current OpenAI-compatible and
 Cloudflare model-list adapters report pricing as unknown, so they require
 approval rather than being assumed free.
 
