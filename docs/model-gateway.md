@@ -29,9 +29,12 @@ The gateway is an independent domain package. It is not registered directly as a
 - `Provider` describes the adapter boundary: provider metadata, model discovery, and generation. The message contract can carry image, audio, and video references, while each adapter independently decides which payloads it can transmit.
 - `ProviderDescriptor` identifies a provider independently from any model.
 - `ModelRef` always identifies both the provider and provider-scoped model ID.
-- `Model` carries capabilities, availability, pricing status, and limits as separate metadata.
-- `PricingUnknown`, `PricingFree`, and `PricingPaid` are distinct states. Unknown pricing is not treated as free.
-- `AvailabilityUnknown`, `AvailabilityAvailable`, and `AvailabilityUnavailable` are distinct states.
+- `Model` carries capabilities, lifecycle status, legacy availability, pricing status, and limits as separate metadata.
+- Lifecycle status is one of `listed`, `ready`, `paid`, `exhausted`, `unavailable`, or `temporary_error`.
+- A model returned by a provider's catalog is only `listed`; it is not considered `ready` merely because discovery succeeded.
+- Legacy catalog entries without an explicit lifecycle status are mapped conservatively by `Model.EffectiveStatus()`: paid pricing becomes `paid`, explicit unavailability becomes `unavailable`, and other entries remain `listed`.
+- Pricing remains a separate axis: `PricingUnknown`, `PricingFree`, and `PricingPaid` are distinct. Unknown pricing is not treated as free.
+- The router excludes explicitly `exhausted` and `unavailable` models. Paid status still requires paid approval, and temporary-error/listed models remain candidates for later user requests.
 - `Router` routes explicitly to the provider selected by `ModelRef`; it does not silently choose a different provider or model.
 
 ## Current behavior
