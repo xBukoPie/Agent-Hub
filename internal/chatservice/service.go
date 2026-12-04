@@ -258,8 +258,11 @@ func (s *Service) SendMessageWithKnowledge(requestID, conversationID, providerID
 // in the approval prompt, preventing consent from silently applying to a new
 // candidate if provider discovery changes between attempts.
 func (s *Service) SendMessageAuto(requestID, conversationID, pinnedProviderID, pinnedModelID, content string, consent bool) (SendMessageResult, error) {
-	if strings.TrimSpace(pinnedProviderID) == "" || strings.TrimSpace(pinnedModelID) == "" {
-		return SendMessageResult{}, errors.New("a pinned provider and model are required for approved automatic routing")
+	// An unpinned call is the initial Auto-routing attempt. If policy requires
+	// consent, the result returns the selected candidate; the approval retry
+	// then supplies both pinned IDs so consent applies only to that candidate.
+	if (strings.TrimSpace(pinnedProviderID) == "") != (strings.TrimSpace(pinnedModelID) == "") {
+		return SendMessageResult{}, errors.New("pinned provider and model must be supplied together")
 	}
 	return s.sendMessage(requestID, conversationID, "", "", content, nil, nil, consent, pinnedProviderID, pinnedModelID, "", "")
 }

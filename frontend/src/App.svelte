@@ -60,7 +60,7 @@
   let searchOpen = false;
   let searchTerm = '';
   let searchInput: HTMLInputElement | undefined;
-  let selectedProviderId = '';
+  let selectedProviderId = '__auto__';
   let selectedModelId = '';
   let conversations: ConversationSummary[] = [];
   let activeConversationId = '';
