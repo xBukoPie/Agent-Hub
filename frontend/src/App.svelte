@@ -14,7 +14,7 @@
   import Integrations from './lib/Integrations.svelte';
   import Knowledge from './lib/Knowledge.svelte';
   import { getProject, listProjects, createProject, updateProject, archiveProject, restoreProject, deleteProject, getProjectAssociations, getProjectExecutionAssociations, addConversationToProject, removeConversationFromProject, setConversationProjectContext, getConversationProjectContext, addMediaAssetToProject, removeMediaAssetFromProject, addAgentTaskToProject, removeAgentTaskFromProject, addSwarmRunToProject, removeSwarmRunFromProject, type Project, type ProjectAssociations, type ProjectExecutionAssociations } from './lib/backend';
-  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, renameConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition, getUpdateStatus, checkForUpdates, downloadAndInstallUpdate, confirmUpdateStartup, type UpdateStatus } from './lib/backend';
+  import { getAppearance, getHealth, updateAppearance, getRoutingPreference, updateRoutingPreference, setConversationRoutingPreference, getExecutionPolicy, updateExecutionPolicy, getUsageOverview, listProviders, saveProvider, setProviderEnabled, deleteProvider, testProviderConnection, listProviderModels, refreshProviderModels, testProviderModel, listCapabilityEvidence, clearCapabilityEvidence, saveProviderCredential, listConversations, getConversation, renameConversation, deleteConversation, sendChatMessage, sendChatMessageWithAttachments, sendAutoChatMessageWithAttachments, sendChatMessageWithMediaAssets, sendAutoChatMessageWithMediaAssets, sendChatMessageWithAttachmentsAndMediaAssets, sendAutoChatMessageWithAttachmentsAndMediaAssets, importMediaAsset, getMediaAssetContent, listMediaAssets, deleteMediaAsset, sendAutoChatMessage, sendChatMessageWithKnowledge, cancelChatMessage, type ImageAttachment, type MediaAssetReference, type Appearance, type RoutingPreference, type ExecutionPolicy, type UsageOverview, type ProviderInfo, type ProviderConnectionResult, type ProviderModel, type ModelTestResult, type CapabilityEvidence, type Conversation, type ConversationSummary, type ConversationMessage, type AgentProfile, listAgentProfiles, saveAgentProfile, deleteAgentProfile, runProfileTask, cancelProfileTask, approveToolTask, rejectToolTask, listTaskHistory, listSwarmRuns, getTaskHistory, deleteTaskHistory, type AgentTaskResult, type TaskHistorySummary, type TaskHistoryRecord, type SwarmRun, type InstalledSkill, type SkillPreview, type SkillInstructions, type SkillUpdatePreview, refreshSkills, getAgentSkills, getAgentSkillAssignments, setGlobalSkillEnabled, setAgentSkillEnabled, installSkillFromDirectory, importSkillFromZIP, importSkillFromGitHub, stageSkillUpdate, getStagedSkillUpdate, applyStagedSkillUpdate, discardStagedSkillUpdate, uninstallSkill, previewSkillInstructions, markSkillReviewed, loadSkillInstructions, listTools, getAgentToolPermissions, setAgentToolPermission, type ToolDefinition, getUpdateStatus, checkForUpdates, downloadAndInstallUpdate, confirmUpdateStartup, type UpdateStatus } from './lib/backend';
 
   type PageId = 'chat' | 'projects' | 'knowledge' | 'agents' | 'swarms' | 'workflows' | 'integrations' | 'models' | 'activity' | 'settings';
   type NavItem = { id: PageId; label: string; icon: any };
@@ -288,10 +288,11 @@
       providerModelsById = Object.fromEntries(Object.entries(providerModelsById).filter(([id]) => validIds.has(id)));
       modelTests = Object.fromEntries(Object.entries(modelTests).filter(([key]) => validIds.has(key.split('/')[0])));
       providerDiscoveryErrors = {};
-      // Discover sequentially to avoid sending a burst of requests to providers.
+      // Load cached catalogs on startup. Network discovery is reserved for
+      // explicit refresh actions or a changed provider/credential fingerprint.
       for (const provider of providers) {
         if (!provider.enabled) continue;
-        await discoverProviderModels(provider.id);
+        await loadCachedProviderModels(provider.id);
       }
       await loadCapabilityEvidence();
       const canUseText = (model: ProviderModel) => !model.capabilitiesKnown || (model.capabilities.textInput && model.capabilities.textOutput);
@@ -350,7 +351,7 @@
       capabilityEvidence = await listCapabilityEvidence();
       const provider = providers.find((item) => item.id === evidence.providerId);
       if (provider?.enabled) {
-        await discoverProviderModels(provider.id);
+        await loadCachedProviderModels(provider.id);
       } else {
         providerModelsById = {
           ...providerModelsById,
@@ -368,18 +369,30 @@
     }
   }
 
+  async function loadCachedProviderModels(providerId: string) {
+    try {
+      const models = await listProviderModels(providerId);
+      providerModelsById = { ...providerModelsById, [providerId]: models };
+      providerDiscoveryErrors = { ...providerDiscoveryErrors, [providerId]: '' };
+    } catch (error) {
+      providerDiscoveryErrors = {
+        ...providerDiscoveryErrors,
+        [providerId]: error instanceof Error ? error.message : 'Cached model catalog could not be loaded.'
+      };
+    }
+  }
+
   async function discoverProviderModels(providerId: string) {
     discoveringProviders = { ...discoveringProviders, [providerId]: true };
     providerDiscoveryErrors = { ...providerDiscoveryErrors, [providerId]: '' };
     try {
-      const models = await listProviderModels(providerId);
+      const models = await refreshProviderModels(providerId);
       providerModelsById = { ...providerModelsById, [providerId]: models };
     } catch (error) {
       providerDiscoveryErrors = {
         ...providerDiscoveryErrors,
         [providerId]: error instanceof Error ? error.message : 'Model discovery failed.'
       };
-      providerModelsById = { ...providerModelsById, [providerId]: [] };
     } finally {
       discoveringProviders = { ...discoveringProviders, [providerId]: false };
     }

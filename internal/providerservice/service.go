@@ -390,6 +390,18 @@ func (s *Service) ListProviderModels(providerID string) ([]modelgateway.Model,er
 	return s.providerModels(context.Background(), provider, false)
 }
 
+// RefreshProviderModels performs model discovery only when explicitly requested by the user.
+func (s *Service) RefreshProviderModels(providerID string) ([]modelgateway.Model, error) {
+	provider, ok := s.get(providerID)
+	if !ok {
+		return nil, fmt.Errorf("provider %q not found", providerID)
+	}
+	if !provider.Enabled {
+		return nil, errors.New("provider is disabled")
+	}
+	return s.providerModels(context.Background(), provider, true)
+}
+
 type ChatGenerationResult struct {
 	Status string `json:"status"`
 	Message string `json:"message"`

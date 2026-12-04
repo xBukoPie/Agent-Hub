@@ -355,6 +355,10 @@ export async function listProviderModels(providerId: string): Promise<ProviderMo
   return await Call.ByName(`${providerService}.ListProviderModels`, providerId) as ProviderModel[];
 }
 
+export async function refreshProviderModels(providerId: string): Promise<ProviderModel[]> {
+  return await Call.ByName(`${providerService}.RefreshProviderModels`, providerId) as ProviderModel[];
+}
+
 export async function testProviderModel(providerId: string, modelId: string, consent: boolean): Promise<ModelTestResult> {
   return await Call.ByName(`${providerService}.TestProviderModel`, providerId, modelId, consent) as ModelTestResult;
 }
