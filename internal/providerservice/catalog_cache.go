@@ -265,9 +265,56 @@ func (s *Service) modelCatalogCachePath() string {
 	return s.store.Path() + ".models.json"
 }
 
-// markModelUnavailable persists a provider-reported model-specific plan restriction
-// in the derived catalog. An explicit refresh or credential/config change can clear it.
+// updateModelStatus persists a runtime observation in the derived catalog.
+// A discovery refresh replaces these observations with the provider's latest
+// catalog, while ordinary app restarts preserve them.
+func (s *Service) updateModelStatus(providerID, modelID string, status modelgateway.ModelStatus) error {
+	valid := map[modelgateway.ModelStatus]bool{
+		modelgateway.ModelStatusListed: true, modelgateway.ModelStatusReady: true,
+		modelgateway.ModelStatusPaid: true, modelgateway.ModelStatusExhausted: true,
+		modelgateway.ModelStatusUnavailable: true, modelgateway.ModelStatusTemporaryError: true,
+	}
+	if !valid[status] { return fmt.Errorf("invalid model lifecycle status %q", status) }
+	provider, ok := s.get(providerID)
+	if !ok { return nil }
+	fingerprint, err := s.providerCatalogFingerprint(provider)
+	if err != nil { return err }
+	s.catalogMu.Lock()
+	entry, ok := s.catalogCache[providerID]
+	if !ok || entry.fingerprint != fingerprint {
+		s.catalogMu.Unlock()
+		return nil
+	}
+	models := cloneModelCatalog(entry.models)
+	found := false
+	for i := range models {
+		if models[i].Ref.ID != modelID || string(models[i].Ref.ProviderID) != providerID { continue }
+		models[i].Status = status
+		switch status {
+		case modelgateway.ModelStatusUnavailable:
+			models[i].Availability = modelgateway.AvailabilityUnavailable
+		case modelgateway.ModelStatusReady, modelgateway.ModelStatusPaid:
+			models[i].Availability = modelgateway.AvailabilityAvailable
+		case modelgateway.ModelStatusListed, modelgateway.ModelStatusTemporaryError:
+			models[i].Availability = modelgateway.AvailabilityUnknown
+		}
+		found = true
+		break
+	}
+	if found {
+		entry.models = models
+		s.catalogCache[providerID] = entry
+	}
+	s.catalogMu.Unlock()
+	if !found { return nil }
+	return s.persistModelCatalogs()
+}
+
+// markModelUnavailable persists a provider-reported model-specific plan restriction.
 func (s *Service) markModelUnavailable(providerID, modelID string) error {
+	return s.updateModelStatus(providerID, modelID, modelgateway.ModelStatusUnavailable)
+}
+
 	provider, ok := s.get(providerID)
 	if !ok {
 		return nil

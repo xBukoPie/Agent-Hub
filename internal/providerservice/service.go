@@ -668,6 +668,12 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 	}
 	if err != nil {
 		result.Text = partial.String()
+		status := modelStatusForRuntimeError(err)
+		if status != "" {
+			if statusErr := s.updateModelStatus(providerID, modelID, status); statusErr != nil && s.logger != nil {
+				s.logger.Warn("could not persist model failure status", "provider_id", providerID, "model_id", modelID, "error", statusErr)
+			}
+		}
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 			result.Status = "cancelled"
 			result.Message = "Request cancelled. The provider may already have processed part or all of it."
@@ -687,6 +693,9 @@ func (s *Service) generateChatStreamWithCost(parent context.Context, providerID,
 		return result
 	}
 	recordChatOutcome(s.ledger, s.logger, estimateID, providerID, modelID, external, usageledger.OutcomeSuccess, time.Since(generationStartedAt), response.Usage, estimatedCost)
+	if statusErr := s.updateModelStatus(providerID, modelID, modelgateway.ModelStatusReady); statusErr != nil && s.logger != nil {
+		s.logger.Warn("could not persist successful model status", "provider_id", providerID, "model_id", modelID, "error", statusErr)
+	}
 	result.Status = "generated"
 	result.Message = "Generation completed."
 	result.Text = response.Text
@@ -1067,6 +1076,11 @@ func (s *Service) TestProviderModel(providerID, modelID string, consent bool) Mo
 	// while unknown token usage is not misrepresented as actual usage.
 	if err != nil {
 		result.Status, result.Message = classifyModelTestError(err)
+		if lifecycle := modelStatusForRuntimeError(err); lifecycle != "" {
+			if statusErr := s.updateModelStatus(providerID, result.ModelID, lifecycle); statusErr != nil && s.logger != nil {
+				s.logger.Warn("could not persist model test failure status", "provider_id", providerID, "model_id", result.ModelID, "error", statusErr)
+			}
+		}
 		if result.Status == "unavailable" {
 			result.Availability = modelgateway.AvailabilityUnavailable
 		}
@@ -1074,6 +1088,9 @@ func (s *Service) TestProviderModel(providerID, modelID string, consent bool) Mo
 	}
 	result.Status = "available"
 	result.Availability = modelgateway.AvailabilityAvailable
+	if statusErr := s.updateModelStatus(providerID, result.ModelID, modelgateway.ModelStatusReady); statusErr != nil && s.logger != nil {
+		s.logger.Warn("could not persist successful model test status", "provider_id", providerID, "model_id", result.ModelID, "error", statusErr)
+	}
 	result.Message = "A generation request succeeded."
 	result.InputTokens = response.Usage.InputTokens
 	result.OutputTokens = response.Usage.OutputTokens
@@ -1151,4 +1168,41 @@ func safeError(err error) string {
 	message:=strings.TrimSpace(err.Error())
 	if len(message)>500 { message=message[:500] }
 	return message
+}
+
+func modelStatusForRuntimeError(err error) modelgateway.ModelStatus {
+	if err == nil { return "" }
+	if isModelPlanUnavailableError(err) || isExplicitModelNotFoundError(err) {
+		return modelgateway.ModelStatusUnavailable
+	}
+	if isModelQuotaExhaustedError(err) {
+		return modelgateway.ModelStatusExhausted
+	}
+	if isRetryableAutomaticError(err) {
+		return modelgateway.ModelStatusTemporaryError
+	}
+	return ""
+}
+
+func isExplicitModelNotFoundError(err error) bool {
+	var apiErr modelgateway.ProviderAPIError
+	if !errors.As(err, &apiErr) { return false }
+	code := strings.ToLower(strings.TrimSpace(apiErr.ProviderCode()))
+	message := strings.ToLower(strings.TrimSpace(apiErr.ProviderMessage()))
+	return code == "model_not_found" || (apiErr.HTTPStatusCode() == http.StatusNotFound &&
+		(strings.Contains(message, "model not found") || strings.Contains(message, "model does not exist")))
+}
+
+// Only provider messages that explicitly describe exhausted quota/credits are
+// terminal. Generic HTTP 429 rate limiting remains temporary and retryable.
+func isModelQuotaExhaustedError(err error) bool {
+	var apiErr modelgateway.ProviderAPIError
+	if !errors.As(err, &apiErr) || apiErr.HTTPStatusCode() != http.StatusTooManyRequests { return false }
+	message := strings.ToLower(strings.TrimSpace(apiErr.ProviderMessage()))
+	return strings.Contains(message, "quota exceeded") ||
+		strings.Contains(message, "quota exhausted") ||
+		strings.Contains(message, "credits exhausted") ||
+		strings.Contains(message, "insufficient credits") ||
+		strings.Contains(message, "usage limit reached") ||
+		strings.Contains(message, "monthly limit reached")
 }
