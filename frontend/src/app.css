@@ -1945,3 +1945,9 @@ body { min-height: 100dvh; }
 .help-content p strong { color: var(--text-primary); }
 .help-actions { display: grid; gap: 5px; margin-top: 5px; }
 .help-actions a { text-decoration: none; }
+
+
+@media (max-width: 900px) {
+  .app-shell:not(.collapsed) .new-chat-button span,
+  .app-shell:not(.collapsed) .new-chat-button kbd { display: none; }
+}

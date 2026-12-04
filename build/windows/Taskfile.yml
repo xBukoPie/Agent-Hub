@@ -6,6 +6,11 @@ includes:
 tasks:
   build:
     summary: Builds Agent Hub for Windows x64
+    preconditions:
+      - sh: test -s "{{.ROOT_DIR}}/build/appicon.png"
+        msg: "The application icon source build/appicon.png is required."
+      - sh: test -s "{{.ROOT_DIR}}/frontend/public/agenthub-icon.png"
+        msg: "The frontend application icon frontend/public/agenthub-icon.png is required."
     deps:
       - task: common:build:frontend
         vars:

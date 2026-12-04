@@ -2,6 +2,10 @@
 
 A Windows-first desktop workspace for working with multiple AI models and agents through a unified environment.
 
+## Implementation status
+
+See [Implementation Audit](docs/implementation-audit.md) for the current milestone assessment, capability boundaries, and release gates.
+
 ## Current direction
 
 - **Desktop runtime:** Go + Wails 3
