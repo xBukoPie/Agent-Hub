@@ -295,6 +295,7 @@ export type ProviderModel = {
   };
   capabilitiesKnown: boolean;
   capabilityDetails?: CapabilityEvidenceDetail[];
+  status?: 'listed' | 'ready' | 'paid' | 'exhausted' | 'unavailable' | 'temporary_error';
   availability: 'unknown' | 'available' | 'unavailable';
   pricing: {
     status: 'unknown' | 'free' | 'paid';

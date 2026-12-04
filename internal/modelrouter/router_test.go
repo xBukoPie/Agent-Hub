@@ -160,3 +160,51 @@ func TestRankFiltersByExplicitMultimodalDirection(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(got) != 0 { t.Fatalf("models without video input were accepted: %#v", got) }
 }
+
+func TestRankRespectsExplicitModelLifecycleStatus(t *testing.T) {
+	statuses := []modelgateway.ModelStatus{
+		modelgateway.ModelStatusListed,
+		modelgateway.ModelStatusReady,
+		modelgateway.ModelStatusPaid,
+		modelgateway.ModelStatusExhausted,
+		modelgateway.ModelStatusUnavailable,
+		modelgateway.ModelStatusTemporaryError,
+	}
+	items := make([]Candidate, 0, len(statuses))
+	for i, status := range statuses {
+		item := candidate("p", string(status), Evidence{})
+		item.Model.Status = status
+		if status == modelgateway.ModelStatusPaid {
+			item.Model.Pricing.Status = modelgateway.PricingPaid
+		}
+		items = append(items, item)
+		_ = i
+	}
+	got, err := Rank(PreferenceBalance, items, Requirements{})
+	if err != nil { t.Fatal(err) }
+	seen := map[string]bool{}
+	for _, item := range got { seen[item.Candidate.Model.Ref.ID] = true }
+	for _, status := range []modelgateway.ModelStatus{modelgateway.ModelStatusListed, modelgateway.ModelStatusReady, modelgateway.ModelStatusTemporaryError} {
+		if !seen[string(status)] { t.Errorf("%s model should remain eligible", status) }
+	}
+	for _, status := range []modelgateway.ModelStatus{modelgateway.ModelStatusPaid, modelgateway.ModelStatusExhausted, modelgateway.ModelStatusUnavailable} {
+		if seen[string(status)] { t.Errorf("%s model should not be eligible without paid approval", status) }
+	}
+	paid, err := Rank(PreferenceBalance, items, Requirements{AllowPaid:true})
+	if err != nil { t.Fatal(err) }
+	for _, item := range paid {
+		if item.Candidate.Model.Status == modelgateway.ModelStatusExhausted || item.Candidate.Model.Status == modelgateway.ModelStatusUnavailable {
+			t.Errorf("terminal model status %s became eligible with paid approval", item.Candidate.Model.Status)
+		}
+	}
+}
+
+func TestEffectiveStatusMapsLegacyCatalogsConservatively(t *testing.T) {
+	listed := modelgateway.Model{Availability:modelgateway.AvailabilityAvailable, Pricing:modelgateway.ModelPricing{Status:modelgateway.PricingFree}}
+	if got := listed.EffectiveStatus(); got != modelgateway.ModelStatusListed { t.Fatalf("legacy listed status = %q", got) }
+	paid := modelgateway.Model{Pricing:modelgateway.ModelPricing{Status:modelgateway.PricingPaid}}
+	if got := paid.EffectiveStatus(); got != modelgateway.ModelStatusPaid { t.Fatalf("legacy paid status = %q", got) }
+	unavailable := modelgateway.Model{Availability:modelgateway.AvailabilityUnavailable}
+	if got := unavailable.EffectiveStatus(); got != modelgateway.ModelStatusUnavailable { t.Fatalf("legacy unavailable status = %q", got) }
+}
+

@@ -50,6 +50,20 @@ const (
 	AvailabilityUnavailable ModelAvailability = "unavailable"
 )
 
+// ModelStatus describes what is currently known about a model. Provider
+// discovery alone produces LISTED, not READY; READY requires a successful
+// user-requested generation. Pricing remains a separate, authoritative axis.
+type ModelStatus string
+
+const (
+	ModelStatusListed ModelStatus = "listed"
+	ModelStatusReady ModelStatus = "ready"
+	ModelStatusPaid ModelStatus = "paid"
+	ModelStatusExhausted ModelStatus = "exhausted"
+	ModelStatusUnavailable ModelStatus = "unavailable"
+	ModelStatusTemporaryError ModelStatus = "temporary_error"
+)
+
 type PricingStatus string
 
 const (
@@ -67,6 +81,7 @@ type ModelPricing struct {
 
 type Model struct {
 	Ref          ModelRef           `json:"ref"`
+	Status       ModelStatus        `json:"status,omitempty"`
 	Name         string             `json:"name"`
 	Description  string             `json:"description,omitempty"`
 	Capabilities ModelCapabilities  `json:"capabilities"`
@@ -197,4 +212,21 @@ type ProviderAPIError interface {
 	ProviderCode() string
 	ProviderMessage() string
 	RetryDelay() string
+}
+
+// EffectiveStatus returns the explicit status when present, otherwise a
+// conservative compatibility mapping for catalogs written before status
+// tracking existed. A provider-listed model is never assumed READY.
+func (m Model) EffectiveStatus() ModelStatus {
+	switch m.Status {
+	case ModelStatusListed, ModelStatusReady, ModelStatusPaid, ModelStatusExhausted, ModelStatusUnavailable, ModelStatusTemporaryError:
+		return m.Status
+	}
+	if m.Pricing.Status == PricingPaid {
+		return ModelStatusPaid
+	}
+	if m.Availability == AvailabilityUnavailable {
+		return ModelStatusUnavailable
+	}
+	return ModelStatusListed
 }

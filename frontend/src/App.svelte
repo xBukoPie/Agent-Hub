@@ -543,16 +543,26 @@
 
   function modelAvailabilityLabel(model: ProviderModel): string {
     const result = modelTests[modelKey(model)];
-    if (!result) return model.availability === 'unknown' ? 'Not tested' : model.availability;
-    if (result.status === 'available') return 'Available';
-    if (result.status === 'unavailable') return 'Unavailable';
-    if (result.status === 'authentication_required') return 'Authentication required';
-    if (result.status === 'rate_limited') return 'Rate limited';
-    if (result.status === 'disabled') return 'Provider disabled';
-    if (result.status === 'not_found') return 'Provider not found';
-    if (result.status === 'approval_required') return 'Approval required';
-    if (result.status === 'blocked') return 'Blocked by policy';
-    return 'Test error';
+    if (result) {
+      if (result.status === 'available') return 'Ready · test succeeded';
+      if (result.status === 'unavailable') return 'Unavailable';
+      if (result.status === 'authentication_required') return 'Authentication required';
+      if (result.status === 'rate_limited') return 'Temporary error · rate limited';
+      if (result.status === 'disabled') return 'Provider disabled';
+      if (result.status === 'not_found') return 'Provider not found';
+      if (result.status === 'approval_required') return 'Approval required';
+      if (result.status === 'blocked') return 'Blocked by policy';
+      return 'Temporary error · test failed';
+    }
+    switch (model.status) {
+      case 'ready': return 'Ready';
+      case 'paid': return 'Paid';
+      case 'exhausted': return 'Exhausted';
+      case 'unavailable': return 'Unavailable';
+      case 'temporary_error': return 'Temporary error';
+      case 'listed': return 'Listed · not verified';
+      default: return model.availability === 'unavailable' ? 'Unavailable' : 'Listed · not verified';
+    }
   }
 
   function modelPricingLabel(model: ProviderModel): string {
@@ -2976,7 +2986,7 @@
                           <div class="provider-model-row">
                             <div class="provider-model-identity"><strong>{model.name}</strong><small>{model.ref.id}</small></div>
                             <div class="provider-model-facts">
-                              <span><small>Availability</small><strong>{modelAvailabilityLabel(model)}</strong></span>
+                              <span><small>Status</small><strong>{modelAvailabilityLabel(model)}</strong></span>
                               <span><small>Pricing</small><strong>{modelPricingLabel(model)}</strong></span>
                               <span><small>Capabilities</small><strong>{modelCapabilitiesLabel(model)}</strong></span>
                               <span><small>Tool support evidence</small><strong>{modelToolCallingEvidenceLabel(model)}</strong></span>
