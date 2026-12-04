@@ -2,7 +2,7 @@
   import {
     Activity, ArrowRight, ArrowUpRight, BookOpen, Bot, Check, ChevronDown,
     ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FileAudio, Video, FolderKanban,
-    GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, Network,
+    GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings, Square,
     ShieldCheck, SlidersHorizontal, Sparkles, Workflow, X
   } from '@lucide/svelte';
