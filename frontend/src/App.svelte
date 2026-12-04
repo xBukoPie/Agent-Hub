@@ -1,8 +1,8 @@
 <script lang="ts">
   import {
-    Activity, ArrowRight, ArrowUpRight, Bell, BookOpen, Bot, Check, ChevronDown,
+    Activity, ArrowRight, ArrowUpRight, BookOpen, Bot, Check, ChevronDown,
     ChevronRight, CircleHelp, Cloud, Cpu, Database, FileText, FileAudio, Video, FolderKanban,
-    GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, MoreHorizontal, Network,
+    GitBranch, Globe, Layers3, LockKeyhole, MessageSquare, Network,
     Paperclip, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Send, Settings, Square,
     ShieldCheck, SlidersHorizontal, Sparkles, Workflow, X
   } from '@lucide/svelte';
@@ -58,6 +58,7 @@
   let activePage: PageId = 'chat';
   let sidebarCollapsed = false;
   let searchOpen = false;
+  let helpOpen = false;
   let searchTerm = '';
   let searchInput: HTMLInputElement | undefined;
   let selectedProviderId = '__auto__';
@@ -2223,13 +2224,12 @@
       </button>
     </div>
 
-    <button class="workspace-switch" onclick={() => showNotice('Workspace switching will be connected in a later milestone.')}>
+    <div class="workspace-switch" aria-label="Current workspace">
       <span class="workspace-avatar">A</span>
       {#if !sidebarCollapsed}
-        <span class="workspace-copy"><strong>Personal workspace</strong><small>Local preview</small></span>
-        <ChevronDown size={15} />
+        <span class="workspace-copy"><strong>Personal workspace</strong><small>Local workspace</small></span>
       {/if}
-    </button>
+    </div>
 
     <button class="new-chat-button" onclick={startNewChat} aria-label="Start a new chat" disabled={chatBusy}>
       <Plus size={17} />
@@ -2281,8 +2281,7 @@
       <div class="profile-row">
         <div class="profile-avatar">XB</div>
         {#if !sidebarCollapsed}
-          <div class="profile-copy"><strong>Workspace owner</strong><small>Personal space</small></div>
-          <button class="icon-button profile-more" aria-label="More profile options" onclick={() => showNotice('Profile options are not connected yet.')}><MoreHorizontal size={18} /></button>
+          <div class="profile-copy"><strong>Local profile</strong><small>This device</small></div>
         {/if}
       </div>
     </div>
@@ -2297,8 +2296,8 @@
         <button class="search-trigger" onclick={() => void openSearch()}>
           <Search size={15} /><span>Search anything</span><kbd>Ctrl K</kbd>
         </button>
-        <button class="icon-button topbar-icon" aria-label="Notifications" onclick={() => showNotice('You are all caught up in this preview.')}><Bell size={17} /></button>
-        <button class="icon-button topbar-icon" aria-label="Help" onclick={() => showNotice('Help and documentation will be added later.')}><CircleHelp size={17} /></button>
+        <button class="icon-button topbar-icon" aria-label="Open activity" title="Open activity" onclick={() => navigate('activity')}><Activity size={17} /></button>
+        <button class="icon-button topbar-icon" aria-label="Help" title="Help" onclick={() => helpOpen = true}><CircleHelp size={17} /></button>
       </div>
     </header>
 
@@ -3134,6 +3133,30 @@
     </div>
   </main>
 </div>
+
+{#if helpOpen}
+  <div class="overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) helpOpen = false; }}>
+    <section class="command-palette help-dialog" role="dialog" aria-modal="true" aria-label="Agent Hub help">
+      <div class="command-input">
+        <CircleHelp size={18} />
+        <strong>Agent Hub help</strong>
+        <button class="icon-button" aria-label="Close help" onclick={() => helpOpen = false}><X size={17} /></button>
+      </div>
+      <div class="help-content">
+        <h3>Getting started</h3>
+        <p><strong>Models:</strong> Add a provider in Models, save its credentials, and use Refresh models only when you want to update its catalog. Auto routing chooses among eligible models.</p>
+        <p><strong>Projects:</strong> Use Projects to group conversations and execution history. Select a Project in Chat when you want to associate a conversation with it.</p>
+        <p><strong>Agents and Swarms:</strong> Create reusable agent profiles, review their permissions, and inspect task or swarm history after execution.</p>
+        <p><strong>Knowledge:</strong> Register a local Markdown Vault, scope it to a Project, then explicitly enable Knowledge retrieval when sending a message.</p>
+        <div class="help-actions">
+          <button class="command-result" onclick={() => { helpOpen = false; navigate('models'); }}><Cpu size={16} /><span>Open Models</span><ArrowUpRight size={14} /></button>
+          <button class="command-result" onclick={() => { helpOpen = false; navigate('settings'); }}><Settings size={16} /><span>Open Settings</span><ArrowUpRight size={14} /></button>
+          <a class="command-result" href="https://github.com/xBukoPie/Agent-Hub/tree/main/docs" target="_blank" rel="noreferrer"><BookOpen size={16} /><span>Read project documentation</span><ArrowUpRight size={14} /></a>
+        </div>
+      </div>
+    </section>
+  </div>
+{/if}
 
 {#if searchOpen}
   <div class="overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) searchOpen = false; }}>

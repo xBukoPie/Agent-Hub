@@ -1933,3 +1933,15 @@ body { min-height: 100dvh; }
   .chat-panel { padding-block: 11px; }
   .composer-wrap textarea { max-height: 110px; }
 }
+
+
+/* In-app help panel and non-interactive current-workspace identity. */
+.workspace-switch { cursor: default; }
+.workspace-switch:hover { background: #111717; border-color: var(--line-soft); }
+.help-dialog { width: min(560px, calc(100vw - 28px)); }
+.help-content { display: grid; gap: 10px; padding: 18px 20px 20px; }
+.help-content h3 { margin: 0; color: var(--text-primary); font-size: 14px; }
+.help-content p { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.65; }
+.help-content p strong { color: var(--text-primary); }
+.help-actions { display: grid; gap: 5px; margin-top: 5px; }
+.help-actions a { text-decoration: none; }
