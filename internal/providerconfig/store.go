@@ -70,6 +70,12 @@ func NewStore(path string) *Store {
 	return &Store{path: path}
 }
 
+// Path returns the configuration file path so adjacent derived caches can be stored safely.
+func (s *Store) Path() string {
+	if s == nil { return "" }
+	return s.path
+}
+
 func DefaultPath() (string, error) {
 	root, err := os.UserConfigDir()
 	if err != nil {

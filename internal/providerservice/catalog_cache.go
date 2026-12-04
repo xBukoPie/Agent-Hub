@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/xBukoPie/Agent-Hub/internal/credentials"
@@ -14,7 +17,10 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 )
 
-const modelCatalogCacheTTL = 5 * time.Minute
+const (
+	modelCatalogCacheSchemaVersion = 1
+	maxPersistedModelCatalogBytes = 16 << 20
+)
 
 type modelCatalogCacheEntry struct {
 	fingerprint string
@@ -22,13 +28,25 @@ type modelCatalogCacheEntry struct {
 	expiresAt   time.Time
 }
 
+type persistedModelCatalogDocument struct {
+	SchemaVersion int                         `json:"schemaVersion"`
+	Entries       []persistedModelCatalogEntry `json:"entries"`
+}
+
+type persistedModelCatalogEntry struct {
+	ProviderID  string                `json:"providerId"`
+	Fingerprint string                `json:"fingerprint"`
+	Models      []modelgateway.Model  `json:"models"`
+}
+
 type modelCatalogFlight struct {
 	done chan struct{}
 }
 
 // providerModels returns a defensive copy of a provider's model catalog.
-// A forced refresh is used by explicit connection tests; normal listing and
-// Auto routing share the short-lived in-memory cache.
+// Catalogs persist locally and remain usable across restarts. Provider edits or
+// credential rotation invalidate a cached catalog through its configuration fingerprint.
+// A forced refresh is reserved for explicit user-requested discovery/connection checks.
 func (s *Service) providerModels(ctx context.Context, provider providerconfig.Provider, forceRefresh bool) ([]modelgateway.Model, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -49,10 +67,10 @@ func (s *Service) providerModels(ctx context.Context, provider providerconfig.Pr
 		}
 		if !forceRefresh {
 			if entry, ok := s.catalogCache[provider.ID]; ok &&
-				entry.fingerprint == fingerprint && time.Now().Before(entry.expiresAt) {
-				models := cloneModelCatalog(entry.models)
-				s.catalogMu.Unlock()
-				return s.applyRuntimeCapabilityEvidence(provider.ID, fingerprint, models), nil
+				entry.fingerprint == fingerprint {
+					models := cloneModelCatalog(entry.models)
+					s.catalogMu.Unlock()
+					return s.applyRuntimeCapabilityEvidence(provider.ID, fingerprint, models), nil
 			}
 		}
 		if flight, ok := s.catalogFlights[flightKey]; ok {
@@ -95,12 +113,16 @@ func (s *Service) providerModels(ctx context.Context, provider providerconfig.Pr
 					s.catalogCache[provider.ID] = modelCatalogCacheEntry{
 						fingerprint: fingerprint,
 						models:      cloneModelCatalog(models),
-						expiresAt:   time.Now().Add(modelCatalogCacheTTL),
 					}
 					s.catalogMu.Unlock()
 				}
 			}
 			s.mu.RUnlock()
+			if adapterErr == nil {
+				if persistErr := s.persistModelCatalogs(); persistErr != nil && s.logger != nil {
+					s.logger.Warn("could not persist model catalog cache", "provider_id", provider.ID, "error", persistErr)
+				}
+			}
 		}
 		if adapterErr != nil && forceRefresh {
 			// A failed explicit refresh must not leave an older entry available
@@ -122,6 +144,135 @@ func (s *Service) providerModels(ctx context.Context, provider providerconfig.Pr
 		}
 		return s.applyRuntimeCapabilityEvidence(provider.ID, fingerprint, models), nil
 	}
+}
+
+func (s *Service) loadPersistedModelCatalogs() error {
+	path := s.modelCatalogCachePath()
+	if path == "" {
+		return nil
+	}
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect model catalog cache: %w", err)
+	}
+	if info.Size() > maxPersistedModelCatalogBytes {
+		return fmt.Errorf("model catalog cache exceeds %d bytes", maxPersistedModelCatalogBytes)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read model catalog cache: %w", err)
+	}
+	var document persistedModelCatalogDocument
+	if err := json.Unmarshal(data, &document); err != nil {
+		return fmt.Errorf("decode model catalog cache: %w", err)
+	}
+	if document.SchemaVersion != modelCatalogCacheSchemaVersion {
+		return fmt.Errorf("unsupported model catalog cache schema %d", document.SchemaVersion)
+	}
+
+	s.mu.RLock()
+	providers := make(map[string]providerconfig.Provider, len(s.providers))
+	for id, provider := range s.providers {
+		providers[id] = provider
+	}
+	s.mu.RUnlock()
+
+	loaded := make(map[string]modelCatalogCacheEntry)
+	for _, entry := range document.Entries {
+		provider, ok := providers[entry.ProviderID]
+		if !ok || !provider.Enabled || len(entry.Models) > 10000 || len(entry.Fingerprint) != 64 {
+			continue
+		}
+		fingerprint, fingerprintErr := s.providerCatalogFingerprint(provider)
+		if fingerprintErr != nil || fingerprint != entry.Fingerprint {
+			continue
+		}
+		valid := true
+		for _, model := range entry.Models {
+			if strings.TrimSpace(model.Ref.ID) == "" || string(model.Ref.ProviderID) != entry.ProviderID {
+				valid = false
+				break
+			}
+		}
+		if !valid {
+			continue
+		}
+		loaded[entry.ProviderID] = modelCatalogCacheEntry{
+			fingerprint: entry.Fingerprint,
+			models: cloneModelCatalog(entry.Models),
+		}
+	}
+	s.catalogMu.Lock()
+	s.catalogCache = loaded
+	s.catalogMu.Unlock()
+	return nil
+}
+
+func (s *Service) persistModelCatalogs() error {
+	path := s.modelCatalogCachePath()
+	if path == "" {
+		return nil
+	}
+	s.catalogMu.Lock()
+	entries := make([]persistedModelCatalogEntry, 0, len(s.catalogCache))
+	for providerID, entry := range s.catalogCache {
+		if entry.fingerprint == "" || len(entry.models) > 10000 {
+			continue
+		}
+		entries = append(entries, persistedModelCatalogEntry{
+			ProviderID: providerID,
+			Fingerprint: entry.fingerprint,
+			Models: cloneModelCatalog(entry.models),
+		})
+	}
+	s.catalogMu.Unlock()
+	document := persistedModelCatalogDocument{SchemaVersion: modelCatalogCacheSchemaVersion, Entries: entries}
+	data, err := json.Marshal(document)
+	if err != nil {
+		return fmt.Errorf("encode model catalog cache: %w", err)
+	}
+	if len(data) > maxPersistedModelCatalogBytes {
+		return fmt.Errorf("model catalog cache exceeds %d bytes", maxPersistedModelCatalogBytes)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create model catalog cache directory: %w", err)
+	}
+	temp, err := os.CreateTemp(dir, ".model-catalogs-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temporary model catalog cache: %w", err)
+	}
+	name := temp.Name()
+	defer os.Remove(name)
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("set model catalog cache permissions: %w", err)
+	}
+	if _, err := temp.Write(data); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("write model catalog cache: %w", err)
+	}
+	if err := temp.Sync(); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("flush model catalog cache: %w", err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("close model catalog cache: %w", err)
+	}
+	if err := os.Rename(name, path); err != nil {
+		return fmt.Errorf("replace model catalog cache: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) modelCatalogCachePath() string {
+	if s == nil || s.store == nil {
+		return ""
+	}
+	return s.store.Path() + ".models.json"
 }
 
 func (s *Service) invalidateModelCatalog(providerID string) {

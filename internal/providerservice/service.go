@@ -160,13 +160,18 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.providers = make(map[string]providerconfig.Provider, len(doc.Providers))
 	for _, provider := range doc.Providers {
 		s.providers[provider.ID] = provider
 	}
 	s.policy = policy
-	s.invalidateAllModelCatalogs()
+	s.mu.Unlock()
+
+	// The model catalog is derived, non-secret data. Restore only entries whose
+	// provider configuration and one-way credential fingerprint still match.
+	if err := s.loadPersistedModelCatalogs(); err != nil && s.logger != nil {
+		s.logger.Warn("discarding unreadable model catalog cache", "error", err)
+	}
 	return nil
 }
 

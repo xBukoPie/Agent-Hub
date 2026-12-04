@@ -13,6 +13,35 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/providerconfig"
 )
 
+func TestProviderModelCatalogPersistsAcrossServiceRestart(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" { http.NotFound(w, r); return }
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"model-persisted"}]}`))
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "providers.json")
+	credentials := memoryCredentials{"persistent": "stable-key"}
+	first := New(providerconfig.NewStore(configPath), credentials, nil)
+	if err := first.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	if _, err := first.SaveProvider(SaveProviderInput{ID:"persistent", Name:"Persistent", BaseURL:server.URL+"/v1", Enabled:true}); err != nil { t.Fatal(err) }
+	if _, err := first.ListProviderModels("persistent"); err != nil { t.Fatal(err) }
+	if requests.Load() != 1 { t.Fatalf("initial discovery requests = %d, want 1", requests.Load()) }
+
+	second := New(providerconfig.NewStore(configPath), credentials, nil)
+	if err := second.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
+	models, err := second.ListProviderModels("persistent")
+	if err != nil || len(models) != 1 || models[0].Ref.ID != "model-persisted" {
+		t.Fatalf("restored catalog = %#v, %v", models, err)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("application restart unexpectedly rediscovered models: requests = %d", requests.Load())
+	}
+}
+
 func TestProviderModelCatalogIsCachedAndInvalidated(t *testing.T) {
 	var firstRequests atomic.Int32
 	firstServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
