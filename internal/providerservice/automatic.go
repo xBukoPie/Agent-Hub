@@ -17,8 +17,6 @@ import (
 	"github.com/xBukoPie/Agent-Hub/internal/usageledger"
 )
 
-const maxAutomaticGenerationAttempts = 3
-
 type automaticModelSelection struct {
 	ProviderID       string
 	Model            modelgateway.Model
@@ -69,11 +67,6 @@ func GenerateAutomaticChatStream(
 	if selections[0].Model.Pricing.Status != modelgateway.PricingFree {
 		selections = selections[:1]
 	}
-	if len(selections) > maxAutomaticGenerationAttempts {
-		selections = selections[:maxAutomaticGenerationAttempts]
-	}
-
-	var firstFailure string
 	for index, candidate := range selections {
 		if err := parentContextError(parent); err != nil {
 			return ChatGenerationResult{Status: "cancelled", Message: "Request cancelled before fallback execution."}
@@ -130,19 +123,24 @@ func GenerateAutomaticChatStream(
 			return result
 		}
 
-		if index == 0 {
-			firstFailure = result.Message
-		}
 		// Never switch after partial output: the UI cannot retract already
 		// streamed text, and combining two model responses would be misleading.
 		if emitted || result.Text != "" || !result.Retryable || result.Status != "error" {
 			return result
 		}
 		if index+1 >= len(selections) {
-			return result
+			return ChatGenerationResult{
+				Status: "error",
+				Message: fmt.Sprintf(
+					"No eligible models remain available for this request. Agent Hub tried all %d eligible free model(s). Last failure: %s",
+					index+1, result.Message,
+				),
+				ProviderID: candidate.ProviderID,
+				ModelID: candidate.Model.Ref.ID,
+			}
 		}
 	}
-	return ChatGenerationResult{Status: "error", Message: "Automatic model fallback ended without a response. " + firstFailure}
+	return ChatGenerationResult{Status: "error", Message: "No eligible models remain available for this request."}
 }
 
 func automaticApprovalResult(selection automaticModelSelection) ChatGenerationResult {
@@ -419,9 +417,29 @@ func (s *Service) selectAutomaticModels(
 	}}, nil
 }
 
+func isModelPlanUnavailableError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr modelgateway.ProviderAPIError
+	if !errors.As(err, &apiErr) || apiErr.HTTPStatusCode() != 403 {
+		return false
+	}
+	message := strings.ToLower(strings.TrimSpace(apiErr.ProviderMessage()))
+	// A generic 403 may indicate invalid credentials or a revoked account and
+	// must not trigger cross-provider fallback. Only a model-specific plan
+	// restriction is eligible for fallback.
+	return strings.Contains(message, "model") &&
+		strings.Contains(message, "not available") &&
+		(strings.Contains(message, "plan") || strings.Contains(message, "upgrade") || strings.Contains(message, "access"))
+}
+
 func isRetryableAutomaticError(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
+	}
+	if isModelPlanUnavailableError(err) {
+		return true
 	}
 	var apiErr modelgateway.ProviderAPIError
 	if errors.As(err, &apiErr) {

@@ -22,6 +22,7 @@ type fallbackTestFactory struct {
 	calls map[string]int
 	failures map[string]int
 	failureStatuses map[string]int
+	failureMessages map[string]string
 	partialOnError bool
 }
 
@@ -58,7 +59,7 @@ func (p *fallbackTestProvider) Generate(_ context.Context, request modelgateway.
 		if status == 0 {
 			status = 503
 		}
-		return modelgateway.GenerateResponse{}, fallbackTestAPIError{status: status}
+		return modelgateway.GenerateResponse{}, fallbackTestAPIError{status: status, message: f.failureMessages[request.Model.ID]}
 	}
 	return modelgateway.GenerateResponse{
 		Model: request.Model,
@@ -81,9 +82,12 @@ func (p *fallbackTestProvider) GenerateStream(ctx context.Context, request model
 	return response, nil
 }
 
-type fallbackTestAPIError struct { status int }
+type fallbackTestAPIError struct { status int; message string }
 
-func (e fallbackTestAPIError) Error() string { return fmt.Sprintf("test provider returned HTTP %d", e.status) }
+func (e fallbackTestAPIError) Error() string {
+	if e.message != "" { return e.message }
+	return fmt.Sprintf("test provider returned HTTP %d", e.status)
+}
 func (e fallbackTestAPIError) HTTPStatusCode() int { return e.status }
 func (e fallbackTestAPIError) ProviderCode() string { return "test_error" }
 func (e fallbackTestAPIError) ProviderMessage() string { return e.Error() }
@@ -108,6 +112,7 @@ func newFallbackTestService(t *testing.T, modelIDs []string, failures map[string
 		calls: make(map[string]int),
 		failures: failures,
 		failureStatuses: make(map[string]int),
+		failureMessages: make(map[string]string),
 		partialOnError: partialOnError,
 	}
 	registry := provideradapter.NewRegistry()
@@ -193,7 +198,7 @@ func TestAutomaticChatDoesNotFallbackForNonRetryableProviderError(t *testing.T) 
 	}
 }
 
-func TestAutomaticChatFallbackIsBoundedToThreeAttempts(t *testing.T) {
+func TestAutomaticChatExhaustsAllEligibleFreeModels(t *testing.T) {
 	service, factory := newFallbackTestService(t,
 		[]string{"a-first", "b-second", "c-third", "d-fourth"},
 		map[string]int{"a-first": 1, "b-second": 1, "c-third": 1, "d-fourth": 1},
@@ -208,8 +213,41 @@ func TestAutomaticChatFallbackIsBoundedToThreeAttempts(t *testing.T) {
 		t.Fatalf("result = %#v", result)
 	}
 	if factory.calls["a-first"] != 1 || factory.calls["b-second"] != 1 ||
-		factory.calls["c-third"] != 1 || factory.calls["d-fourth"] != 0 {
-		t.Fatalf("fallback exceeded its three-attempt limit: %#v", factory.calls)
+		factory.calls["c-third"] != 1 || factory.calls["d-fourth"] != 1 {
+		t.Fatalf("fallback did not exhaust all eligible models: %#v", factory.calls)
+	}
+	if !strings.Contains(result.Message, "No eligible models remain available") ||
+		!strings.Contains(result.Message, "all 4 eligible free model(s)") {
+		t.Fatalf("exhaustion should be clearly reported: %#v", result)
+	}
+}
+
+func TestAutomaticChatFallsBackOnCloudflareModelPlanRestriction(t *testing.T) {
+	service, factory := newFallbackTestService(t,
+		[]string{"a-cloudflare-restricted", "b-available"},
+		map[string]int{"a-cloudflare-restricted": 1}, false,
+	)
+	factory.failureStatuses["a-cloudflare-restricted"] = 403
+	factory.failureMessages["a-cloudflare-restricted"] = "Model @cf/example is not available on the Workers Free plan. Upgrade to access this model."
+	result := GenerateAutomaticChatStream(
+		service, context.Background(), modelrouter.PreferenceBalance,
+		[]modelgateway.Message{{Role: modelgateway.RoleUser, Content: "Hello"}},
+		false, nil, "", "",
+	)
+	if result.Status != "generated" || result.ModelID != "b-available" {
+		t.Fatalf("model-plan restriction should fall back: %#v", result)
+	}
+	if factory.calls["a-cloudflare-restricted"] != 1 || factory.calls["b-available"] != 1 {
+		t.Fatalf("unexpected fallback attempts: %#v", factory.calls)
+	}
+}
+
+func TestAutomaticRetryClassifierDoesNotTreatGenericForbiddenAsModelUnavailable(t *testing.T) {
+	if isRetryableAutomaticError(fallbackTestAPIError{status: 403, message: "Invalid API token"}) {
+		t.Fatal("generic HTTP 403 must not trigger fallback")
+	}
+	if !isRetryableAutomaticError(fallbackTestAPIError{status: 403, message: "Model is not available on this plan. Upgrade to access this model."}) {
+		t.Fatal("model-specific plan restriction should trigger fallback")
 	}
 }
 
